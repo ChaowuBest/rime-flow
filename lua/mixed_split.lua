@@ -149,6 +149,9 @@ end
 local W = { bias = 1.728, margin = 0.485, host = 0.044, english = -0.047, chunks = -0.845, words = 0.726,
             unread = 2.575, unread_margin = 0.46, short = -0.637, host_worse = 0.113 }
 local PRIMARY = -0.5
+-- Below this margin the mixed reading wins whatever the host says about the whole input, so
+-- the slowest query is skipped. Splits far behind the best one are not converted either.
+local CERTAIN, GAP = -12, 6
 
 local function join(pieces)
     local out, prev_ascii = {}, nil
@@ -191,8 +194,10 @@ local function read_split(env, input, line, whole)
     if whole then
         local worse = cost + whole.weight
         score = score + W.margin * margin + W.host * worse + W.host_worse * math.max(worse, 0)
-    else
+    elseif whole == false then
         score = score + W.unread + W.unread_margin * margin
+    else
+        score = score + W.margin * margin + W.host * cost
     end
     local res = { score = score, text = join(pieces), words = words }
     if swap_at then
@@ -211,16 +216,19 @@ function M.func(input, seg, env)
     refresh_cache(env, input)
     local lines = env.split(input)
     if not lines then return end
-    local whole = convert(env, input)
+    local lead = tonumber(lines:match('^[^\t]+'))
+    local whole = nil -- not asked; false means the host cannot read all of it as pinyin
+    if lead >= CERTAIN then whole = convert(env, input) end
     local splits = {}
     for line in lines:gmatch('[^\n]+') do
-        local s = read_split(env, input, line, whole)
+        local near = tonumber(line:match('^[^\t]+')) <= lead + GAP
+        local s = near and read_split(env, input, line, whole)
         if s then splits[#splits + 1] = s end
     end
     table.sort(splits, function(a, b) return a.score < b.score end)
     local best = splits[1]
     if not best then return end
-    local primary = best.score < PRIMARY
+    local primary = whole == nil or best.score < PRIMARY
     -- Rime ranks longer candidates first whatever their quality, so a fallback would take the
     -- first place whenever the host can only read part of the input.
     if not primary and not whole then return end

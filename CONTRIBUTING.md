@@ -25,8 +25,8 @@ git diff --cached --check
 | 变更 | 如何验证 |
 | --- | --- |
 | 导入和去重 | `python -B -m unittest discover -s tests`，覆盖有效输入、错误格式和删除记录 |
-| 解码或排序 | `cargo build --locked --release` 后运行 `python -B tools/check.py private/merged_lexicon.bin`，比较加载词表前后和撤销后的结果 |
-| Lua、Windows 原生接口或加载流程 | 重新构建后按 README 运行 `tools/check_weasel.py`，核对混输、中文、回车和会话退出 |
+| 解码或排序 | `cargo build --locked --release` 后在调参数据上运行 `eval/run.py` 与 `eval/report.py`，同时报告混合句和纯中文的变化 |
+| Lua、Windows 原生接口或加载流程 | 重新构建后运行 `python -B eval/check_commit.py`，核对混输、中文、回车、开关和个人词条 |
 | 说明和示例 | 检查相对链接和命令，使用空白测试目录复现有改动的例子 |
 
 ## 文档、数据与许可

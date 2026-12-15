@@ -10,7 +10,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 SCHEMA = 'build/wanxiang.schema.yaml'
 MARKER = '  translators:\n'
 # Learning records, sync data and device state stay behind; so does any installed plugin.
-SKIP = shutil.ignore_patterns('*.userdb', '*.userdb.*', 'sync', 'mixed-input', '*.log',
+SKIP = shutil.ignore_patterns('*.userdb', '*.userdb.*', '*.backup', 'sync', 'mixed-input', '*.log',
                               'installation.yaml', 'user.yaml')
 
 

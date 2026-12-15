@@ -7,14 +7,14 @@
 按 [README](README.md) 构建命令行工具并准备基础词库即可，无需注册输入法。用一个不含 `terms.tsv` 的测试目录运行下面的命令。示例用 `private/`，已有个人词表时请换成新的测试目录并复制基础词库。
 
 ```powershell
-'wozaiyongherdr', 'bangwodakaiherdr' | .\target\release\mixed-query.exe private
+'wozaiyongherdr', 'bangwodakaiherdr' | .\target\release\mixed-query.exe private --split
 ```
 
-1. 记下两行输出。空行表示插件没有给出额外候选。在完整输入法中，万象仍能提供自己的候选。
-2. 按 README 的本地个性化步骤只加入 `herdr`，不用加入整句。再次运行同一命令，检查能否得到“我在用 herdr”和“帮我打开 herdr”。
+1. 记下两行输出。方括号里是交给万象转换的拼音，其余是英文，后面依次是初步排序标记和代价差。空行表示插件没有给出切分。
+2. 按 README 的本地个性化步骤只加入 `herdr`，不用加入整句。再次运行同一命令，检查 `herdr` 能否完整留下。
 3. 再试一句没有用来调权的例子，如 `qingchongqiherdr`。最后移走测试词表，重新运行原命令，检查是否回到第一步的结果。
 
-也可以直接运行 `python -B tools/check.py private/merged_lexicon.bin`。它会在临时目录自动比较基础词库、个人词条、同音词权重和回退结果。
+部署隔离的万象后，可以直接运行 `python -B eval/check_commit.py`，自动检查个人词条、上屏、开关和撤销。
 
 ## 怎样报告问题
 
@@ -36,6 +36,6 @@
 | 你观察到的现象 | 先看这里 |
 | --- | --- |
 | 导入后词条缺失、重复或读音有误 | [导入工具](tools/prepare.py)和[导入测试](tests/test_prepare.py) |
-| 命令行已经切错了中英文边界 | [Rust 候选生成](src/lib.rs)和[解码测试](tools/check.py) |
-| 命令行正确，小狼毫的候选顺序不同 | [Lua 翻译器](lua/mixed_input.lua)和[隔离测试](tools/check_weasel.py) |
+| 命令行已经切错了中英文边界 | [Rust 切分器](src/segment.rs)和[切分评分](eval/split_score.py) |
+| 命令行正确，小狼毫的候选顺序不同 | [Lua 翻译器](lua/mixed_split.lua)和[上屏检查](eval/check_commit.py) |
 | 插件加载、会话销毁或内存占用异常 | [Lua 与 Rust 接口](src/lua.rs)和[架构说明](docs/architecture.md) |
