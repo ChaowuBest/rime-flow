@@ -5,6 +5,7 @@ files, dictionaries and learning records are not touched. Nothing is deployed: r
 the Weasel menu afterwards.
 """
 import argparse
+import filecmp
 import os
 import re
 import shutil
@@ -21,6 +22,7 @@ CUSTOM = 'wanxiang.custom.yaml'
 BEGIN, END = '  # >>> rime-mixed-input\n', '  # <<< rime-mixed-input\n'
 LINES = {
     'engine/translators/@next': 'lua_translator@*mixed_split',
+    'engine/filters/@next': 'lua_filter@*mixed_split*F',
     'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
 }
 PACK_LINE = {'translator/packs/@next': NAME}
@@ -40,8 +42,6 @@ def plan(terms):
 
 def add_block(text, lines):
     """`text` with the block appended to its patch, or an error when that is not safe."""
-    if BEGIN in text:
-        raise SystemExit('already installed; uninstall first to upgrade')
     if not text.strip():
         text = 'patch:\n'
     top = re.findall(r'^[^\s#].*$', text, re.M)
@@ -54,6 +54,16 @@ def add_block(text, lines):
     if not text.endswith('\n'):
         text += '\n'
     return text + BEGIN + ''.join(f'  {k}: {v}\n' for k, v in lines.items()) + END
+
+
+def drop_block(text):
+    """`text` without the marked block, or None when there is no block."""
+    if BEGIN not in text:
+        return None
+    if text.count(BEGIN) != 1 or text.count(END) != 1 or text.index(END) < text.index(BEGIN):
+        raise SystemExit(f'the marked block in {CUSTOM} was edited; remove it by hand')
+    head, rest = text.split(BEGIN)
+    return head + rest.split(END)[1]
 
 
 def read(path):
@@ -79,42 +89,46 @@ def install(user, terms=None):
         print(f'{count} Chinese terms, {skipped} skipped because their reading is unknown')
         pack = pack if count else ''
     original = read(user / CUSTOM)
+    previous = drop_block(original.replace('\r\n', '\n'))
+    upgrade = previous is not None
+    # An upgrade without --terms keeps the personal terms that are already installed.
+    keep_pack = upgrade and not terms and (user / f'{NAME}.dict.yaml').exists()
     # Windows line endings are kept: the block is written in the file's own style.
     crlf = '\r\n' in original
-    text = add_block(original.replace('\r\n', '\n'), {**LINES, **(PACK_LINE if pack else {})})
-    existing = [n for n in [*files, f'{NAME}.dict.yaml'] if (user / n).exists()]
+    text = add_block(previous if upgrade else original.replace('\r\n', '\n'),
+                     {**LINES, **(PACK_LINE if pack or keep_pack else {})})
+    existing = [] if upgrade else [n for n in [*files, f'{NAME}.dict.yaml'] if (user / n).exists()]
     if existing:
         raise SystemExit('these files already exist and were left alone: ' + ', '.join(existing))
-    if original:
+    if original and not upgrade:
         backup = user / (CUSTOM + '.before-mixed-input')
         if not backup.exists():
             shutil.copyfile(user / CUSTOM, backup)
     for name, source in files.items():
         (user / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, user / name)
+        if not (user / name).exists() or not filecmp.cmp(source, user / name, shallow=False):
+            try:
+                shutil.copyfile(source, user / name)
+            except PermissionError:
+                raise SystemExit(f'{name} is in use. Quit Weasel, run install again, then start it.') from None
     if pack:
         (user / f'{NAME}.dict.yaml').write_text(pack, encoding='utf-8', newline='\n')
     write(user / CUSTOM, text.replace('\n', '\r\n') if crlf else text)
-    print('Installed. Redeploy Rime to load it.')
+    print('Upgraded.' if upgrade else 'Installed.', 'Redeploy Rime to load it.')
 
 
 def uninstall(user):
-    text = read(user / CUSTOM)
-    nl = '\r\n' if '\r\n' in text else '\n'
-    begin, end = (m.replace('\n', nl) for m in (BEGIN, END))
+    original = read(user / CUSTOM)
+    text = drop_block(original.replace('\r\n', '\n'))
     names = [*plan(True), f'{NAME}.dict.yaml', f'build/{NAME}.table.bin']
-    if begin not in text:
+    if text is None:
         # Only finish an earlier uninstall; a script of that name may belong to someone else.
         names.remove('lua/mixed_split.lua')
     else:
-        if text.count(begin) != 1 or text.count(end) != 1 or text.index(end) < text.index(begin):
-            raise SystemExit(f'the marked block in {CUSTOM} was edited; remove it by hand')
-        head, rest = text.split(begin)
-        text = head + rest.split(end)[1]
         if text.strip() == 'patch:':
             (user / CUSTOM).unlink()
         else:
-            write(user / CUSTOM, text)
+            write(user / CUSTOM, text.replace('\n', '\r\n') if '\r\n' in original else text)
     stuck = []
     for name in names:
         try:

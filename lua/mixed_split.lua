@@ -65,6 +65,15 @@ local function plain(text) return (text:gsub('%s+', ''):lower()) end
 local function on_commit(env, ctx)
     local offer = env.offer
     env.offer = nil
+    -- English words picked on their own before the last part was chosen.
+    for _, s in ipairs(ctx.composition:toSegmentation():get_segments()) do
+        local cand = s._end < #ctx.input and s:get_selected_candidate()
+        if cand and cand.type == 'mixed_input' and cand.text:find('^[%a ]+$') then
+            local words = {}
+            for word in cand.text:gmatch('%a+') do words[#words + 1] = word end
+            learn(words, 1)
+        end
+    end
     if not offer or offer.typed ~= ctx.input then return end
     local cand = ctx:get_selected_candidate()
     if not cand then return end
@@ -153,6 +162,10 @@ local PRIMARY = -0.5
 -- the slowest query is skipped. Splits far behind the best one are not converted either.
 local CERTAIN, GAP = -12, 6
 
+-- The first part of the mixed reading, so that it can be picked alone and the rest chosen
+-- piece by piece. The translator sets it and the filter below shows it.
+local heads
+
 local function join(pieces)
     local out, prev_ascii = {}, nil
     for _, text in ipairs(pieces) do
@@ -169,6 +182,7 @@ local function read_split(env, input, line, whole)
     for f in line:gmatch('[^\t]+') do fields[#fields + 1] = f end
     local margin, english = tonumber(fields[1]), tonumber(fields[2])
     local pieces, words, cost, chunks, short = {}, {}, 0, 0, 0
+    local head, head_end -- the leading English words, or the leading Chinese chunk
     local swap_at, swap_text, swap_loss
     for i = 3, #fields do
         local f = fields[i]
@@ -180,6 +194,11 @@ local function read_split(env, input, line, whole)
             local a, b = f:match('^P:(%d+):(%d+)$')
             local zh = convert(env, input:sub(tonumber(a) + 1, tonumber(b)))
             if not zh then return nil end
+            if #pieces == 0 then
+                head, head_end = zh.text, tonumber(b)
+            elseif chunks == 0 then
+                head, head_end = join(pieces) .. ' ', tonumber(a)
+            end
             pieces[#pieces + 1] = zh.text
             chunks = chunks + 1
             cost = cost - zh.weight
@@ -199,7 +218,7 @@ local function read_split(env, input, line, whole)
     else
         score = score + W.margin * margin + W.host * cost
     end
-    local res = { score = score, text = join(pieces), words = words }
+    local res = { score = score, text = join(pieces), words = words, head = head, head_end = head_end }
     if swap_at then
         pieces[swap_at] = swap_text
         res.other = join(pieces)
@@ -218,12 +237,17 @@ local function text_before(ctx, start)
     end
 end
 
+local function gap(before, text)
+    local needed = before and not before:find('%s$') and (before:find('%a$') or text:find('^%a'))
+    return needed and ' ' or ''
+end
+
 function M.func(input, seg, env)
     local ctx = env.engine.context
     if not env.split or not env.zh or seg._end ~= #ctx.input or not seg:has_tag('abc')
        or ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off')
        or (env.has_english_switch and not ctx:get_option('english')) then return end
-    env.offer = nil
+    env.offer, heads = nil, nil
     refresh_cache(env, input)
     local lines = env.split(input)
     if not lines then return end
@@ -250,11 +274,38 @@ function M.func(input, seg, env)
     end
     env.offer = offer
     local before = text_before(ctx, seg.start)
+    if best.head_end and best.head_end < #input then
+        heads = { typed = ctx.input, start = seg.start, stop = seg.start + best.head_end,
+                  text = gap(before, best.head) .. best.head }
+    end
     for i, o in ipairs(offer) do
-        local gap = before and (before:find('%a$') or o.text:find('^%a')) and ' ' or ''
-        local cand = Candidate('mixed_input', seg.start, seg._end, gap .. o.text, '')
+        local cand = Candidate('mixed_input', seg.start, seg._end, gap(before, o.text) .. o.text, '')
         cand.quality = (primary and i == 1) and 0.5 or -1
         yield(cand)
+    end
+end
+
+-- Rime sorts partial candidates by length, which can bury the first part under dozens of
+-- others. This filter puts it right after the candidates that cover everything.
+M.F = {}
+function M.F.func(input, env)
+    local ctx = env.engine.context
+    local shown = false
+    for cand in input:iter() do
+        local h = heads
+        if h and (h.typed ~= ctx.input or h.start ~= cand.start) then h = nil end
+        if h and not shown and cand._end < #ctx.input then
+            shown = true
+            local part = Candidate('mixed_input', h.start, h.stop, h.text, '')
+            part.preedit = ctx.input:sub(h.start + 1, h.stop)
+            yield(part)
+        end
+        if not (h and cand._end == h.stop and cand.text == h.text) then yield(cand) end
+    end
+    -- No other partial candidate exists, for example when the host cannot read the input.
+    local h = heads
+    if h and not shown and h.typed == ctx.input then
+        yield(Candidate('mixed_input', h.start, h.stop, h.text, ''))
     end
 end
 

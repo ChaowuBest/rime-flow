@@ -56,7 +56,7 @@ class InstallTest(unittest.TestCase):
 
     def test_refusals_change_nothing(self):
         for custom in ('patch:\n    deep: 1\n', 'other: 1\npatch:\n  a: 1\n', 'patch:\n  switches/@next: {}\n',
-                       tool.add_block(BUSY, tool.LINES)):
+                       BUSY + tool.BEGIN):
             (self.user / tool.CUSTOM).write_bytes(custom.encode())
             before = self.files()
             with self.assertRaises(SystemExit):
@@ -69,6 +69,16 @@ class InstallTest(unittest.TestCase):
             self.quiet(tool.install, self.user)
         self.quiet(tool.uninstall, self.user)
         self.assertEqual(self.files(), before)
+
+    def test_upgrade_replaces_the_plugin_and_keeps_terms(self):
+        (self.user / tool.CUSTOM).write_bytes(BUSY.encode())
+        self.quiet(tool.install, self.user, self.terms)
+        first = self.files()
+        (tool.PROJECT / 'lua/mixed_split.lua').write_text('newer')
+        self.quiet(tool.install, self.user)
+        self.assertEqual(self.files(), {**first, 'lua/mixed_split.lua': b'newer'})
+        self.quiet(tool.uninstall, self.user)
+        self.assertEqual((self.user / tool.CUSTOM).read_bytes().decode(), BUSY)
 
     def test_later_edits_survive_uninstall(self):
         (self.user / tool.CUSTOM).write_bytes(BUSY.encode())

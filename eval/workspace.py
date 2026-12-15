@@ -46,6 +46,9 @@ def install(root, translator, files):
         raise SystemExit('expected a compiled Wanxiang schema without this plugin')
     if translator:
         text = text.replace(MARKER, MARKER + f'    - {translator}\n')
+    last = '    - uniquifier\n'
+    if translator and translator.endswith('mixed_split') and last in text:
+        text = text.replace(last, last + '    - "lua_filter@*mixed_split*F"\n')
     schema.write_text(text, encoding='utf-8', newline='\n')
     for dest, source in files.items():
         (root / dest).parent.mkdir(parents=True, exist_ok=True)

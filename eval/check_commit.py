@@ -40,11 +40,12 @@ class Typist:
         self.rime.clear(self.sid)
         return text
 
-    def pick_then_commit(self, keys, part):
-        """Choose `part` for the first letters, then take the first candidate for the rest."""
+    def pick_then_commit(self, keys, *parts):
+        """Choose each of `parts` in turn, then take the first candidate for the rest."""
         for ch in keys:
             self.rime.key(self.sid, ord(ch))
-        self.rime.key(self.sid, ord(str(self.rime.candidates(self.sid, 6).index(part) + 1)))
+        for part in parts:
+            self.rime.key(self.sid, ord(str(self.rime.candidates(self.sid, 6).index(part) + 1)))
         self.rime.key(self.sid, SPACE)
         text = self.rime.commit(self.sid)
         self.rime.clear(self.sid)
@@ -71,6 +72,9 @@ def basics(rime, root):
             ('qishiyebushibuxingverygoodwanquanshinengyongde', '其实也不是不行', '其实也不是不行 very good 完全是能用的'),
             ('womenqukanyixia', '我们', '我们去看一下')):
         same(f'rest after picking {part}', t.pick_then_commit(keys, part), text)
+    # English and Chinese can be picked separately, in either order.
+    same('English first', t.pick_then_commit('wellwoshishiruguokeyi', 'well ', '我试试'), 'well 我试试如果可以')
+    same('Chinese first', t.pick_then_commit('bangwocheckyixiadaima', '帮我', ' check ', '一下'), '帮我 check 一下代码')
     for option, off in (('english', 0), ('mixed_input_off', 1), ('ascii_mode', 1)):
         t.option(option, off)
         if any('check' in c for c in t.first('bangwocheckyixia', 10)):
