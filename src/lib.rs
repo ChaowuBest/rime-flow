@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path};
 #[cfg(all(windows, not(test)))]
 mod lua;
+pub mod segment;
 
 const LEX_HASH: &str = "a227f454b54f5876e3a87c9f4bbbcb5010efdf988355b78043e615d8452650c1";
 fn invalid() -> io::Error {
@@ -118,6 +119,21 @@ impl Mixed {
         }
         english.then(|| best.text.clone())
     }
+}
+fn read_counts(text: &str) -> io::Result<Vec<(&str, u64)>> {
+    text.lines()
+        .map(|line| {
+            let (w, n) = line.split_once('\t').ok_or_else(invalid)?;
+            Ok((w, n.parse::<u64>().map_err(|_| invalid())?))
+        })
+        .collect()
+}
+
+/// Load `english.tsv` and `pinyin.tsv` (key, count) from `dir` for the route B segmenter.
+pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment::Segmenter> {
+    let english = fs::read_to_string(dir.join("english.tsv"))?;
+    let pinyin = fs::read_to_string(dir.join("pinyin.tsv"))?;
+    Ok(segment::Segmenter::new(read_counts(&english)?, read_counts(&pinyin)?, params))
 }
 fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')

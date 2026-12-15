@@ -1,0 +1,438 @@
+//! Split a run of lowercase letters into pinyin chunks and English words.
+//!
+//! Chinese text is not produced here: the host converts each pinyin chunk with its own
+//! translator, so the user's dictionary, grammar model and learning keep applying.
+//! English tokens are dictionary words, corrected dictionary words, or unknown words kept
+//! as typed. All costs are scaled negative log probabilities, so they compare directly.
+use std::collections::{HashMap, HashSet};
+
+const SYLLABLES: &str = "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu \
+ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan \
+chuang chui chun chuo ci cong cou cu cuan cui cun cuo da dai dan dang dao de dei den deng di dia dian diao die \
+ding diu dong dou du duan dui dun duo e ei en eng er fa fan fang fei fen feng fo fou fu ga gai gan gang gao ge \
+gei gen geng gong gou gu gua guai guan guang gui gun guo ha hai han hang hao he hei hen heng hong hou hu hua \
+huai huan huang hui hun huo ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun ka kai kan kang kao \
+ke kei ken keng kong kou ku kua kuai kuan kuang kui kun kuo la lai lan lang lao le lei leng li lia lian liang \
+liao lie lin ling liu lo long lou lu luan lun luo lv lve lue ma mai man mang mao me mei men meng mi mian miao \
+mie min ming miu mo mou mu na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu \
+nuan nun nuo nv nve nue o ou pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu qi qia qian \
+qiang qiao qie qin qing qiong qiu qu quan que qun ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo \
+sa sai san sang sao se sen seng sha shai shan shang shao she shei shen sheng shi shou shu shua shuai shuan \
+shuang shui shun shuo si song sou su suan sui sun suo ta tai tan tang tao te tei teng ti tian tiao tie ting tong \
+tou tu tuan tui tun tuo wa wai wan wang wei wen weng wo wu xi xia xian xiang xiao xie xin xing xiong xiu xu xuan \
+xue xun ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun za zai zan zang zao ze zei zen zeng zha zhai \
+zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu \
+zuan zui zun zuo";
+
+/// Tunable costs; lower is more likely.
+#[derive(Clone, Copy, Debug)]
+pub struct Params {
+    pub zh_scale: f32,
+    /// A lone initial used as an abbreviation inside a pinyin chunk.
+    pub initial: f32,
+    pub en_scale: f32,
+    /// Extra cost of two-letter words that are not acronyms.
+    pub short_word: f32,
+    /// Cost of each change between Chinese and English.
+    pub switch: f32,
+    /// Cost per edit when a typed word is corrected to a dictionary word.
+    pub typo: f32,
+    /// Only words cheaper than this are correction targets.
+    pub correct_max_cost: f32,
+    /// Unknown English word kept as typed: base plus per-letter cost.
+    pub oov_base: f32,
+    pub oov_letter: f32,
+    /// The mixed reading becomes the first candidate when it beats all-pinyin by this much.
+    pub margin: f32,
+    /// Above this margin the mixed reading is not offered at all.
+    pub secondary: f32,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self {
+            zh_scale: 1.0,
+            initial: 16.0,
+            en_scale: 1.0,
+            short_word: 4.0,
+            switch: 3.0,
+            typo: 7.0,
+            correct_max_cost: 14.5,
+            oov_base: 4.0,
+            oov_letter: 2.8,
+            margin: 1.0,
+            secondary: 3.5,
+        }
+    }
+}
+
+impl Params {
+    /// Override fields from "name=value,name=value" (used by the evaluation tools).
+    pub fn parse(mut self, spec: &str) -> Option<Self> {
+        for kv in spec.split(',').filter(|s| !s.is_empty()) {
+            let (k, v) = kv.split_once('=')?;
+            let v: f32 = v.parse().ok()?;
+            *match k {
+                "zh_scale" => &mut self.zh_scale,
+                "initial" => &mut self.initial,
+                "en_scale" => &mut self.en_scale,
+                "short_word" => &mut self.short_word,
+                "switch" => &mut self.switch,
+                "typo" => &mut self.typo,
+                "correct_max_cost" => &mut self.correct_max_cost,
+                "oov_base" => &mut self.oov_base,
+                "oov_letter" => &mut self.oov_letter,
+                "margin" => &mut self.margin,
+                "secondary" => &mut self.secondary,
+                _ => return None,
+            } = v;
+        }
+        Some(self)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    /// Byte range of a pinyin chunk inside the input.
+    Pinyin(usize, usize),
+    English(String),
+}
+
+#[derive(Debug)]
+pub struct Split {
+    pub pieces: Vec<Piece>,
+    /// Mixed cost minus the best all-pinyin cost; negative means mixed is preferred.
+    pub margin: f32,
+    pub primary: bool,
+    /// Whether any English word differs from what was typed.
+    pub corrected: bool,
+}
+
+struct Word {
+    text: Box<str>,
+    cost: f32,
+}
+
+pub struct Segmenter {
+    syllables: HashSet<&'static str>,
+    /// Toneless pinyin keys such as "wo'men" with their negative log probability.
+    pinyin: HashMap<Box<str>, f32>,
+    words: Vec<Word>,
+    /// Lowercase key to index in `words`.
+    index: HashMap<Box<str>, u32>,
+    keys: Vec<Box<str>>,
+    /// Symmetric delete index: hash of a word or of the word minus one letter, word id.
+    deletes: Vec<(u64, u32)>,
+    pub params: Params,
+}
+
+/// What produced the token that ends at a DP cell.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Pinyin,
+    Word(u32, bool),
+    Raw,
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    cost: f32,
+    back: u32,
+    len: u8,
+    kind: Kind,
+}
+
+const NONE: Cell = Cell { cost: f32::INFINITY, back: 0, len: 0, kind: Kind::Pinyin };
+
+fn neg_log_probs<'a>(rows: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<(&'a str, f32)> {
+    let rows: Vec<_> = rows.into_iter().collect();
+    let total: f64 = rows.iter().map(|r| r.1 as f64).sum::<f64>().max(1.0);
+    rows.into_iter().map(|(k, n)| (k, -((n as f64 + 1.0) / total).ln() as f32)).collect()
+}
+
+fn fnv(parts: &[&[u8]]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for b in parts.iter().flat_map(|p| p.iter()) {
+        h = (h ^ *b as u64).wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Hashes of `s` and of every string obtained by deleting one byte of `s`.
+fn delete_hashes(s: &[u8], out: &mut Vec<u64>) {
+    out.push(fnv(&[s]));
+    for i in 0..s.len() {
+        out.push(fnv(&[&s[..i], &s[i + 1..]]));
+    }
+}
+
+/// Optimal string alignment distance (Damerau-Levenshtein with adjacent transpositions).
+fn osa(a: &[u8], b: &[u8]) -> usize {
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        d[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let sub = d[i - 1][j - 1] + (a[i - 1] != b[j - 1]) as usize;
+            d[i][j] = sub.min(d[i - 1][j] + 1).min(d[i][j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[n][m]
+}
+
+impl Segmenter {
+    /// `english` rows are (word, count); case variants of one key compete by count and ties
+    /// keep lowercase. `pinyin` rows are (toneless key with apostrophes, count).
+    pub fn new<'a>(
+        english: impl IntoIterator<Item = (&'a str, u64)>,
+        pinyin: impl IntoIterator<Item = (&'a str, u64)>,
+        params: Params,
+    ) -> Self {
+        let mut best: HashMap<String, (&'a str, u64, u64)> = HashMap::new();
+        for (word, count) in english {
+            let e = best.entry(word.to_ascii_lowercase()).or_insert((word, 0, 0));
+            e.2 += count;
+            let lower = word.bytes().all(|b| b.is_ascii_lowercase());
+            if count > e.1 || (count == e.1 && lower) {
+                e.0 = word;
+                e.1 = count;
+            }
+        }
+        let mut rows: Vec<(String, &str, u64)> = best.into_iter().map(|(k, (t, _, n))| (k, t, n)).collect();
+        rows.sort_unstable();
+        let costs = neg_log_probs(rows.iter().map(|(_, t, n)| (*t, *n)));
+        let mut words = Vec::with_capacity(rows.len());
+        let mut index = HashMap::with_capacity(rows.len());
+        let mut keys = Vec::with_capacity(rows.len());
+        let mut deletes = Vec::new();
+        let mut hashes = Vec::new();
+        for (id, ((key, text, _), (_, cost))) in rows.iter().zip(costs).enumerate() {
+            if key.len() >= 4 && cost < params.correct_max_cost {
+                hashes.clear();
+                delete_hashes(key.as_bytes(), &mut hashes);
+                deletes.extend(hashes.iter().map(|&h| (h, id as u32)));
+            }
+            words.push(Word { text: (*text).into(), cost });
+            index.insert(key.as_str().into(), id as u32);
+            keys.push(key.as_str().into());
+        }
+        deletes.sort_unstable();
+        deletes.dedup();
+        let pinyin = neg_log_probs(pinyin).into_iter().map(|(k, c)| (k.into(), c)).collect();
+        Self { syllables: SYLLABLES.split(' ').collect(), pinyin, words, index, keys, deletes, params }
+    }
+
+    fn is_syllable(&self, s: &str) -> bool {
+        self.syllables.contains(s)
+    }
+
+    fn word_cost(&self, id: u32, typed_len: usize) -> f32 {
+        let w = &self.words[id as usize];
+        let p = &self.params;
+        let mut cost = p.en_scale * w.cost;
+        if typed_len <= 2 && !w.text.bytes().all(|b| b.is_ascii_uppercase()) {
+            cost += p.short_word;
+        }
+        cost
+    }
+
+    /// Dictionary words within edit distance 2 of `s` (1 for short strings), with their cost.
+    fn corrections(&self, s: &str, hashes: &mut Vec<u64>, out: &mut Vec<(u32, f32)>) {
+        let max = if s.len() >= 7 { 2 } else { 1 };
+        hashes.clear();
+        delete_hashes(s.as_bytes(), hashes);
+        let start = out.len();
+        for &h in hashes.iter() {
+            let lo = self.deletes.partition_point(|e| e.0 < h);
+            for &(eh, id) in &self.deletes[lo..] {
+                if eh != h {
+                    break;
+                }
+                if out[start..].iter().any(|c| c.0 == id) {
+                    continue;
+                }
+                let key = &self.keys[id as usize];
+                let d = osa(s.as_bytes(), key.as_bytes());
+                if d >= 1 && d <= max {
+                    out.push((id, self.word_cost(id, s.len()) + self.params.typo * d as f32));
+                }
+            }
+        }
+    }
+
+    /// Chinese word tokens starting at `i`: (end, cost) for 1 to 4 syllable dictionary keys,
+    /// plus a lone initial as an expensive abbreviation.
+    fn chinese_tokens(&self, input: &str, i: usize, out: &mut Vec<(usize, f32)>) {
+        let p = &self.params;
+        let mut stack = vec![(i, String::new(), 0usize)];
+        while let Some((pos, key, depth)) = stack.pop() {
+            for j in pos + 1..=input.len().min(pos + 6) {
+                let syl = &input[pos..j];
+                if !self.is_syllable(syl) {
+                    continue;
+                }
+                let mut k = key.clone();
+                if depth > 0 {
+                    k.push('\'');
+                }
+                k.push_str(syl);
+                if let Some(&c) = self.pinyin.get(k.as_str()) {
+                    out.push((j, p.zh_scale * c));
+                }
+                if depth < 3 {
+                    stack.push((j, k, depth + 1));
+                }
+            }
+        }
+        let first = &input[i..i + 1];
+        if !self.is_syllable(first) && !matches!(first, "i" | "u" | "v") {
+            out.push((i + 1, p.initial));
+        }
+    }
+
+    /// English tokens starting at `i`: exact words, corrected words and unknown words.
+    fn english_tokens(&self, input: &str, i: usize, hashes: &mut Vec<u64>, out: &mut Vec<(usize, f32, Kind)>) {
+        let p = &self.params;
+        let n = input.len();
+        let mut fixes = Vec::new();
+        for j in i + 2..=n.min(i + 24) {
+            let s = &input[i..j];
+            if let Some(&id) = self.index.get(s) {
+                out.push((j, self.word_cost(id, s.len()), Kind::Word(id, false)));
+            } else if s.len() >= 4 {
+                fixes.clear();
+                self.corrections(s, hashes, &mut fixes);
+                if let Some(&(id, c)) = fixes.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+                    out.push((j, c, Kind::Word(id, true)));
+                }
+            }
+            if s.len() >= 3 {
+                out.push((j, p.oov_base + p.oov_letter * s.len() as f32, Kind::Raw));
+            }
+        }
+    }
+
+    /// Best split that contains English, compared with the best all-pinyin reading.
+    pub fn split(&self, input: &str) -> Option<Split> {
+        let n = input.len();
+        if n == 0 || n > 64 || !input.bytes().all(|b| b.is_ascii_lowercase()) {
+            return None;
+        }
+        let p = self.params;
+        // State per position: [all pinyin so far, pinyin after some English, last token English].
+        let mut dp = vec![[NONE; 3]; n + 1];
+        dp[0][0].cost = 0.0;
+        let (mut zh, mut en, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..n {
+            if dp[i].iter().all(|c| !c.cost.is_finite()) {
+                continue;
+            }
+            zh.clear();
+            en.clear();
+            self.chinese_tokens(input, i, &mut zh);
+            self.english_tokens(input, i, &mut hashes, &mut en);
+            for state in 0..3 {
+                let from = dp[i][state];
+                if !from.cost.is_finite() {
+                    continue;
+                }
+                let back = (i * 3 + state) as u32;
+                for &(j, step) in &zh {
+                    let to = if state == 0 { 0 } else { 1 };
+                    let cost = from.cost + step + if state == 2 { p.switch } else { 0.0 };
+                    if cost < dp[j][to].cost {
+                        dp[j][to] = Cell { cost, back, len: (j - i) as u8, kind: Kind::Pinyin };
+                    }
+                }
+                for &(j, step, kind) in &en {
+                    let cost = from.cost + step + if state < 2 && i > 0 { p.switch } else { 0.0 };
+                    if cost < dp[j][2].cost {
+                        dp[j][2] = Cell { cost, back, len: (j - i) as u8, kind };
+                    }
+                }
+            }
+        }
+        let (state, end) = if dp[n][1].cost < dp[n][2].cost { (1, dp[n][1]) } else { (2, dp[n][2]) };
+        if !end.cost.is_finite() {
+            return None;
+        }
+        let margin = end.cost - dp[n][0].cost;
+        if margin >= p.secondary {
+            return None;
+        }
+        let mut tokens = Vec::new();
+        let (mut pos, mut st) = (n, state);
+        while pos > 0 {
+            let cell = dp[pos][st];
+            tokens.push((pos - cell.len as usize, pos, cell.kind));
+            pos = cell.back as usize / 3;
+            st = cell.back as usize % 3;
+        }
+        tokens.reverse();
+        let mut pieces = Vec::new();
+        let mut corrected = false;
+        for (a, b, kind) in tokens {
+            match kind {
+                Kind::Word(id, fixed) => {
+                    corrected |= fixed;
+                    pieces.push(Piece::English(self.words[id as usize].text.to_string()));
+                }
+                Kind::Raw => pieces.push(Piece::English(input[a..b].to_string())),
+                Kind::Pinyin => {
+                    if let Some(Piece::Pinyin(_, end)) = pieces.last_mut() {
+                        *end = b;
+                    } else {
+                        pieces.push(Piece::Pinyin(a, b));
+                    }
+                }
+            }
+        }
+        Some(Split { pieces, margin, primary: margin < -p.margin, corrected })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg() -> Segmenter {
+        let rows = [("check", 5000u64), ("test", 8000), ("run", 16000), ("the", 4_000_000), ("Python", 5),
+            ("python", 3), ("women", 9000), ("data", 13000), ("configuration", 800), ("herd", 500)];
+        let pinyin = [("bang'wo", 50_000u64), ("yi'xia", 200_000), ("yong", 300_000), ("xie", 100_000),
+            ("ge", 900_000), ("jiao'ben", 20_000), ("wo'men", 1_500_000), ("qu", 500_000), ("chi'fan", 80_000),
+            ("zhe'ge", 1_700_000), ("you", 1_000_000), ("wen'ti", 400_000), ("wo", 2_000_000), ("zai", 900_000)];
+        Segmenter::new(rows, pinyin, Params::default())
+    }
+
+    fn english(s: &Split) -> Vec<&str> {
+        s.pieces.iter().filter_map(|p| if let Piece::English(w) = p { Some(w.as_str()) } else { None }).collect()
+    }
+
+    #[test]
+    fn splits_mixed_and_keeps_pinyin() {
+        let s = seg().split("bangwocheckyixia").unwrap();
+        assert_eq!(s.pieces, vec![Piece::Pinyin(0, 6), Piece::English("check".into()), Piece::Pinyin(11, 16)]);
+        assert!(s.primary);
+        assert_eq!(english(&seg().split("yongpythonxiegejiaoben").unwrap()), ["Python"]);
+        // `women` is valid pinyin, so the English reading may only be a fallback.
+        assert!(!seg().split("womenquchifan").map_or(false, |s| s.primary));
+    }
+
+    #[test]
+    fn corrects_long_typos_but_keeps_short_unknown_names() {
+        let s = seg().split("zhegeconfigrationyouwenti").unwrap();
+        assert_eq!(english(&s), ["configuration"]);
+        assert!(s.corrected && s.primary);
+        assert_eq!(english(&seg().split("wozaiyongherdr").unwrap()), ["herdr"]);
+        assert_eq!(osa(b"recieve", b"receive"), 1);
+        assert_eq!(osa(b"funciton", b"function"), 1);
+    }
+}
