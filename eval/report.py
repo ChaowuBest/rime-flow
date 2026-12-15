@@ -6,12 +6,13 @@ Metrics (per set; n = cases in the set):
 - page: an expected output is among the first 6 candidates (n).
 - regress: zh sets only; baseline top1 was right and this variant's top1 is wrong
   (denominator: cases the baseline got right).
-- intrude: zh sets only; the first candidate contains ASCII letters (n).
+- intrude: zh sets only; the first candidate contains ASCII letters the baseline's did not (n).
 - key latency: ProcessKey plus fetching the first page, over every key typed.
 """
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 
@@ -26,8 +27,29 @@ def hit(cands, expect, strict=False):
 
 
 def load(path):
+    """Rows by id. Files written before ids were unique get an occurrence number instead."""
     lines = Path(path).read_text(encoding='utf-8').splitlines()
-    return json.loads(lines[0])['meta'], {r['id']: r for r in map(json.loads, lines[1:])}
+    rows, seen = {}, {}
+    for r in map(json.loads, lines[1:]):
+        n = seen[r['id']] = seen.get(r['id'], 0) + 1
+        rows[r['id'] if n == 1 else f"{r['id']}#{n}"] = r
+    repeated = len(rows) - len(seen)
+    if repeated:
+        print(f'note: {path} repeats ids on {repeated} rows; paired by order of appearance', file=sys.stderr)
+    return json.loads(lines[0])['meta'], rows
+
+
+def check_pairs(runs):
+    """Every run must hold the same cases for each set it covers."""
+    base = runs[0][1]
+    for meta, rows in runs[1:]:
+        sets = {r['set'] for r in rows.values()}
+        want = {i for i, r in base.items() if r['set'] in sets}
+        if want != set(rows):
+            raise SystemExit(f"{meta['variant']}: {len(want - set(rows))} cases missing, {len(set(rows) - want)} extra")
+        for i, r in rows.items():
+            if any(r[k] != base[i][k] for k in ('set', 'keys', 'expect')):
+                raise SystemExit(f"{meta['variant']}: case {i} differs from the baseline")
 
 
 def pct(xs, q):
@@ -41,6 +63,7 @@ def main():
     p.add_argument('--fails', type=int, default=0, help='print up to N failing cases per set')
     args = p.parse_args()
     runs = [load(r) for r in args.runs]
+    check_pairs(runs)
     base = runs[0][1]
     sets = sorted({r['set'] for r in base.values()})
     print('| set | variant | n | top1 | strict | page | regress | intrude |')
@@ -59,7 +82,9 @@ def main():
                 ok = [i for i in ids if i in base and hit(base[i]['top'][:1], base[i]['expect'])]
                 bad = sum(not hit(rows[i]['top'][:1], rows[i]['expect']) for i in ok)
                 reg = f'{bad}/{len(ok)}'
-                intr = f"{sum(bool(re.search('[A-Za-z]', (rows[i]['top'] or [''])[0])) for i in ids) / n:.1%}"
+                ascii_first = {i for i in ids if re.search('[A-Za-z]', (rows[i]['top'] or [''])[0])}
+                new = [i for i in ascii_first if not re.search('[A-Za-z]', (base[i]['top'] or [''])[0])]
+                intr = f'{len(new) / n:.1%}'
             print(f"| {s} | {meta['variant']} | {n} | {top1 / n:.1%} | {strict / n:.1%} | {page / n:.1%} | {reg} | {intr} |")
     print('\n| variant | cases | startup ms | private MiB (session/end) | working set MiB (end) | key p50 | p95 | p99 | max |')
     print('|---|---|---|---|---|---|---|---|---|')
