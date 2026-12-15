@@ -32,27 +32,7 @@ impl Mixed {
         let mut engine = ImeCoreEngine::new(lex);
         let user = dir.join("terms.tsv");
         if user.try_exists()? {
-            if user.metadata()?.len() > 1024 * 1024 {
-                return Err(invalid());
-            }
-            let contents = fs::read_to_string(user)?;
-            for (n, row) in contents.lines().enumerate() {
-                if n >= 2000 {
-                    return Err(invalid());
-                }
-                let mut parts = row.split('\t');
-                let (Some(word), Some(code), Some(weight), None) =
-                    (parts.next(), parts.next(), parts.next(), parts.next())
-                else {
-                    return Err(invalid());
-                };
-                let count = weight.parse::<u32>().map_err(|_| invalid())?;
-                if !(1..=1000000).contains(&count)
-                    || !(3..=24).contains(&code.len())
-                    || !code.bytes().all(|b| b.is_ascii_lowercase())
-                {
-                    return Err(invalid());
-                }
+            for (word, code, count) in parse_terms(&read_terms(&user)?)? {
                 if word.is_ascii() && word.eq_ignore_ascii_case(code) && code.len() >= 4 {
                     // Upstream filters out verbatim lowercase user commits. Add reviewed
                     // technical names directly to the private in-memory English trie.
@@ -120,6 +100,36 @@ impl Mixed {
         english.then(|| best.text.clone())
     }
 }
+fn read_terms(path: &Path) -> io::Result<String> {
+    if path.metadata()?.len() > 1024 * 1024 {
+        return Err(invalid());
+    }
+    fs::read_to_string(path)
+}
+
+/// Reviewed personal terms: word, flat lowercase code, weight.
+fn parse_terms(text: &str) -> io::Result<Vec<(&str, &str, u32)>> {
+    let mut terms = Vec::new();
+    for row in text.lines() {
+        let mut parts = row.split('\t');
+        let (Some(word), Some(code), Some(weight), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid());
+        };
+        let count = weight.parse::<u32>().map_err(|_| invalid())?;
+        if terms.len() >= 2000
+            || !(1..=1000000).contains(&count)
+            || !(3..=24).contains(&code.len())
+            || !code.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            return Err(invalid());
+        }
+        terms.push((word, code, count));
+    }
+    Ok(terms)
+}
+
 fn read_counts(text: &str) -> io::Result<Vec<(&str, u64)>> {
     text.lines()
         .map(|line| {
@@ -129,15 +139,25 @@ fn read_counts(text: &str) -> io::Result<Vec<(&str, u64)>> {
         .collect()
 }
 
-/// Load `english.tsv` and `pinyin.tsv` (key, count) from `dir` for the route B segmenter.
+/// Load `english.tsv` and `pinyin.tsv` (key, count) from `dir` for the route B segmenter,
+/// plus the English rows of the optional personal `terms.tsv`. Chinese rows are skipped:
+/// the host converts Chinese, so such words belong in its own dictionary.
 pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment::Segmenter> {
     let english = fs::read_to_string(dir.join("english.tsv"))?;
     let pinyin = fs::read_to_string(dir.join("pinyin.tsv"))?;
-    Ok(segment::Segmenter::new(
-        read_counts(&english)?,
-        read_counts(&pinyin)?,
-        params,
-    ))
+    let mut seg = segment::Segmenter::new(read_counts(&english)?, read_counts(&pinyin)?, params);
+    let path = dir.join("terms.tsv");
+    if path.try_exists()? {
+        let text = read_terms(&path)?;
+        let terms = parse_terms(&text)?;
+        seg.add_terms(
+            terms
+                .iter()
+                .filter(|(w, code, _)| w.eq_ignore_ascii_case(code))
+                .map(|&(w, _, n)| (w, n)),
+        );
+    }
+    Ok(seg)
 }
 fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')

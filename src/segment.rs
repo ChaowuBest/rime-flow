@@ -39,6 +39,8 @@ pub struct Params {
     pub syllable_word: f32,
     /// Cost of each change between Chinese and English.
     pub switch: f32,
+    /// Cost of a personal term of weight 1; heavier terms cost up to 3 less.
+    pub term: f32,
     /// Cost per edit when a typed word is corrected to a dictionary word.
     pub typo: f32,
     /// Only words cheaper than this are correction targets.
@@ -62,6 +64,7 @@ impl Default for Params {
             short_word: 4.0,
             syllable_word: 2.0,
             switch: 3.0,
+            term: 10.0,
             typo: 12.0,
             correct_max_cost: 14.5,
             oov_base: 8.0,
@@ -86,6 +89,7 @@ impl Params {
                 "short_word" => &mut self.short_word,
                 "syllable_word" => &mut self.syllable_word,
                 "switch" => &mut self.switch,
+                "term" => &mut self.term,
                 "typo" => &mut self.typo,
                 "correct_max_cost" => &mut self.correct_max_cost,
                 "oov_base" => &mut self.oov_base,
@@ -296,6 +300,34 @@ impl Segmenter {
             letters,
             params,
         }
+    }
+
+    /// Reviewed personal names: they set the spelling and are at least as likely as a common
+    /// word. They also become correction targets.
+    pub fn add_terms<'a>(&mut self, terms: impl IntoIterator<Item = (&'a str, u32)>) {
+        let mut hashes = Vec::new();
+        for (text, weight) in terms {
+            let key = text.to_ascii_lowercase();
+            let cost = self.params.term - (weight as f32).ln().min(3.0);
+            let id = *self.index.entry(key.as_str().into()).or_insert_with(|| {
+                self.keys.push(key.as_str().into());
+                self.words.push(Word {
+                    text: text.into(),
+                    cost,
+                });
+                self.words.len() as u32 - 1
+            });
+            let word = &mut self.words[id as usize];
+            word.text = text.into();
+            word.cost = word.cost.min(cost);
+            if key.len() >= 4 {
+                hashes.clear();
+                delete_hashes(key.as_bytes(), &mut hashes);
+                self.deletes.extend(hashes.iter().map(|&h| (h, id)));
+            }
+        }
+        self.deletes.sort_unstable();
+        self.deletes.dedup();
     }
 
     fn is_syllable(&self, s: &str) -> bool {
@@ -604,5 +636,19 @@ mod tests {
         );
         assert_eq!(osa(b"recieve", b"receive"), 1);
         assert_eq!(osa(b"funciton", b"function"), 1);
+    }
+
+    #[test]
+    fn personal_terms_generalise_and_set_casing() {
+        let mut s = seg();
+        s.add_terms([("herdr", 2), ("Qivora", 2)]);
+        for (keys, want) in [
+            ("wozaiyongherdr", "herdr"),
+            ("bangwoqivorayixia", "Qivora"),
+            ("zhegeqivroayouwenti", "Qivora"),
+        ] {
+            assert_eq!(english(&s.split(keys).unwrap()), [want], "{keys}");
+        }
+        assert!(!s.split("womenquchifan").is_some_and(|s| s.primary));
     }
 }
