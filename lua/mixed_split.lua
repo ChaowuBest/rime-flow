@@ -65,7 +65,7 @@ local function plain(text) return (text:gsub('%s+', ''):lower()) end
 local function on_commit(env, ctx)
     local offer = env.offer
     env.offer = nil
-    if not offer or offer.input ~= ctx.input then return end
+    if not offer or offer.typed ~= ctx.input then return end
     local cand = ctx:get_selected_candidate()
     if not cand then return end
     local text = plain(cand.text)
@@ -73,7 +73,7 @@ local function on_commit(env, ctx)
         if plain(o.text) == text then return learn(o.words, 1) end
     end
     -- Committing a candidate that covers the input instead of the first one turns it down.
-    if offer.primary and cand._end == #offer.input then learn(offer[1].words, -1) end
+    if offer.primary and cand._end == #offer.typed then learn(offer[1].words, -1) end
 end
 
 local function has_switch(config, name)
@@ -207,9 +207,20 @@ local function read_split(env, input, line, whole)
     return res
 end
 
+-- Text the user has already picked for the letters before `start`, or nil.
+local function text_before(ctx, start)
+    if start == 0 then return nil end
+    for _, s in ipairs(ctx.composition:toSegmentation():get_segments()) do
+        if s._end == start then
+            local cand = s:get_selected_candidate()
+            return cand and cand.text
+        end
+    end
+end
+
 function M.func(input, seg, env)
     local ctx = env.engine.context
-    if not env.split or not env.zh or seg.start ~= 0 or input ~= ctx.input or not seg:has_tag('abc')
+    if not env.split or not env.zh or seg._end ~= #ctx.input or not seg:has_tag('abc')
        or ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off')
        or (env.has_english_switch and not ctx:get_option('english')) then return end
     env.offer = nil
@@ -232,14 +243,16 @@ function M.func(input, seg, env)
     -- Rime ranks longer candidates first whatever their quality, so a fallback would take the
     -- first place whenever the host can only read part of the input.
     if not primary and not whole then return end
-    local offer = { input = input, primary = primary, best }
+    local offer = { typed = ctx.input, primary = primary, best }
     if primary then
         offer[#offer + 1] = splits[2]
         if best.other then offer[#offer + 1] = { text = best.other, words = best.words } end
     end
     env.offer = offer
+    local before = text_before(ctx, seg.start)
     for i, o in ipairs(offer) do
-        local cand = Candidate('mixed_input', seg.start, seg._end, o.text, '')
+        local gap = before and (before:find('%a$') or o.text:find('^%a')) and ' ' or ''
+        local cand = Candidate('mixed_input', seg.start, seg._end, gap .. o.text, '')
         cand.quality = (primary and i == 1) and 0.5 or -1
         yield(cand)
     end

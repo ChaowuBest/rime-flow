@@ -40,6 +40,16 @@ class Typist:
         self.rime.clear(self.sid)
         return text
 
+    def pick_then_commit(self, keys, part):
+        """Choose `part` for the first letters, then take the first candidate for the rest."""
+        for ch in keys:
+            self.rime.key(self.sid, ord(ch))
+        self.rime.key(self.sid, ord(str(self.rime.candidates(self.sid, 6).index(part) + 1)))
+        self.rime.key(self.sid, SPACE)
+        text = self.rime.commit(self.sid)
+        self.rime.clear(self.sid)
+        return text
+
     def option(self, name, value):
         self.rime.api.RimeSetOption(self.sid, name.encode(), value)
 
@@ -57,6 +67,10 @@ def basics(rime, root):
     same('backspace and retype', t.commit('bangwochekkyixia', *[BACKSPACE] * 6, *map(ord, 'ckyixia'), SPACE),
          '帮我 check 一下')
     same('Return keeps the letters', t.commit('bangwocheckyixia', RETURN), 'bangwocheckyixia')
+    for keys, part, text in (
+            ('qishiyebushibuxingverygoodwanquanshinengyongde', '其实也不是不行', '其实也不是不行 very good 完全是能用的'),
+            ('womenqukanyixia', '我们', '我们去看一下')):
+        same(f'rest after picking {part}', t.pick_then_commit(keys, part), text)
     for option, off in (('english', 0), ('mixed_input_off', 1), ('ascii_mode', 1)):
         t.option(option, off)
         if any('check' in c for c in t.first('bangwocheckyixia', 10)):
