@@ -30,18 +30,22 @@ pub struct Params {
     pub zh_scale: f32,
     /// A lone initial used as an abbreviation inside a pinyin chunk.
     pub initial: f32,
+    /// A slipped key: a letter that can be neither a syllable nor an initial.
+    pub stray: f32,
     pub en_scale: f32,
     /// Extra cost of two-letter words that are not acronyms.
     pub short_word: f32,
+    /// Extra cost of English words that are also one pinyin syllable, such as "wan".
+    pub syllable_word: f32,
     /// Cost of each change between Chinese and English.
     pub switch: f32,
     /// Cost per edit when a typed word is corrected to a dictionary word.
     pub typo: f32,
     /// Only words cheaper than this are correction targets.
     pub correct_max_cost: f32,
-    /// Unknown English word kept as typed: base plus per-letter cost.
+    /// Unknown English word kept as typed: base plus scaled letter-sequence cost.
     pub oov_base: f32,
-    pub oov_letter: f32,
+    pub oov_scale: f32,
     /// The mixed reading becomes the first candidate when it beats all-pinyin by this much.
     pub margin: f32,
     /// Above this margin the mixed reading is not offered at all.
@@ -52,14 +56,16 @@ impl Default for Params {
     fn default() -> Self {
         Self {
             zh_scale: 1.0,
-            initial: 16.0,
+            initial: 6.0,
+            stray: 10.0,
             en_scale: 1.0,
             short_word: 4.0,
+            syllable_word: 2.0,
             switch: 3.0,
-            typo: 10.0,
+            typo: 12.0,
             correct_max_cost: 14.5,
-            oov_base: 4.0,
-            oov_letter: 2.8,
+            oov_base: 8.0,
+            oov_scale: 1.0,
             margin: 1.0,
             secondary: 3.5,
         }
@@ -75,13 +81,15 @@ impl Params {
             *match k {
                 "zh_scale" => &mut self.zh_scale,
                 "initial" => &mut self.initial,
+                "stray" => &mut self.stray,
                 "en_scale" => &mut self.en_scale,
                 "short_word" => &mut self.short_word,
+                "syllable_word" => &mut self.syllable_word,
                 "switch" => &mut self.switch,
                 "typo" => &mut self.typo,
                 "correct_max_cost" => &mut self.correct_max_cost,
                 "oov_base" => &mut self.oov_base,
-                "oov_letter" => &mut self.oov_letter,
+                "oov_scale" => &mut self.oov_scale,
                 "margin" => &mut self.margin,
                 "secondary" => &mut self.secondary,
                 _ => return None,
@@ -123,6 +131,8 @@ pub struct Segmenter {
     keys: Vec<Box<str>>,
     /// Symmetric delete index: hash of a word or of the word minus one letter, word id.
     deletes: Vec<(u64, u32)>,
+    /// Letter trigram costs learned from the spelling of `words`, index 0 being the word edge.
+    letters: Vec<f32>,
     pub params: Params,
 }
 
@@ -195,6 +205,34 @@ fn osa(a: &[u8], b: &[u8]) -> usize {
     d[n][m]
 }
 
+/// Costs of a letter given the two before it, from word types so that rare names count as
+/// much as frequent words. Trigram counts back off to bigrams.
+fn letter_costs<'a>(words: impl Iterator<Item = &'a str>) -> Vec<f32> {
+    let mut tri = vec![0f32; 27 * 27 * 27];
+    let mut bi = vec![0f32; 27 * 27];
+    for w in words {
+        let (mut a, mut b) = (0, 0);
+        for c in w.bytes().map(letter).chain([0]) {
+            tri[(a * 27 + b) * 27 + c] += 1.0;
+            bi[b * 27 + c] += 1.0;
+            (a, b) = (b, c);
+        }
+    }
+    let bi_sum: Vec<f32> = bi.chunks(27).map(|r| r.iter().sum()).collect();
+    for (ab, row) in tri.chunks_mut(27).enumerate() {
+        let (b, sum) = (ab % 27, row.iter().sum::<f32>());
+        for (c, cell) in row.iter_mut().enumerate() {
+            let backoff = (bi[b * 27 + c] + 0.1) / (bi_sum[b] + 2.7);
+            *cell = -((*cell + 5.0 * backoff) / (sum + 5.0)).ln();
+        }
+    }
+    tri
+}
+
+fn letter(b: u8) -> usize {
+    (b - b'a') as usize + 1
+}
+
 impl Segmenter {
     /// `english` rows are (word, count); case variants of one key compete by count and ties
     /// keep lowercase. `pinyin` rows are (toneless key with apostrophes, count).
@@ -221,7 +259,7 @@ impl Segmenter {
         let costs = neg_log_probs(rows.iter().map(|(_, t, n)| (*t, *n)));
         let mut words = Vec::with_capacity(rows.len());
         let mut index = HashMap::with_capacity(rows.len());
-        let mut keys = Vec::with_capacity(rows.len());
+        let mut keys: Vec<Box<str>> = Vec::with_capacity(rows.len());
         let mut deletes = Vec::new();
         let mut hashes = Vec::new();
         for (id, ((key, text, _), (_, cost))) in rows.iter().zip(costs).enumerate() {
@@ -237,6 +275,11 @@ impl Segmenter {
             index.insert(key.as_str().into(), id as u32);
             keys.push(key.as_str().into());
         }
+        let letters = letter_costs(
+            keys.iter()
+                .map(|k| &**k)
+                .filter(|k| k.bytes().all(|b| b.is_ascii_lowercase())),
+        );
         deletes.sort_unstable();
         deletes.dedup();
         let pinyin = neg_log_probs(pinyin)
@@ -250,6 +293,7 @@ impl Segmenter {
             index,
             keys,
             deletes,
+            letters,
             params,
         }
     }
@@ -264,6 +308,9 @@ impl Segmenter {
         let mut cost = p.en_scale * w.cost;
         if typed_len <= 2 && !w.text.bytes().all(|b| b.is_ascii_uppercase()) {
             cost += p.short_word;
+        }
+        if self.is_syllable(&self.keys[id as usize]) {
+            cost += p.syllable_word;
         }
         cost
     }
@@ -320,8 +367,13 @@ impl Segmenter {
             }
         }
         let first = &input[i..i + 1];
-        if !self.is_syllable(first) && !matches!(first, "i" | "u" | "v") {
+        if matches!(first, "i" | "u" | "v") {
+            out.push((i + 1, p.stray));
+        } else if !self.is_syllable(first) {
             out.push((i + 1, p.initial));
+            if matches!(input.get(i..i + 2), Some("zh" | "ch" | "sh")) {
+                out.push((i + 2, p.initial));
+            }
         }
     }
 
@@ -336,8 +388,19 @@ impl Segmenter {
         let p = &self.params;
         let n = input.len();
         let mut fixes = Vec::new();
+        // "I" is the only one-letter word kept: no pinyin syllable starts with i.
+        if input.as_bytes()[i] == b'i' {
+            if let Some(&id) = self.index.get("i") {
+                out.push((i + 1, self.word_cost(id, 1), Kind::Word(id, false)));
+            }
+        }
+        let (mut a, mut b, mut spelling) = (0, letter(input.as_bytes()[i]), 0.0);
+        spelling += self.letters[b];
         for j in i + 2..=n.min(i + 24) {
             let s = &input[i..j];
+            let c = letter(input.as_bytes()[j - 1]);
+            spelling += self.letters[(a * 27 + b) * 27 + c];
+            (a, b) = (b, c);
             if let Some(&id) = self.index.get(s) {
                 out.push((j, self.word_cost(id, s.len()), Kind::Word(id, false)));
             } else if s.len() >= 4 {
@@ -348,7 +411,8 @@ impl Segmenter {
                 }
             }
             if s.len() >= 3 {
-                out.push((j, p.oov_base + p.oov_letter * s.len() as f32, Kind::Raw));
+                let end = self.letters[(a * 27 + b) * 27];
+                out.push((j, p.oov_base + p.oov_scale * (spelling + end), Kind::Raw));
             }
         }
     }
@@ -467,6 +531,8 @@ mod tests {
             ("data", 13000),
             ("configuration", 800),
             ("herd", 500),
+            ("I", 600_000),
+            ("think", 30_000),
         ];
         let pinyin = [
             ("bang'wo", 50_000u64),
@@ -482,6 +548,8 @@ mod tests {
             ("you", 1_000_000),
             ("wen'ti", 400_000),
             ("wo", 2_000_000),
+            ("chi", 200_000),
+            ("fan", 200_000),
             ("zai", 900_000),
         ];
         Segmenter::new(rows, pinyin, Params::default())
@@ -521,11 +589,19 @@ mod tests {
     }
 
     #[test]
-    fn corrects_long_typos_but_keeps_short_unknown_names() {
+    fn corrects_typos_but_leaves_abbreviations_to_pinyin() {
         let s = seg().split("zhegeconfigrationyouwenti").unwrap();
         assert_eq!(english(&s), ["configuration"]);
         assert!(s.corrected && s.primary);
-        assert_eq!(english(&seg().split("wozaiyongherdr").unwrap()), ["herdr"]);
+        // Initials must stay with the host's own pinyin candidates.
+        for keys in ["wxjf", "womjf"] {
+            assert!(!seg().split(keys).is_some_and(|s| s.primary), "{keys}");
+        }
+        // The typed "i" must not be swallowed by correcting "ithink" to "think".
+        assert_eq!(
+            english(&seg().split("ithinkwomen").unwrap())[..2],
+            ["I", "think"]
+        );
         assert_eq!(osa(b"recieve", b"receive"), 1);
         assert_eq!(osa(b"funciton", b"function"), 1);
     }

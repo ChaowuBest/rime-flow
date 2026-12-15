@@ -7,6 +7,7 @@ pure Chinese). Splits are fixed by source or by a stable hash, never by results.
 import argparse
 import hashlib
 import json
+import random
 import re
 from pathlib import Path
 
@@ -104,6 +105,33 @@ def handwritten(path, out_rows):
         out_rows.append(c)
 
 
+def derived(out_rows, limit=300):
+    """Negative cases made from the Tatoeba clauses: one slipped key, or pinyin abbreviations.
+
+    They share sentences with tatoeba-zh, so they are not extra independent samples. Only
+    intrusion is meaningful: no engine is expected to recover the sentence.
+    """
+    for split in ('dev', 'holdout'):
+        source = [r for r in out_rows if r['set'] == 'tatoeba-zh' and r['split'] == split][:limit]
+        for r in source:
+            rng = random.Random(r['keys'])
+            text, keys = r['expect'][0], r['keys']
+            i = rng.randrange(len(keys) - 1)
+            slips = {
+                'swap': keys[:i] + keys[i + 1] + keys[i] + keys[i + 2:],
+                'drop': keys[:i] + keys[i + 1:],
+                'double': keys[:i] + keys[i] + keys[i:],
+            }
+            syllables = lazy_pinyin(text, style=Style.NORMAL)
+            short = ''.join(x[0] if rng.random() < 0.3 else x for x in syllables)
+            variants = {'slip-zh': slips[rng.choice(sorted(slips))], 'abbrev-zh': short}
+            if len(syllables) <= 5:
+                variants['initials-zh'] = ''.join(x[0] for x in syllables)
+            for name, typed in variants.items():
+                if typed != keys:
+                    out_rows.append({**r, 'id': f'{name}-{r["id"]}', 'set': name, 'keys': typed})
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--raw', type=Path, default=Path('.work/data'))
@@ -114,6 +142,7 @@ def main():
     ascend(args.raw, rows)
     tatoeba(args.raw, rows, args.tatoeba_limit)
     handwritten(Path(__file__).with_name('cases') / 'tech.tsv', rows)
+    derived(rows)
     args.out.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows),
                         encoding='utf-8', newline='\n')
     counts = {}

@@ -15,12 +15,22 @@ local function load(env)
 end
 
 function M.init(env)
+    env.cache = {}
     env.split = load(env)
     local ok, tr = pcall(Component.Translator, env.engine, 'translator', 'script_translator')
     env.zh = ok and tr or nil
 end
 
-local function convert(env, code)
+-- Chunks before the cursor repeat on every key, so keep their text while one input is being
+-- edited. A new input starts empty because a commit may have taught the user dictionary.
+local function refresh_cache(env, input)
+    local last = env.last or ''
+    local n = math.min(#last, #input)
+    if #input < 2 or last:sub(1, n) ~= input:sub(1, n) then env.cache = {} end
+    env.last = input
+end
+
+local function query(env, code)
     local seg = Segment(0, #code)
     seg.tags = Set({ 'abc' })
     local ok, t = pcall(env.zh.query, env.zh, code, seg)
@@ -34,10 +44,20 @@ local function convert(env, code)
     return nil
 end
 
+local function convert(env, code)
+    local text = env.cache[code]
+    if text == nil then
+        text = query(env, code) or false
+        env.cache[code] = text
+    end
+    return text
+end
+
 function M.func(input, seg, env)
     local ctx = env.engine.context
     if not env.split or not env.zh or seg.start ~= 0 or input ~= ctx.input or not seg:has_tag('abc')
        or ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off') then return end
+    refresh_cache(env, input)
     local res = env.split(input)
     if not res then return end
     local fields = {}
