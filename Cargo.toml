@@ -1,0 +1,18 @@
+[package]
+name = "rime-mixed-input"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ime-core = { git = "https://github.com/hellomyworkid-tech/rust-ai-pinyin-ime.git", rev = "11a8493f30812a12e2ea3d04f2449e0e2009f16f" }
+ime-lexicon = { git = "https://github.com/hellomyworkid-tech/rust-ai-pinyin-ime.git", rev = "11a8493f30812a12e2ea3d04f2449e0e2009f16f" }
+sha2 = "0.10"
+
+[[bin]]
+name = "mixed-query"
+path = "src/main.rs"

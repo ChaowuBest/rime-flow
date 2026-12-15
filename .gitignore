@@ -1,0 +1,11 @@
+/target/
+/private/
+*.bin
+*.dll
+*.dat
+*.userdb*
+*.dict.yaml
+*.tsv
+*.csv
+*.log
+__pycache__/
