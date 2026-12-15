@@ -1,0 +1,83 @@
+import contextlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools import install as tool
+
+BUSY = ('patch:\n  translator/packs/+:\n    - mspy_import\n'
+        '  engine/translators/@before 0: lua_translator@*english_typo\n')
+
+
+class InstallTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.user, project = root / 'user', root / 'project'
+        for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'lua/mine.lua': 'mine',
+                        self.user / 'wanxiang.userdb/1.log': 'records', project / 'lua/mixed_split.lua': 'lua',
+                        project / 'target/release/rime_mixed_input.dll': 'dll', project / 'private/english.tsv': 'e',
+                        project / 'private/pinyin.tsv': 'p', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding='utf-8', newline='\n')
+        self.terms = root / 'terms.tsv'
+        patcher = mock.patch.object(tool, 'PROJECT', project)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def files(self):
+        return {p.relative_to(self.user).as_posix(): p.read_bytes() for p in self.user.rglob('*') if p.is_file()}
+
+    def quiet(self, f, *args):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return f(*args)
+
+    def test_round_trip_restores_every_byte(self):
+        for custom in (None, BUSY, BUSY.replace('\n', '\r\n'), BUSY.rstrip('\n') + '\n'):
+            with self.subTest(custom=custom):
+                path = self.user / tool.CUSTOM
+                path.unlink(missing_ok=True)
+                (self.user / (tool.CUSTOM + '.before-mixed-input')).unlink(missing_ok=True)
+                if custom:
+                    path.write_bytes(custom.encode())
+                before = self.files()
+                self.quiet(tool.install, self.user, self.terms)
+                during = self.files()
+                self.assertIn('translator/packs/@next: mixed_terms', during[tool.CUSTOM].decode())
+                self.assertIn('云翎\tyún líng', during['mixed_terms.dict.yaml'].decode())
+                self.assertTrue(all(during[n] == data for n, data in before.items() if n != tool.CUSTOM))
+                self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
+                after = self.files()
+                after.pop(tool.CUSTOM + '.before-mixed-input', None)
+                self.assertEqual(after, before)
+
+    def test_refusals_change_nothing(self):
+        for custom in ('patch:\n    deep: 1\n', 'other: 1\npatch:\n  a: 1\n', 'patch:\n  switches/@next: {}\n',
+                       tool.add_block(BUSY, tool.LINES)):
+            (self.user / tool.CUSTOM).write_bytes(custom.encode())
+            before = self.files()
+            with self.assertRaises(SystemExit):
+                self.quiet(tool.install, self.user, self.terms)
+            self.assertEqual(self.files(), before)
+        (self.user / tool.CUSTOM).write_bytes(BUSY.encode())
+        (self.user / 'lua/mixed_split.lua').write_text('someone else')
+        before = self.files()
+        with self.assertRaises(SystemExit):
+            self.quiet(tool.install, self.user)
+        self.quiet(tool.uninstall, self.user)
+        self.assertEqual(self.files(), before)
+
+    def test_later_edits_survive_uninstall(self):
+        (self.user / tool.CUSTOM).write_bytes(BUSY.encode())
+        self.quiet(tool.install, self.user)
+        path = self.user / tool.CUSTOM
+        path.write_bytes(path.read_bytes() + b'  menu/page_size: 9\n')
+        self.quiet(tool.uninstall, self.user)
+        self.assertEqual(path.read_bytes().decode(), BUSY + '  menu/page_size: 9\n')
+
+
+if __name__ == '__main__':
+    unittest.main()
