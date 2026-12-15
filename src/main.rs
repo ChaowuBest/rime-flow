@@ -14,7 +14,10 @@ fn main() -> io::Result<()> {
     if args.next().is_some_and(|a| a == "--split") {
         // Route B: print the split with pinyin chunks in brackets, then primary flag and margin.
         // An optional argument overrides parameters, e.g. "switch=2.5,typo=6".
-        let spec = args.next().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
+        let spec = args
+            .next()
+            .map(|a| a.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let params = rime_mixed_input::segment::Params::default()
             .parse(&spec)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad parameter list"))?;

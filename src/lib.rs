@@ -133,7 +133,11 @@ fn read_counts(text: &str) -> io::Result<Vec<(&str, u64)>> {
 pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment::Segmenter> {
     let english = fs::read_to_string(dir.join("english.tsv"))?;
     let pinyin = fs::read_to_string(dir.join("pinyin.tsv"))?;
-    Ok(segment::Segmenter::new(read_counts(&english)?, read_counts(&pinyin)?, params))
+    Ok(segment::Segmenter::new(
+        read_counts(&english)?,
+        read_counts(&pinyin)?,
+        params,
+    ))
 }
 fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')

@@ -56,7 +56,7 @@ impl Default for Params {
             en_scale: 1.0,
             short_word: 4.0,
             switch: 3.0,
-            typo: 7.0,
+            typo: 10.0,
             correct_max_cost: 14.5,
             oov_base: 4.0,
             oov_letter: 2.8,
@@ -142,12 +142,19 @@ struct Cell {
     kind: Kind,
 }
 
-const NONE: Cell = Cell { cost: f32::INFINITY, back: 0, len: 0, kind: Kind::Pinyin };
+const NONE: Cell = Cell {
+    cost: f32::INFINITY,
+    back: 0,
+    len: 0,
+    kind: Kind::Pinyin,
+};
 
 fn neg_log_probs<'a>(rows: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<(&'a str, f32)> {
     let rows: Vec<_> = rows.into_iter().collect();
     let total: f64 = rows.iter().map(|r| r.1 as f64).sum::<f64>().max(1.0);
-    rows.into_iter().map(|(k, n)| (k, -((n as f64 + 1.0) / total).ln() as f32)).collect()
+    rows.into_iter()
+        .map(|(k, n)| (k, -((n as f64 + 1.0) / total).ln() as f32))
+        .collect()
 }
 
 fn fnv(parts: &[&[u8]]) -> u64 {
@@ -173,8 +180,8 @@ fn osa(a: &[u8], b: &[u8]) -> usize {
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;
     }
-    for j in 0..=m {
-        d[0][j] = j;
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
     }
     for i in 1..=n {
         for j in 1..=m {
@@ -198,7 +205,9 @@ impl Segmenter {
     ) -> Self {
         let mut best: HashMap<String, (&'a str, u64, u64)> = HashMap::new();
         for (word, count) in english {
-            let e = best.entry(word.to_ascii_lowercase()).or_insert((word, 0, 0));
+            let e = best
+                .entry(word.to_ascii_lowercase())
+                .or_insert((word, 0, 0));
             e.2 += count;
             let lower = word.bytes().all(|b| b.is_ascii_lowercase());
             if count > e.1 || (count == e.1 && lower) {
@@ -206,7 +215,8 @@ impl Segmenter {
                 e.1 = count;
             }
         }
-        let mut rows: Vec<(String, &str, u64)> = best.into_iter().map(|(k, (t, _, n))| (k, t, n)).collect();
+        let mut rows: Vec<(String, &str, u64)> =
+            best.into_iter().map(|(k, (t, _, n))| (k, t, n)).collect();
         rows.sort_unstable();
         let costs = neg_log_probs(rows.iter().map(|(_, t, n)| (*t, *n)));
         let mut words = Vec::with_capacity(rows.len());
@@ -220,14 +230,28 @@ impl Segmenter {
                 delete_hashes(key.as_bytes(), &mut hashes);
                 deletes.extend(hashes.iter().map(|&h| (h, id as u32)));
             }
-            words.push(Word { text: (*text).into(), cost });
+            words.push(Word {
+                text: (*text).into(),
+                cost,
+            });
             index.insert(key.as_str().into(), id as u32);
             keys.push(key.as_str().into());
         }
         deletes.sort_unstable();
         deletes.dedup();
-        let pinyin = neg_log_probs(pinyin).into_iter().map(|(k, c)| (k.into(), c)).collect();
-        Self { syllables: SYLLABLES.split(' ').collect(), pinyin, words, index, keys, deletes, params }
+        let pinyin = neg_log_probs(pinyin)
+            .into_iter()
+            .map(|(k, c)| (k.into(), c))
+            .collect();
+        Self {
+            syllables: SYLLABLES.split(' ').collect(),
+            pinyin,
+            words,
+            index,
+            keys,
+            deletes,
+            params,
+        }
     }
 
     fn is_syllable(&self, s: &str) -> bool {
@@ -262,7 +286,10 @@ impl Segmenter {
                 let key = &self.keys[id as usize];
                 let d = osa(s.as_bytes(), key.as_bytes());
                 if d >= 1 && d <= max {
-                    out.push((id, self.word_cost(id, s.len()) + self.params.typo * d as f32));
+                    out.push((
+                        id,
+                        self.word_cost(id, s.len()) + self.params.typo * d as f32,
+                    ));
                 }
             }
         }
@@ -299,7 +326,13 @@ impl Segmenter {
     }
 
     /// English tokens starting at `i`: exact words, corrected words and unknown words.
-    fn english_tokens(&self, input: &str, i: usize, hashes: &mut Vec<u64>, out: &mut Vec<(usize, f32, Kind)>) {
+    fn english_tokens(
+        &self,
+        input: &str,
+        i: usize,
+        hashes: &mut Vec<u64>,
+        out: &mut Vec<(usize, f32, Kind)>,
+    ) {
         let p = &self.params;
         let n = input.len();
         let mut fixes = Vec::new();
@@ -349,18 +382,32 @@ impl Segmenter {
                     let to = if state == 0 { 0 } else { 1 };
                     let cost = from.cost + step + if state == 2 { p.switch } else { 0.0 };
                     if cost < dp[j][to].cost {
-                        dp[j][to] = Cell { cost, back, len: (j - i) as u8, kind: Kind::Pinyin };
+                        dp[j][to] = Cell {
+                            cost,
+                            back,
+                            len: (j - i) as u8,
+                            kind: Kind::Pinyin,
+                        };
                     }
                 }
                 for &(j, step, kind) in &en {
                     let cost = from.cost + step + if state < 2 && i > 0 { p.switch } else { 0.0 };
                     if cost < dp[j][2].cost {
-                        dp[j][2] = Cell { cost, back, len: (j - i) as u8, kind };
+                        dp[j][2] = Cell {
+                            cost,
+                            back,
+                            len: (j - i) as u8,
+                            kind,
+                        };
                     }
                 }
             }
         }
-        let (state, end) = if dp[n][1].cost < dp[n][2].cost { (1, dp[n][1]) } else { (2, dp[n][2]) };
+        let (state, end) = if dp[n][1].cost < dp[n][2].cost {
+            (1, dp[n][1])
+        } else {
+            (2, dp[n][2])
+        };
         if !end.cost.is_finite() {
             return None;
         }
@@ -395,7 +442,12 @@ impl Segmenter {
                 }
             }
         }
-        Some(Split { pieces, margin, primary: margin < -p.margin, corrected })
+        Some(Split {
+            pieces,
+            margin,
+            primary: margin < -p.margin,
+            corrected,
+        })
     }
 }
 
@@ -404,26 +456,68 @@ mod tests {
     use super::*;
 
     fn seg() -> Segmenter {
-        let rows = [("check", 5000u64), ("test", 8000), ("run", 16000), ("the", 4_000_000), ("Python", 5),
-            ("python", 3), ("women", 9000), ("data", 13000), ("configuration", 800), ("herd", 500)];
-        let pinyin = [("bang'wo", 50_000u64), ("yi'xia", 200_000), ("yong", 300_000), ("xie", 100_000),
-            ("ge", 900_000), ("jiao'ben", 20_000), ("wo'men", 1_500_000), ("qu", 500_000), ("chi'fan", 80_000),
-            ("zhe'ge", 1_700_000), ("you", 1_000_000), ("wen'ti", 400_000), ("wo", 2_000_000), ("zai", 900_000)];
+        let rows = [
+            ("check", 5000u64),
+            ("test", 8000),
+            ("run", 16000),
+            ("the", 4_000_000),
+            ("Python", 5),
+            ("python", 3),
+            ("women", 9000),
+            ("data", 13000),
+            ("configuration", 800),
+            ("herd", 500),
+        ];
+        let pinyin = [
+            ("bang'wo", 50_000u64),
+            ("yi'xia", 200_000),
+            ("yong", 300_000),
+            ("xie", 100_000),
+            ("ge", 900_000),
+            ("jiao'ben", 20_000),
+            ("wo'men", 1_500_000),
+            ("qu", 500_000),
+            ("chi'fan", 80_000),
+            ("zhe'ge", 1_700_000),
+            ("you", 1_000_000),
+            ("wen'ti", 400_000),
+            ("wo", 2_000_000),
+            ("zai", 900_000),
+        ];
         Segmenter::new(rows, pinyin, Params::default())
     }
 
     fn english(s: &Split) -> Vec<&str> {
-        s.pieces.iter().filter_map(|p| if let Piece::English(w) = p { Some(w.as_str()) } else { None }).collect()
+        s.pieces
+            .iter()
+            .filter_map(|p| {
+                if let Piece::English(w) = p {
+                    Some(w.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn splits_mixed_and_keeps_pinyin() {
         let s = seg().split("bangwocheckyixia").unwrap();
-        assert_eq!(s.pieces, vec![Piece::Pinyin(0, 6), Piece::English("check".into()), Piece::Pinyin(11, 16)]);
+        assert_eq!(
+            s.pieces,
+            vec![
+                Piece::Pinyin(0, 6),
+                Piece::English("check".into()),
+                Piece::Pinyin(11, 16)
+            ]
+        );
         assert!(s.primary);
-        assert_eq!(english(&seg().split("yongpythonxiegejiaoben").unwrap()), ["Python"]);
+        assert_eq!(
+            english(&seg().split("yongpythonxiegejiaoben").unwrap()),
+            ["Python"]
+        );
         // `women` is valid pinyin, so the English reading may only be a fallback.
-        assert!(!seg().split("womenquchifan").map_or(false, |s| s.primary));
+        assert!(!seg().split("womenquchifan").is_some_and(|s| s.primary));
     }
 
     #[test]
