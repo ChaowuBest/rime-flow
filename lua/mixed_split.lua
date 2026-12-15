@@ -63,6 +63,9 @@ function M.func(input, seg, env)
     local fields = {}
     for f in res:gmatch('[^\t]+') do fields[#fields + 1] = f end
     local primary = fields[1] == '1'
+    -- Rime ranks longer candidates first whatever their quality, so a fallback would take the
+    -- first place whenever the host can only read part of the input.
+    if not primary and not convert(env, input) then return end
     local out, prev_ascii = {}, nil
     for i = 3, #fields do
         local f = fields[i]
