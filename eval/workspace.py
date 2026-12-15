@@ -28,6 +28,9 @@ def private_copy(source, parent=PROJECT / '.work/runs'):
     try:
         # Links are followed, so the copy holds plain files and cannot lead back out.
         shutil.copytree(source, box / 'user', ignore=SKIP)
+        original = box / 'user' / (SCHEMA + '.orig')
+        if original.exists():
+            original.replace(box / 'user' / SCHEMA)
         yield box / 'user'
     finally:
         shutil.rmtree(box, ignore_errors=True)
@@ -38,8 +41,7 @@ def private_copy(source, parent=PROJECT / '.work/runs'):
 def install(root, translator, files):
     """Add the plugin to a directory made by private_copy."""
     schema = root / SCHEMA
-    original = schema.with_suffix('.yaml.orig')
-    text = (original if original.exists() else schema).read_text(encoding='utf-8')
+    text = schema.read_text(encoding='utf-8')
     if text.count(MARKER) != 1 or '@*mixed_' in text:
         raise SystemExit('expected a compiled Wanxiang schema without this plugin')
     if translator:
@@ -48,6 +50,21 @@ def install(root, translator, files):
     for dest, source in files.items():
         (root / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, root / dest)
+
+
+def add_pack(rime_class, weasel, root, pack):
+    """Deploy a dictionary pack in a private copy, before install()."""
+    if (root / 'wanxiang.custom.yaml').exists():
+        raise SystemExit('the copy already has wanxiang.custom.yaml; packs are only tested on a stock schema')
+    shutil.copyfile(pack, root / pack.name)
+    name = pack.name.removesuffix('.dict.yaml')
+    (root / 'wanxiang.custom.yaml').write_text(f'patch:\n  translator/packs:\n    - {name}\n',
+                                               encoding='utf-8', newline='\n')
+    rime = rime_class(weasel, root)
+    rime.deploy()
+    rime.finalize()
+    if not (root / f'build/{name}.table.bin').is_file():
+        raise SystemExit(f'{pack} was not compiled')
 
 
 def digest(path):

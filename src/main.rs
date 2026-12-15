@@ -1,4 +1,8 @@
-use rime_mixed_input::{load_segmenter, segment::Piece, Mixed};
+use rime_mixed_input::{
+    load_segmenter,
+    segment::{Piece, Split},
+    Mixed,
+};
 use std::{
     io::{self, BufRead},
     path::Path,
@@ -21,22 +25,39 @@ fn main() -> io::Result<()> {
         let params = rime_mixed_input::segment::Params::default()
             .parse(&spec)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad parameter list"))?;
+        // A count after the parameters prints that many splits, separated by "|", with the
+        // English cost as a fourth field.
+        let many: usize = args
+            .next()
+            .and_then(|a| a.to_string_lossy().parse().ok())
+            .unwrap_or(0);
         let seg = load_segmenter(Path::new(&data), params)?;
         for line in io::stdin().lock().lines() {
             let line = line?;
-            let Some(s) = seg.split(&line) else {
-                println!();
-                continue;
+            let show = |s: &Split| {
+                let parts: Vec<String> = s
+                    .pieces
+                    .iter()
+                    .map(|p| match p {
+                        Piece::Pinyin(a, b) => format!("[{}]", &line[*a..*b]),
+                        Piece::English(w) => w.clone(),
+                    })
+                    .collect();
+                format!("{}\t{}\t{:.2}", parts.join(" "), s.primary as u8, s.margin)
             };
-            let parts: Vec<String> = s
-                .pieces
-                .iter()
-                .map(|p| match p {
-                    Piece::Pinyin(a, b) => format!("[{}]", &line[*a..*b]),
-                    Piece::English(w) => w.clone(),
-                })
-                .collect();
-            println!("{}\t{}\t{:.2}", parts.join(" "), s.primary as u8, s.margin);
+            if many == 0 {
+                println!(
+                    "{}",
+                    seg.split(&line).as_ref().map(show).unwrap_or_default()
+                );
+            } else {
+                let all: Vec<String> = seg
+                    .splits(&line, many)
+                    .iter()
+                    .map(|s| format!("{}\t{:.2}", show(s), s.english))
+                    .collect();
+                println!("{}", all.join("|"));
+            }
         }
         return Ok(());
     }

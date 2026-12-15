@@ -14,11 +14,91 @@ local function load(env)
     return split
 end
 
+-- English words the user picked (positive) or turned down (negative) in mixed candidates.
+-- Shared by all sessions and kept in memory. Only words and small counts are stored, never
+-- sentences, and only written to disk when the schema sets `mixed_input/remember: true`.
+local learned, learned_size, learned_file = {}, 0, nil
+local STEP, CAP, WORD_LIMIT = 2, 2, 2000
+
+local function learn(words, change)
+    local changed = false
+    for _, word in ipairs(words) do
+        word = word:lower()
+        local old = learned[word] or 0
+        if old ~= 0 or learned_size < WORD_LIMIT then
+            local new = math.max(-3, math.min(3, old + change))
+            if old == 0 and new ~= 0 then learned_size = learned_size + 1 end
+            if old ~= 0 and new == 0 then learned_size = learned_size - 1 end
+            changed = changed or new ~= old
+            learned[word] = new ~= 0 and new or nil
+        end
+    end
+    if not changed or not learned_file then return end
+    local f = io.open(learned_file, 'w')
+    if not f then return end
+    for word, n in pairs(learned) do f:write(word, '\t', n, '\n') end
+    f:close()
+end
+
+local function remember(path)
+    if learned_file then return end
+    learned_file = path
+    local f = io.open(path, 'r')
+    if not f then return end
+    for line in f:lines() do
+        local word, n = line:match('^([a-z]+)\t(-?[123])$')
+        if word and not learned[word] and learned_size < WORD_LIMIT then
+            learned[word], learned_size = tonumber(n), learned_size + 1
+        end
+    end
+    f:close()
+end
+
+local function bonus(words)
+    local sum = 0
+    for _, word in ipairs(words) do sum = sum + (learned[word:lower()] or 0) end
+    return math.max(-CAP, math.min(CAP, STEP * sum))
+end
+
+local function plain(text) return (text:gsub('%s+', ''):lower()) end
+
+local function on_commit(env, ctx)
+    local offer = env.offer
+    env.offer = nil
+    if not offer or offer.input ~= ctx.input then return end
+    local cand = ctx:get_selected_candidate()
+    if not cand then return end
+    local text = plain(cand.text)
+    for _, o in ipairs(offer) do
+        if plain(o.text) == text then return learn(o.words, 1) end
+    end
+    -- Committing a candidate that covers the input instead of the first one turns it down.
+    if offer.primary and cand._end == #offer.input then learn(offer[1].words, -1) end
+end
+
+local function has_switch(config, name)
+    for i = 0, config:get_list_size('switches') - 1 do
+        if config:get_string('switches/@' .. i .. '/name') == name then return true end
+    end
+    return false
+end
+
 function M.init(env)
     env.cache = {}
     env.split = load(env)
+    if not env.split then return end
     local ok, tr = pcall(Component.Translator, env.engine, 'translator', 'script_translator')
     env.zh = ok and tr or nil
+    local config = env.engine.schema.config
+    env.has_english_switch = has_switch(config, 'english')
+    if config:get_bool('mixed_input/remember') then
+        remember(rime_api.get_user_data_dir() .. '/mixed-input/learned.tsv')
+    end
+    env.commits = env.engine.context.commit_notifier:connect(function(ctx) on_commit(env, ctx) end)
+end
+
+function M.fini(env)
+    if env.commits then env.commits:disconnect() end
 end
 
 -- Chunks before the cursor repeat on every key, so keep their text while one input is being
@@ -30,61 +110,131 @@ local function refresh_cache(env, input)
     env.last = input
 end
 
+-- Text and log weight of the best candidate that reads all of `code`, plus the runner-up's,
+-- or nil.
 local function query(env, code)
     local seg = Segment(0, #code)
     seg.tags = Set({ 'abc' })
     local ok, t = pcall(env.zh.query, env.zh, code, seg)
     if not ok or not t then return nil end
-    local n = 0
+    local n, res = 0, nil
     for cand in t:iter() do
-        if cand._end == #code then return cand.text end
+        if cand._end == #code then
+            local phrase = cand:get_genuine():to_phrase()
+            local weight = phrase and phrase.weight or -50
+            if res then
+                res.other, res.other_weight = cand.text, weight
+                return res
+            end
+            res = { text = cand.text, weight = weight }
+        end
         n = n + 1
         if n >= 8 then break end
     end
-    return nil
+    return res
 end
 
 local function convert(env, code)
-    local text = env.cache[code]
-    if text == nil then
-        text = query(env, code) or false
-        env.cache[code] = text
+    local res = env.cache[code]
+    if res == nil then
+        res = query(env, code) or false
+        env.cache[code] = res
     end
-    return text
+    return res
 end
 
-function M.func(input, seg, env)
-    local ctx = env.engine.context
-    if not env.split or not env.zh or seg.start ~= 0 or input ~= ctx.input or not seg:has_tag('abc')
-       or ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off') then return end
-    refresh_cache(env, input)
-    local res = env.split(input)
-    if not res then return end
-    local fields = {}
-    for f in res:gmatch('[^\t]+') do fields[#fields + 1] = f end
-    local primary = fields[1] == '1'
-    -- Rime ranks longer candidates first whatever their quality, so a fallback would take the
-    -- first place whenever the host can only read part of the input.
-    if not primary and not convert(env, input) then return end
+-- Weights of a linear model fitted on the public development sets: the segmenter's margin
+-- combined with how likely the host finds the Chinese pieces and the whole input as pinyin.
+-- A negative score favours the mixed reading; see docs/verification.md for the data.
+local W = { bias = 1.728, margin = 0.485, host = 0.044, english = -0.047, chunks = -0.845, words = 0.726,
+            unread = 2.575, unread_margin = 0.46, short = -0.637, host_worse = 0.113 }
+local PRIMARY = -0.5
+
+local function join(pieces)
     local out, prev_ascii = {}, nil
-    for i = 3, #fields do
-        local f = fields[i]
-        local text
-        if f:sub(1, 2) == 'E:' then
-            text = f:sub(3)
-        else
-            local a, b = f:match('^P:(%d+):(%d+)$')
-            text = convert(env, input:sub(tonumber(a) + 1, tonumber(b)))
-            if not text then return end
-        end
+    for _, text in ipairs(pieces) do
         local ascii = not text:find('[\128-\255]')
         if prev_ascii ~= nil and (ascii or prev_ascii) then out[#out + 1] = ' ' end
         out[#out + 1] = text
         prev_ascii = ascii
     end
-    local cand = Candidate('mixed_input', seg.start, seg._end, table.concat(out), '')
-    cand.quality = primary and 0.5 or -1
-    yield(cand)
+    return table.concat(out)
+end
+
+local function read_split(env, input, line, whole)
+    local fields = {}
+    for f in line:gmatch('[^\t]+') do fields[#fields + 1] = f end
+    local margin, english = tonumber(fields[1]), tonumber(fields[2])
+    local pieces, words, cost, chunks, short = {}, {}, 0, 0, 0
+    local swap_at, swap_text, swap_loss
+    for i = 3, #fields do
+        local f = fields[i]
+        if f:sub(1, 2) == 'E:' then
+            local word = f:sub(3)
+            pieces[#pieces + 1], words[#words + 1] = word, word
+            if #word <= 3 then short = short + 1 end
+        else
+            local a, b = f:match('^P:(%d+):(%d+)$')
+            local zh = convert(env, input:sub(tonumber(a) + 1, tonumber(b)))
+            if not zh then return nil end
+            pieces[#pieces + 1] = zh.text
+            chunks = chunks + 1
+            cost = cost - zh.weight
+            local loss = zh.other and zh.weight - zh.other_weight
+            if loss and (not swap_loss or loss < swap_loss) then
+                swap_at, swap_text, swap_loss = #pieces, zh.other, loss
+            end
+        end
+    end
+    local score = W.bias + W.english * english + W.chunks * chunks + W.words * #words + W.short * short
+                  - bonus(words)
+    if whole then
+        local worse = cost + whole.weight
+        score = score + W.margin * margin + W.host * worse + W.host_worse * math.max(worse, 0)
+    else
+        score = score + W.unread + W.unread_margin * margin
+    end
+    local res = { score = score, text = join(pieces), words = words }
+    if swap_at then
+        pieces[swap_at] = swap_text
+        res.other = join(pieces)
+    end
+    return res
+end
+
+function M.func(input, seg, env)
+    local ctx = env.engine.context
+    if not env.split or not env.zh or seg.start ~= 0 or input ~= ctx.input or not seg:has_tag('abc')
+       or ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off')
+       or (env.has_english_switch and not ctx:get_option('english')) then return end
+    env.offer = nil
+    refresh_cache(env, input)
+    local lines = env.split(input)
+    if not lines then return end
+    local whole = convert(env, input)
+    local splits = {}
+    for line in lines:gmatch('[^\n]+') do
+        local s = read_split(env, input, line, whole)
+        if s then splits[#splits + 1] = s end
+    end
+    table.sort(splits, function(a, b) return a.score < b.score end)
+    local best = splits[1]
+    if not best then return end
+    local primary = best.score < PRIMARY
+    -- Rime ranks longer candidates first whatever their quality, so a fallback would take the
+    -- first place whenever the host can only read part of the input.
+    if not primary and not whole then return end
+    local offer = { input = input, primary = primary, best }
+    if primary then
+        offer[#offer + 1] = splits[2]
+        if best.other then offer[#offer + 1] = { text = best.other, words = best.words } end
+    end
+    env.offer = offer
+    for i, o in ipairs(offer) do
+        local cand = Candidate('mixed_input', seg.start, seg._end, o.text, '')
+        cand.quality = (primary and i == 1) and 0.5 or -1
+        yield(cand)
+    end
 end
 
 return M

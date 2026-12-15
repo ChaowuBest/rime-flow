@@ -1,0 +1,135 @@
+"""Check what route B really commits, in private copies of a deployed Wanxiang directory.
+
+Covers space, digit selection, backspace, Return, both switches, remembering a choice, and
+adding and removing personal terms. All words are public or invented.
+"""
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+from rime import BACKSPACE, RETURN, SPACE, Rime
+from run import variant_files
+from workspace import PROJECT, SCHEMA, add_pack, install, private_copy
+
+sys.path.insert(0, str(PROJECT))
+from tools.build_pack import build  # noqa: E402
+
+TERMS = 'herdr\therdr\t2\nQivora\tqivora\t2\n云翎\tyunling\t2\n析木台\tximutai\t2\n'
+KEPT = {'nihao': '你好', 'womenquchifan': '我们去吃饭', 'jintiantianqibucuo': '今天天气不错',
+        'woaini': '我爱你', 'xianshiqi': '显示器'}
+
+
+class Typist:
+    def __init__(self, rime):
+        self.rime, self.sid = rime, rime.session()
+
+    def first(self, keys, n=1):
+        for ch in keys:
+            self.rime.key(self.sid, ord(ch))
+        top = self.rime.candidates(self.sid, n)
+        self.rime.clear(self.sid)
+        return top
+
+    def commit(self, keys, *last):
+        for ch in keys:
+            self.rime.key(self.sid, ord(ch))
+        for code in last:
+            self.rime.key(self.sid, code)
+        text = self.rime.commit(self.sid)
+        self.rime.clear(self.sid)
+        return text
+
+    def option(self, name, value):
+        self.rime.api.RimeSetOption(self.sid, name.encode(), value)
+
+
+def same(what, got, want):
+    if got != want:
+        raise SystemExit(f'{what}: got {got!r}, expected {want!r}')
+
+
+def basics(rime, root):
+    t = Typist(rime)
+    for keys, text in KEPT.items():
+        same(keys, t.commit(keys, SPACE), text)
+    same('space', t.commit('bangwocheckyixia', SPACE), '帮我 check 一下')
+    same('backspace and retype', t.commit('bangwochekkyixia', *[BACKSPACE] * 6, *map(ord, 'ckyixia'), SPACE),
+         '帮我 check 一下')
+    same('Return keeps the letters', t.commit('bangwocheckyixia', RETURN), 'bangwocheckyixia')
+    for option, off in (('english', 0), ('mixed_input_off', 1), ('ascii_mode', 1)):
+        t.option(option, off)
+        if any('check' in c for c in t.first('bangwocheckyixia', 10)):
+            raise SystemExit(f'{option} does not switch mixed input off')
+        t.option(option, 1 - off)
+        same(f'{option} switched back', t.first('bangwocheckyixia'), ['帮我 check 一下'])
+
+    # A fallback that is picked leads other sentences next time, also in another session.
+    same('before learning', t.first('gpubugouyong', 2), ['光谱不够用', 'GPU 不够用'])
+    same('second candidate', t.commit('gpubugouyong', ord('2')), 'GPU 不够用')
+    other = Typist(rime)
+    same('learned elsewhere', other.first('gpubugouyong'), ['GPU 不够用'])
+    # Turning a first candidate down takes it back.
+    for _ in range(2):
+        rows = other.first('gpubugouyong', 5)
+        other.commit('gpubugouyong', ord(str(rows.index('光谱不够用') + 1)))
+    same('turned down', other.first('gpubugouyong'), ['光谱不够用'])
+    for keys, text in KEPT.items():
+        same(keys + ' after learning', other.first(keys), [text])
+    if (root / 'mixed-input/learned.tsv').exists():
+        raise SystemExit('choices were written to disk without being asked to')
+
+
+def remembered(rime, root):
+    t = Typist(rime)
+    t.commit('gpubugouyong', ord('2'))
+    same('stored choice', (root / 'mixed-input/learned.tsv').read_text(encoding='utf-8'), 'gpu\t1\n')
+
+
+def personal(rime, root):
+    t = Typist(rime)
+    for keys, text in {'wozaiyongherdr': '我在用 herdr', 'qivorayouwenti': 'Qivora 有问题',
+                       'dakaiyunling': '打开云翎', 'dakaiyunlingapi': '打开云翎 API',
+                       'qingzaiximutaijihe': '请在析木台集合', **KEPT}.items():
+        same(keys, t.first(keys), [text])
+
+
+def without_personal(rime, root):
+    t = Typist(rime)
+    for keys in ('wozaiyongherdr', 'dakaiyunling', 'dakaiyunlingapi'):
+        if any(w in c for c in t.first(keys, 10) for w in ('herdr', '云翎')):
+            raise SystemExit(f'{keys}: a removed personal term still appears')
+
+
+def run(args, check, terms=None, pack=None, settings=''):
+    with private_copy(args.env) as root:
+        if pack:
+            add_pack(Rime, args.weasel, root, pack)
+        install(root, *variant_files('b1', None, terms))
+        with (root / SCHEMA).open('a', encoding='utf-8', newline='\n') as f:
+            f.write(settings)
+        rime = Rime(args.weasel, root)
+        try:
+            check(rime, root)
+        finally:
+            rime.finalize()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--weasel', type=Path, default=Path(r'C:\Program Files\Rime\weasel-0.17.4'))
+    p.add_argument('--env', type=Path, default=Path('.work/env/stock'))
+    args = p.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        terms, pack = Path(tmp) / 'terms.tsv', Path(tmp) / 'mixed_terms.dict.yaml'
+        terms.write_text(TERMS, encoding='utf-8', newline='\n')
+        pack.write_text(build(TERMS.splitlines())[0], encoding='utf-8', newline='\n')
+        run(args, basics)
+        run(args, remembered, settings='\nmixed_input:\n  remember: true\n')
+        run(args, personal, terms, pack)
+        run(args, without_personal)
+    print('Commits, switches, learning and personal terms passed.')
+
+
+if __name__ == '__main__':
+    main()

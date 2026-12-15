@@ -14,21 +14,21 @@ from pathlib import Path
 import psutil
 
 from rime import ESCAPE, Rime
-from workspace import PROJECT, SCHEMA, digest, install, private_copy
+from workspace import PROJECT, SCHEMA, add_pack, digest, install, private_copy
 
-def variant_files(name, lexicon, terms=None):
+def variant_files(name, lexicon, terms=None, plugin=PROJECT):
     if name == 'base':
         return None, {}
     if name == 'v0':
         translator, files = 'lua_translator@*mixed_input', {
-            'lua/mixed_input.lua': PROJECT / 'lua/mixed_input.lua',
-            'mixed-input/rime_mixed_input.dll': PROJECT / 'target/release/rime_mixed_input.dll',
+            'lua/mixed_input.lua': plugin / 'lua/mixed_input.lua',
+            'mixed-input/rime_mixed_input.dll': plugin / 'target/release/rime_mixed_input.dll',
             'mixed-input/merged_lexicon.bin': lexicon,
         }
     elif name == 'b1':
         translator, files = 'lua_translator@*mixed_split', {
-            'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
-            'mixed-input/rime_mixed_input.dll': PROJECT / 'target/release/rime_mixed_input.dll',
+            'lua/mixed_split.lua': plugin / 'lua/mixed_split.lua',
+            'mixed-input/rime_mixed_input.dll': plugin / 'target/release/rime_mixed_input.dll',
             'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
             'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',
         }
@@ -58,6 +58,8 @@ def main():
     p.add_argument('--variant', default='base')
     p.add_argument('--lexicon', type=Path, default=Path('private/merged_lexicon.bin'))
     p.add_argument('--terms', type=Path, help='reviewed personal terms to load')
+    p.add_argument('--pack', type=Path, help='dictionary pack from tools/build_pack.py to deploy')
+    p.add_argument('--plugin', type=Path, default=PROJECT, help='checkout that provides lua/ and target/release')
     p.add_argument('--cases', type=Path, default=Path('.work/data/public-cases.jsonl'))
     p.add_argument('--split', default='dev')
     p.add_argument('--sets', default='')
@@ -72,11 +74,14 @@ def main():
     ids = [c['id'] for c in cases]
     if len(set(ids)) != len(ids):
         raise SystemExit('duplicate case ids; rebuild the cases with build_sets.py')
-    translator, files = variant_files(args.variant, args.lexicon, args.terms)
+    translator, files = variant_files(args.variant, args.lexicon, args.terms, args.plugin)
     origin = {'commit': git('rev-parse', '--short', 'HEAD'), 'dirty': bool(git('status', '--porcelain')),
             'argv': sys.argv[1:], 'case_file': digest(args.cases),
             'files': {dest: digest(src) for dest, src in files.items()}}
     with private_copy(args.env) as root:
+        if args.pack:
+            origin['files'][args.pack.name] = digest(args.pack)
+            add_pack(Rime, args.weasel, root, args.pack)
         install(root, translator, files)
         origin['schema'] = digest(root / SCHEMA)
         mem = {'start': memory()}

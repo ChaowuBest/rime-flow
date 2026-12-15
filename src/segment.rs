@@ -70,7 +70,7 @@ impl Default for Params {
             oov_base: 8.0,
             oov_scale: 1.0,
             margin: 1.0,
-            secondary: 3.5,
+            secondary: 4.0,
         }
     }
 }
@@ -115,6 +115,8 @@ pub struct Split {
     pub pieces: Vec<Piece>,
     /// Mixed cost minus the best all-pinyin cost; negative means mixed is preferred.
     pub margin: f32,
+    /// Cost of the English words and language changes alone.
+    pub english: f32,
     pub primary: bool,
     /// Whether any English word differs from what was typed.
     pub corrected: bool,
@@ -151,17 +153,31 @@ enum Kind {
 #[derive(Clone, Copy)]
 struct Cell {
     cost: f32,
-    back: u32,
+    /// The part of `cost` that does not come from pinyin.
+    english: f32,
+    /// Identifies the English tokens so far; paths that only divide pinyin differently share it.
+    sig: u64,
+    /// Position, state and rank of the previous cell.
+    back: (u8, u8, u8),
     len: u8,
     kind: Kind,
 }
 
-const NONE: Cell = Cell {
-    cost: f32::INFINITY,
-    back: 0,
-    len: 0,
-    kind: Kind::Pinyin,
-};
+/// Keep the `k` cheapest cells with different signatures, sorted by cost.
+fn keep(cells: &mut Vec<Cell>, new: Cell, k: usize) {
+    if cells.len() == k && new.cost >= cells[k - 1].cost {
+        return;
+    }
+    if let Some(i) = cells.iter().position(|c| c.sig == new.sig) {
+        if cells[i].cost <= new.cost {
+            return;
+        }
+        cells.remove(i);
+    }
+    let at = cells.partition_point(|c| c.cost <= new.cost);
+    cells.insert(at, new);
+    cells.truncate(k);
+}
 
 fn neg_log_probs<'a>(rows: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<(&'a str, f32)> {
     let rows: Vec<_> = rows.into_iter().collect();
@@ -451,78 +467,109 @@ impl Segmenter {
 
     /// Best split that contains English, compared with the best all-pinyin reading.
     pub fn split(&self, input: &str) -> Option<Split> {
+        self.splits(input, 1).into_iter().next()
+    }
+
+    /// Up to `k` different splits that contain English, best first.
+    pub fn splits(&self, input: &str, k: usize) -> Vec<Split> {
         let n = input.len();
-        if n == 0 || n > 64 || !input.bytes().all(|b| b.is_ascii_lowercase()) {
-            return None;
+        if n == 0 || n > 64 || k == 0 || !input.bytes().all(|b| b.is_ascii_lowercase()) {
+            return Vec::new();
         }
         let p = self.params;
         // State per position: [all pinyin so far, pinyin after some English, last token English].
-        let mut dp = vec![[NONE; 3]; n + 1];
-        dp[0][0].cost = 0.0;
+        let mut dp: Vec<[Vec<Cell>; 3]> = vec![Default::default(); n + 1];
+        dp[0][0].push(Cell {
+            cost: 0.0,
+            english: 0.0,
+            sig: 0,
+            back: (0, 0, 0),
+            len: 0,
+            kind: Kind::Pinyin,
+        });
         let (mut zh, mut en, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
         for i in 0..n {
-            if dp[i].iter().all(|c| !c.cost.is_finite()) {
+            if dp[i].iter().all(|c| c.is_empty()) {
                 continue;
             }
             zh.clear();
             en.clear();
             self.chinese_tokens(input, i, &mut zh);
             self.english_tokens(input, i, &mut hashes, &mut en);
-            for state in 0..3 {
-                let from = dp[i][state];
-                if !from.cost.is_finite() {
-                    continue;
-                }
-                let back = (i * 3 + state) as u32;
-                for &(j, step) in &zh {
-                    let to = if state == 0 { 0 } else { 1 };
-                    let cost = from.cost + step + if state == 2 { p.switch } else { 0.0 };
-                    if cost < dp[j][to].cost {
-                        dp[j][to] = Cell {
-                            cost,
+            let (done, rest) = dp.split_at_mut(i + 1);
+            for (state, cells) in done[i].iter().enumerate() {
+                for (rank, from) in cells.iter().enumerate() {
+                    let back = (i as u8, state as u8, rank as u8);
+                    let switch = if state == 2 { p.switch } else { 0.0 };
+                    for &(j, step) in &zh {
+                        let cell = Cell {
+                            cost: from.cost + step + switch,
+                            english: from.english + switch,
+                            sig: from.sig,
                             back,
                             len: (j - i) as u8,
                             kind: Kind::Pinyin,
                         };
+                        keep(&mut rest[j - i - 1][(state > 0) as usize], cell, k);
                     }
-                }
-                for &(j, step, kind) in &en {
-                    let cost = from.cost + step + if state < 2 && i > 0 { p.switch } else { 0.0 };
-                    if cost < dp[j][2].cost {
-                        dp[j][2] = Cell {
-                            cost,
+                    let switch = if state < 2 && i > 0 { p.switch } else { 0.0 };
+                    for &(j, step, kind) in &en {
+                        let id = match kind {
+                            Kind::Word(id, _) => id,
+                            _ => u32::MAX,
+                        };
+                        let cell = Cell {
+                            cost: from.cost + step + switch,
+                            english: from.english + step + switch,
+                            sig: fnv(&[
+                                &from.sig.to_le_bytes(),
+                                &[i as u8, j as u8],
+                                &id.to_le_bytes(),
+                            ]),
                             back,
                             len: (j - i) as u8,
                             kind,
                         };
+                        keep(&mut rest[j - i - 1][2], cell, k);
                     }
                 }
             }
         }
-        let (state, end) = if dp[n][1].cost < dp[n][2].cost {
-            (1, dp[n][1])
-        } else {
-            (2, dp[n][2])
-        };
-        if !end.cost.is_finite() {
-            return None;
-        }
-        let margin = end.cost - dp[n][0].cost;
-        if margin >= p.secondary {
-            return None;
-        }
-        let mut tokens = Vec::new();
-        let (mut pos, mut st) = (n, state);
-        while pos > 0 {
-            let cell = dp[pos][st];
-            tokens.push((pos - cell.len as usize, pos, cell.kind));
-            pos = cell.back as usize / 3;
-            st = cell.back as usize % 3;
-        }
-        tokens.reverse();
+        let pinyin = dp[n][0].first().map_or(f32::INFINITY, |c| c.cost);
+        let mut ends: Vec<(usize, usize, Cell)> = (1..3)
+            .flat_map(|st| dp[n][st].iter().enumerate().map(move |(r, c)| (st, r, *c)))
+            .filter(|(_, _, c)| c.cost - pinyin < p.secondary)
+            .collect();
+        ends.sort_by(|a, b| a.2.cost.total_cmp(&b.2.cost));
+        ends.truncate(k);
+        ends.into_iter()
+            .map(|(state, rank, end)| {
+                let mut tokens = Vec::new();
+                let (mut pos, mut st, mut rank) = (n, state, rank);
+                while pos > 0 {
+                    let cell = dp[pos][st][rank];
+                    tokens.push((pos - cell.len as usize, pos, cell.kind));
+                    let back = cell.back;
+                    (pos, st, rank) = (back.0 as usize, back.1 as usize, back.2 as usize);
+                }
+                tokens.reverse();
+                let (pieces, corrected) = self.pieces(input, &tokens);
+                let margin = end.cost - pinyin;
+                Split {
+                    pieces,
+                    margin,
+                    english: end.english,
+                    primary: margin < -p.margin,
+                    corrected,
+                }
+            })
+            .collect()
+    }
+
+    fn pieces(&self, input: &str, tokens: &[(usize, usize, Kind)]) -> (Vec<Piece>, bool) {
         let mut pieces = Vec::new();
         let mut corrected = false;
-        for (a, b, kind) in tokens {
+        for &(a, b, kind) in tokens {
             match kind {
                 Kind::Word(id, fixed) => {
                     corrected |= fixed;
@@ -538,12 +585,7 @@ impl Segmenter {
                 }
             }
         }
-        Some(Split {
-            pieces,
-            margin,
-            primary: margin < -p.margin,
-            corrected,
-        })
+        (pieces, corrected)
     }
 }
 

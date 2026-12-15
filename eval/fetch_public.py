@@ -22,7 +22,7 @@ DOCS = {
     'react': ('https://github.com/reactjs/zh-hans.react.dev', 'src/content'),
 }
 TATOEBA = 'https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2'
-KEEP = ('id', 'transcription', 'language', 'session_id', 'topic')
+KEEP = ('id', 'transcription', 'language', 'original_speaker_id', 'session_id', 'topic')
 
 
 def get(url):

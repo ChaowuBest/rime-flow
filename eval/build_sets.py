@@ -7,7 +7,7 @@ pure Chinese). Splits are fixed by source or by a stable hash, never by results.
 
 dev and holdout are the first round; holdout has been looked at, so it only serves as a
 second development set. Later rounds tune on dev2 and report on fresh, which share no
-conversation (ASCEND), source sentence (Tatoeba) or documentation project.
+speaker or conversation partner (ASCEND), source sentence (Tatoeba) or documentation project.
 """
 import argparse
 import hashlib
@@ -21,6 +21,10 @@ from pypinyin import Style, lazy_pinyin
 HAN = re.compile(r'[一-鿿]')
 TOKEN = re.compile(r'[一-鿿]+|[A-Za-z]+')
 FILLERS = {'呃', '嗯', '啊', '哦', '诶', '欸', '哈', '呀', '嘛', '咧', '啦', '喔', '噢'}
+
+
+# ASCEND training speakers who talk to each other (they alternate at least ten times).
+CONVERSATIONS = ((1, 2, 21, 24), (5, 6), (9, 10, 26), (13, 14), (15, 16))
 
 
 def keys_for(text):
@@ -60,7 +64,8 @@ def group_split(group):
     return 'fresh' if hashlib.sha256(f'round2:{group}'.encode()).digest()[0] & 1 else 'dev2'
 
 
-def ascend(raw, out_rows):
+def ascend(raw, all_rows):
+    out_rows = []
     for split, name in (('dev', 'validation'), ('holdout', 'test'), ('', 'train')):
         seen = set()
         for line in (raw / f'ascend-{name}.jsonl').read_text(encoding='utf-8').splitlines():
@@ -75,10 +80,18 @@ def ascend(raw, out_rows):
                 continue
             seen.add(text)
             kind = 'mixed' if row['language'] == 'mixed' else 'zh'
-            session = f"{name}{row['session_id']}"
-            c = case('ascend-' + kind, split or group_split(session), text, kind, f"{name}{row['id']}", session)
+            speaker = row['original_speaker_id']
+            group = 'speakers' + '+'.join(map(str, next((g for g in CONVERSATIONS if speaker in g), (speaker,))))
+            c = case('ascend-' + kind, split or group_split(group), text, kind, f"{name}{row['id']}", group)
             if c and 4 <= len(c['keys']) <= 64:
                 out_rows.append(c)
+    # The large second development set is thinned; everything else is kept whole.
+    for name in ('ascend-mixed', 'ascend-zh'):
+        big = [c for c in out_rows if c['set'] == name and c['split'] == 'dev2']
+        big.sort(key=lambda c: hashlib.sha256(c['id'].encode()).digest())
+        drop = {c['id'] for c in big[600:]}
+        out_rows = [c for c in out_rows if c['id'] not in drop]
+    all_rows += out_rows
 
 
 def tatoeba(raw, out_rows, limit):

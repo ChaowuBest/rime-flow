@@ -89,15 +89,19 @@ unsafe extern "C" fn split(l: State) -> c_int {
     let result = std::panic::catch_unwind(|| {
         let input = arg(l, 1)?;
         let slot = luaL_testudata(l, UPVALUE_ONE, SPLIT_NAME.as_ptr()).cast::<*mut Segmenter>();
-        let s = (*slot.as_ref()?).as_ref()?.split(&input)?;
-        let mut out = format!("{}	{:.3}", s.primary as u8, s.margin);
-        for p in &s.pieces {
-            match p {
-                Piece::Pinyin(a, b) => out += &format!("	P:{a}:{b}"),
-                Piece::English(w) => out += &format!("	E:{w}"),
+        let s = (*slot.as_ref()?).as_ref()?.splits(&input, 3);
+        let mut out = String::new();
+        for s in &s {
+            out += &format!("{:.3}	{:.3}", s.margin, s.english);
+            for p in &s.pieces {
+                match p {
+                    Piece::Pinyin(a, b) => out += &format!("	P:{a}:{b}"),
+                    Piece::English(w) => out += &format!("	E:{w}"),
+                }
             }
+            out.push('\n');
         }
-        Some(out)
+        (!out.is_empty()).then_some(out)
     });
     if let Ok(Some(out)) = result {
         lua_pushlstring(l, out.as_ptr(), out.len());
