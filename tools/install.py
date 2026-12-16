@@ -61,11 +61,12 @@ def add_block(text, lines):
     def present(key):
         return re.search(rf'^\s*["\']?{re.escape(key)}["\']?\s*:', text, re.M)
 
-    # Keep an existing first processor (e.g. slash_direct) ahead of the edit key.
+    # Rime applies @after 0 before @before 0, which would leave Wanxiang's
+    # super_processor ahead of revision and let it consume digits and apostrophes.
     first = 'engine/processors/@before 0'
     if first in lines and present(first):
         lines = dict(lines)
-        lines['engine/processors/@after 0'] = lines.pop(first)
+        lines['engine/processors/@before 1'] = lines.pop(first)
     taken = [key for key in lines if present(key)]
     if top != ['patch:'] or (body and min(map(len, body)) != 2) or '\t' in text or taken:
         raise SystemExit(f'{CUSTOM} has a layout or keys this script cannot extend safely {taken or ""}; '

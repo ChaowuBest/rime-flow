@@ -57,6 +57,7 @@ class InstallTest(unittest.TestCase):
 
     def test_refusals_change_nothing(self):
         for custom in ('patch:\n    deep: 1\n', 'other: 1\npatch:\n  a: 1\n', 'patch:\n  switches/@next: {}\n',
+                       BUSY + '  engine/processors/@before 0: a\n  engine/processors/@before 1: b\n',
                        BUSY + tool.BEGIN):
             (self.user / tool.CUSTOM).write_bytes(custom.encode())
             before = self.files()
@@ -80,7 +81,7 @@ class InstallTest(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             self.assertTrue(text.startswith(custom))
             self.assertEqual(text.count('engine/processors/@before 0:'), 1)
-            self.assertIn('engine/processors/@after 0: lua_processor@*mixed_hooks*P', text)
+            self.assertIn('engine/processors/@before 1: lua_processor@*mixed_hooks*P', text)
         self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
         self.assertEqual(path.read_bytes(), custom.encode())
 

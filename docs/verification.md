@@ -38,6 +38,12 @@ Claude Desktop 的[学习实验](../eval/r3_personal_README.md)使用 64 个英�
 
 Claude CLI 的加载修复通过了 8 个共享用例和 12 个独立用例。错误行不再停用基础混输，损坏的文件不会被插件写回。隔离安装、占用 DLL 时尝试升级、停止后升级、手改损坏、修复、重复卸载均已复测。单独卸载检查中配置恢复，56 句候选与安装前全部相同。
 
+### 已有首位处理器的万象方案
+
+在带 `engine/processors/@before 0: lua_processor@*slash_direct` 的万象方案副本中，安装器原来用 `@after 0` 插入改词处理器。实际部署后 `wanxiang.super_processor` 排在改词之前。按 Ctrl+R、`b`、`2` 会立即提交，聚焦 `vscode` 后单引号会写进输入串。
+
+改用 `@before 1` 后，编译顺序为 `slash_direct` → `mixed_hooks*P` → `wanxiang.super_processor`。用已部署配置的副本逐键回放，`/` 仍直接上屏。输入 `wozaiyongvscode`，再按 Ctrl+R、`v`、两次单引号、`5`，预编辑变为“我在用 VS Code”，空格才整句提交。用 `b`、`2` 选“把”也能留在改词模式。副本未复制用户学习数据库，候选序号可能随个人记录变化。
+
 ### 复测入口
 
 按[构建指南](setup.md)准备 DLL 和基础词表，按 `eval/revision_env.py` 准备 `.work/env/stock`。在含有基线提交的检出中运行。改词脚本显式打开[两个试验选项](r3-edit.md)，不修改日常配置。
@@ -92,7 +98,7 @@ python -B eval/r3_personal_lifecycle.py
 
 - **中文错键默认关闭。** Duet B 报告的 Linux 单键合成错键测试中，纯中文首选命中从 13/200 到 63/200，混输从 11/200 到 66/200。简拼有 1 条退化，会话内存增加约 19 MiB。云端英文词表与本机不同，未在 Windows 重跑这组完整样本。本机用[可选参数](../eval/typo_README.md)验证 `yongpythonxiegejoaobenceyixzhegeapi` 得到“用 python 写个脚本测一下这个 API”，再改成 `Python` 也能整句上屏。长串 `buzhidaoshibushiwanxiangpinyinghasihiyoudianxingnengwenti` 仍会选错汉字。
 - **常见英文功能词不加正分。** 个人词表专项实验报告中，学习 536 个混合句后，900 条中文里首选新增英文的数量从 17 降到 1。本次复测了 `my project` 只给 `project` 加分、GPU 选择迁移、导入、按词撤销和恢复。暂未合入放宽首次弃选惩罚的实验策略。
-- **安装与版本错配。** 隔离安装后再卸载，配置复原，56 条输入的候选差异为零。用占位处理器模拟首位已被占用，部署、升级和翻页改词均通过。新版注册文件保留时，移走或回退 `mixed_split.lua` 仍能正常输入中文。不要单独删除仍被方案引用的 `mixed_hooks.lua`。
+- **安装与版本错配。** 隔离安装后再卸载，配置复原，56 条输入的候选差异为零。早期占位测试只覆盖部署、升级和翻页，遗漏了选词时数字键被万象提前处理的情况。新版注册文件保留时，移走或回退 `mixed_split.lua` 仍能正常输入中文。不要单独删除仍被方案引用的 `mixed_hooks.lua`。
 
 ### 本轮复测命令
 
