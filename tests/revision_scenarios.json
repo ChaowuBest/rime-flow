@@ -1,0 +1,113 @@
+[
+ {
+  "id": "swap_ba",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #pick-other:吧/把 space"
+ },
+ {
+  "id": "retype_jiang",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b BackSpace BackSpace #type:jiang #pick:将 space"
+ },
+ {
+  "id": "page_and_back",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b Page_Down equal minus Page_Up #pick-other:吧/把 space"
+ },
+ {
+  "id": "cancel_restores",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Down Down Control+r b #pick-other:吧/把 Escape space"
+ },
+ {
+  "id": "prefix_then_cancel",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "#pick:用 #pick:python Control+r b #pick-other:吧/把 Escape space"
+ },
+ {
+  "id": "prefix_then_revise",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "#pick:用 #pick:python Control+r b #pick-other:吧/把 space"
+ },
+ {
+  "id": "english_case",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r #type:py #pick:Python space"
+ },
+ {
+  "id": "english_letters",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r #type:ap BackSpace #type:k #pick:apk space"
+ },
+ {
+  "id": "undo",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #pick-other:吧/把 BackSpace space"
+ },
+ {
+  "id": "clear_mid_edit",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #clear #type:nihao space"
+ },
+ {
+  "id": "host_commit_in_focus",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #commit"
+ },
+ {
+  "id": "host_commit_in_sentence",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #pick-other:吧/把 #commit"
+ },
+ {
+  "id": "return_in_edit",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #pick-other:吧/把 Return"
+ },
+ {
+  "id": "two_sessions",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #session:2 #type:bangwocheckyixiadaima Control+r #type:yi #pick-other:以下/一下 #session:1 #pick-other:吧/把 space #session:2 space"
+ },
+ {
+  "id": "switch_off_mid_edit",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #option:mixed_input_off=1 space #option:mixed_input_off=0"
+ },
+ {
+  "id": "ascii_mid_edit",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Control+r b #option:ascii_mode=1 #option:ascii_mode=0 space"
+ },
+ {
+  "id": "entry_not_composing",
+  "keys": "",
+  "script": "Control+r"
+ },
+ {
+  "id": "entry_refused_caret",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Left Control+r space"
+ },
+ {
+  "id": "repeat_word",
+  "keys": "zhgewentihezhgebanfadoushiwode",
+  "script": "Control+r #type:zh Tab #pick-other:这个/整个 space"
+ },
+ {
+  "id": "native_keys",
+  "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
+  "script": "Tab Shift+Left Shift+Right Left Right Home End Page_Down Page_Up equal minus Down Up Escape"
+ },
+ {
+  "id": "native_digits",
+  "keys": "nihaoshijie",
+  "script": "Page_Down 2"
+ },
+ {
+  "id": "learn_control",
+  "keys": "gpubugouyong",
+  "script": "2",
+  "only": "learning"
+ }
+]

@@ -19,6 +19,7 @@ class InstallTest(unittest.TestCase):
         self.user, project = root / 'user', root / 'project'
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'lua/mine.lua': 'mine',
                         self.user / 'wanxiang.userdb/1.log': 'records', project / 'lua/mixed_split.lua': 'lua',
+                        project / 'lua/mixed_hooks.lua': 'hooks',
                         project / 'target/release/rime_mixed_input.dll': 'dll', project / 'private/english.tsv': 'e',
                         project / 'private/pinyin.tsv': 'p', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -70,13 +71,30 @@ class InstallTest(unittest.TestCase):
         self.quiet(tool.uninstall, self.user)
         self.assertEqual(self.files(), before)
 
+    def test_existing_first_processor_survives_upgrade_and_uninstall(self):
+        custom = BUSY + '  engine/processors/@before 0: lua_processor@*slash_direct\n'
+        path = self.user / tool.CUSTOM
+        path.write_bytes(custom.encode())
+        for _ in range(2):
+            self.quiet(tool.install, self.user)
+            text = path.read_text(encoding='utf-8')
+            self.assertTrue(text.startswith(custom))
+            self.assertEqual(text.count('engine/processors/@before 0:'), 1)
+            self.assertIn('engine/processors/@after 0: lua_processor@*mixed_hooks*P', text)
+        self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
+        self.assertEqual(path.read_bytes(), custom.encode())
+
     def test_upgrade_replaces_the_plugin_and_keeps_terms(self):
         (self.user / tool.CUSTOM).write_bytes(BUSY.encode())
         self.quiet(tool.install, self.user, self.terms)
         first = self.files()
         (tool.PROJECT / 'lua/mixed_split.lua').write_text('newer')
         self.quiet(tool.install, self.user)
-        self.assertEqual(self.files(), {**first, 'lua/mixed_split.lua': b'newer'})
+        # The list of installed files changes with the new script's checksum.
+        first.pop(tool.MANIFEST)
+        after = self.files()
+        after.pop(tool.MANIFEST)
+        self.assertEqual(after, {**first, 'lua/mixed_split.lua': b'newer'})
         self.quiet(tool.uninstall, self.user)
         self.assertEqual((self.user / tool.CUSTOM).read_bytes().decode(), BUSY)
 

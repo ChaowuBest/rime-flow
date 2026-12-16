@@ -1,0 +1,13 @@
+{"id": "diag-yongpythonxi", "kind": "diag", "keys": "yongpythonxiegjiaobenbazhgeapiceyixia"}
+{"id": "diag-buzhidaoshib", "kind": "diag", "keys": "buzhidaoshibushiwanxiangpinyinghasihiyoudianxingnengwenti"}
+{"id": "diag-bangwochecky", "kind": "diag", "keys": "bangwocheckyixiadaima"}
+{"id": "len-63", "kind": "len", "keys": "zhegeapidejiekouwendangxiedebuqingchuwomenxuyaochongxinreviewyi"}
+{"id": "len-64", "kind": "len", "keys": "zhegeapidejiekouwendangxiedebuqingchuwomenxuyaochongxinreviewyix"}
+{"id": "len-65", "kind": "len", "keys": "zhegeapidejiekouwendangxiedebuqingchuwomenxuyaochongxinreviewyixi"}
+{"id": "ops-typo-bs", "kind": "ops", "keys": "bangwochekk{BS}{BS}ckyixiadaima"}
+{"id": "ops-long-bs", "kind": "ops", "keys": "zhegeapidejiekouwendangxiedebuqingchuwomen{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}{BS}dangxiedebuqingchu"}
+{"id": "ops-zh-typo", "kind": "ops", "keys": "jintiantianqibucup{BS}o"}
+{"id": "ops-move", "kind": "ops", "keys": "zhegeapihenhaoyong{LEFT}{LEFT}{LEFT}{RIGHT}{HOME}{END}"}
+{"id": "ops-page", "kind": "ops", "keys": "bangwocheckyixiadaima{PGDN}{PGDN}{PGUP}"}
+{"id": "ops-commit-new", "kind": "ops", "keys": "gpubugouyong{2}{NEW}gpubugouyong{SPACE}"}
+{"id": "ops-pick", "kind": "ops", "keys": "bangwocheckyixiadaima{1}{SPACE}"}

@@ -11,3 +11,4 @@
 __pycache__/
 /.work/
 !/eval/cases/*.tsv
+/eval/revision_native/target/

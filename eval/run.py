@@ -57,6 +57,7 @@ def main():
                    help='deployed Rime directory; it is copied, never written')
     p.add_argument('--variant', default='base')
     p.add_argument('--lexicon', type=Path, default=Path('private/merged_lexicon.bin'))
+    p.add_argument('--params', type=Path, help='optional segment.params for b1')
     p.add_argument('--terms', type=Path, help='reviewed personal terms to load')
     p.add_argument('--pack', type=Path, help='dictionary pack from tools/build_pack.py to deploy')
     p.add_argument('--plugin', type=Path, default=PROJECT, help='checkout that provides lua/ and target/release')
@@ -75,6 +76,10 @@ def main():
     if len(set(ids)) != len(ids):
         raise SystemExit('duplicate case ids; rebuild the cases with build_sets.py')
     translator, files = variant_files(args.variant, args.lexicon, args.terms, args.plugin)
+    if args.params:
+        if args.variant != 'b1':
+            p.error('--params is only supported by b1')
+        files['mixed-input/segment.params'] = args.params
     origin = {'commit': git('rev-parse', '--short', 'HEAD'), 'dirty': bool(git('status', '--porcelain')),
             'argv': sys.argv[1:], 'case_file': digest(args.cases),
             'files': {dest: digest(src) for dest, src in files.items()}}
@@ -83,6 +88,8 @@ def main():
             origin['files'][args.pack.name] = digest(args.pack)
             add_pack(Rime, args.weasel, root, args.pack)
         install(root, translator, files)
+        if (root / 'lua/mixed_hooks.lua').is_file():
+            origin['files']['lua/mixed_hooks.lua'] = digest(root / 'lua/mixed_hooks.lua')
         origin['schema'] = digest(root / SCHEMA)
         mem = {'start': memory()}
         t0 = time.perf_counter()

@@ -38,7 +38,7 @@ def private_copy(source, parent=PROJECT / '.work/runs'):
             print(f'could not remove the working copy {box}', file=sys.stderr)
 
 
-def install(root, translator, files):
+def install(root, translator, files, *, hooks=True):
     """Add the plugin to a directory made by private_copy."""
     schema = root / SCHEMA
     text = schema.read_text(encoding='utf-8')
@@ -48,7 +48,16 @@ def install(root, translator, files):
         text = text.replace(MARKER, MARKER + f'    - {translator}\n')
     last = '    - uniquifier\n'
     if translator and translator.endswith('mixed_split') and last in text:
-        text = text.replace(last, last + '    - "lua_filter@*mixed_split*F"\n')
+        # Replays of the old Lua and standalone experiments must not name absent hooks.
+        source = files.get('lua/mixed_split_real.lua') or files.get('lua/mixed_split.lua')
+        lua = Path(source).read_text(encoding='utf-8') if source and hooks else ''
+        if 'function M.P.func(key,' in lua and 'function M.D.func(' in lua:
+            files = {**files, 'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua'}
+            text = text.replace('  processors:\n', '  processors:\n    - "lua_processor@*mixed_hooks*P"\n', 1)
+            text = text.replace('  filters:\n', '  filters:\n    - "lua_filter@*mixed_hooks*D"\n', 1)
+            text = text.replace(last, last + '    - "lua_filter@*mixed_hooks*F"\n')
+        else:
+            text = text.replace(last, last + '    - "lua_filter@*mixed_split*F"\n')
     schema.write_text(text, encoding='utf-8', newline='\n')
     for dest, source in files.items():
         (root / dest).parent.mkdir(parents=True, exist_ok=True)

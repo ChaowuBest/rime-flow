@@ -3,13 +3,19 @@
 Only new files are added, plus one marked block at the end of wanxiang.custom.yaml. Existing
 files, dictionaries and learning records are not touched. Nothing is deployed: redeploy from
 the Weasel menu afterwards.
+
+Every file the installer writes is listed with its SHA-256 in mixed-input/installed.tsv.
+Uninstall removes a file only when it is listed there and still has a listed content; any
+other file of the same name, or one edited since, is kept and named in a warning.
 """
 import argparse
 import filecmp
+import hashlib
 import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__:
@@ -21,15 +27,21 @@ PROJECT = Path(__file__).resolve().parents[1]
 CUSTOM = 'wanxiang.custom.yaml'
 BEGIN, END = '  # >>> rime-mixed-input\n', '  # <<< rime-mixed-input\n'
 LINES = {
+    # First processor, so that the revision keys are seen before Wanxiang's own bindings.
+    'engine/processors/@before 0': 'lua_processor@*mixed_hooks*P',
     'engine/translators/@next': 'lua_translator@*mixed_split',
-    'engine/filters/@next': 'lua_filter@*mixed_split*F',
+    'engine/filters/@before 0': 'lua_filter@*mixed_hooks*D',
+    'engine/filters/@next': 'lua_filter@*mixed_hooks*F',
     'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
 }
 PACK_LINE = {'translator/packs/@next': NAME}
+MANIFEST = 'mixed-input/installed.tsv'
+TABLE = f'build/{NAME}.table.bin'
 
 
 def plan(terms):
     files = {
+        'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
         'mixed-input/rime_mixed_input.dll': PROJECT / 'target/release/rime_mixed_input.dll',
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
@@ -46,7 +58,15 @@ def add_block(text, lines):
         text = 'patch:\n'
     top = re.findall(r'^[^\s#].*$', text, re.M)
     body = re.findall(r'^( +)[^\s#-]', text, re.M)
-    taken = [key for key in lines if re.search(rf'^\s*["\']?{re.escape(key)}["\']?\s*:', text, re.M)]
+    def present(key):
+        return re.search(rf'^\s*["\']?{re.escape(key)}["\']?\s*:', text, re.M)
+
+    # Keep an existing first processor (e.g. slash_direct) ahead of the edit key.
+    first = 'engine/processors/@before 0'
+    if first in lines and present(first):
+        lines = dict(lines)
+        lines['engine/processors/@after 0'] = lines.pop(first)
+    taken = [key for key in lines if present(key)]
     if top != ['patch:'] or (body and min(map(len, body)) != 2) or '\t' in text or taken:
         raise SystemExit(f'{CUSTOM} has a layout or keys this script cannot extend safely {taken or ""}; '
                          'add these lines under "patch:" yourself:\n'
@@ -71,9 +91,38 @@ def read(path):
 
 
 def write(path, text):
-    tmp = path.with_name(path.name + '.mixed-input.tmp')
-    tmp.write_bytes(text.encode('utf-8'))
-    os.replace(tmp, path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        tmp.write(text.encode('utf-8'))
+    try:
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def read_manifest(user):
+    """{name: set of SHA-256} of files the installer wrote, empty when there is no list."""
+    owned = {}
+    lines = read(user / MANIFEST).splitlines()
+    if (user / MANIFEST).exists() and (not lines or not lines[0].startswith('# files written by tools/install.py;')):
+        raise SystemExit(f'Unrecognized {MANIFEST}, no files changed')
+    for line in lines:
+        if line and not line.startswith('#') and '\t' in line:
+            name, hashes = line.split('\t', 1)
+            owned.setdefault(name, set()).update(h for h in hashes.split(',') if h)
+    return owned
+
+
+def write_manifest(user, owned):
+    if not owned:
+        (user / MANIFEST).unlink(missing_ok=True)
+        return
+    (user / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
+    write(user / MANIFEST, '# files written by tools/install.py; uninstall removes only these\n'
+          + ''.join(f'{n}\t{",".join(sorted(h))}\n' for n, h in sorted(owned.items())))
 
 
 def install(user, terms=None):
@@ -85,14 +134,28 @@ def install(user, terms=None):
         raise SystemExit('build the plugin and its word lists first; missing: ' + ', '.join(missing))
     pack = ''
     if terms:
-        pack, count, skipped = build(terms.read_text(encoding='utf-8').splitlines())
+        rows = terms.read_text(encoding='utf-8-sig').splitlines()
+        for n, line in enumerate(rows, 1):
+            if not line.strip():
+                continue
+            fields = line.split('\t')
+            if (len(fields) != 3 or not re.fullmatch('[a-z]{3,24}', fields[1]) or
+                    not re.fullmatch('[0-9]{1,7}', fields[2]) or not 1 <= int(fields[2]) <= 1_000_000 or
+                    not (fields[0].lower() == fields[1] or re.fullmatch('[一-鿿]{2,4}', fields[0]))):
+                raise SystemExit(f'Invalid term at line {n}, no files changed')
+        rows = [line for line in rows if line.strip()]
+        if len(rows) > 2000 or terms.stat().st_size > 1024 * 1024:
+            raise SystemExit('Personal list is too large')
+        pack, count, skipped = build(rows)
         print(f'{count} Chinese terms, {skipped} skipped because their reading is unknown')
         pack = pack if count else ''
     original = read(user / CUSTOM)
     previous = drop_block(original.replace('\r\n', '\n'))
     upgrade = previous is not None
     # An upgrade without --terms keeps the personal terms that are already installed.
-    keep_pack = upgrade and not terms and (user / f'{NAME}.dict.yaml').exists()
+    marked = original.replace('\r\n', '\n').partition(BEGIN)[2].partition(END)[0]
+    keep_pack = (upgrade and not terms and f'translator/packs/@next: {NAME}\n' in marked
+                 and (user / f'{NAME}.dict.yaml').is_file())
     # Windows line endings are kept: the block is written in the file's own style.
     crlf = '\r\n' in original
     text = add_block(previous if upgrade else original.replace('\r\n', '\n'),
@@ -100,10 +163,29 @@ def install(user, terms=None):
     existing = [] if upgrade else [n for n in [*files, f'{NAME}.dict.yaml'] if (user / n).exists()]
     if existing:
         raise SystemExit('these files already exist and were left alone: ' + ', '.join(existing))
+    owned = read_manifest(user)
+    dictionary = f'{NAME}.dict.yaml'
+    # Never turn a user's edit into an installer-owned file during an upgrade.
+    # Legacy installs have no manifest. Keep personal files until explicitly migrated.
+    for name in [*files, *([dictionary] if pack else [])]:
+        path = user / name
+        if path.is_file() and (owned or name in ('mixed-input/terms.tsv', dictionary, 'lua/mixed_hooks.lua')):
+            if digest(path) not in owned.get(name, ()):
+                raise SystemExit(f'Unmanaged or edited {name}, no files changed')
+    if pack and (user / TABLE).exists() and dictionary not in owned:
+        raise SystemExit(f'Unmanaged {TABLE}, no files changed')
     if original and not upgrade:
         backup = user / (CUSTOM + '.before-mixed-input')
         if not backup.exists():
             shutil.copyfile(user / CUSTOM, backup)
+    # The list is written before any file, and while files are replaced it holds the old and
+    # the new contents, so an upgrade that stops half way can still be uninstalled.
+    final = {name: {digest(source)} for name, source in files.items()}
+    if pack:
+        final[f'{NAME}.dict.yaml'] = {hashlib.sha256(pack.encode('utf-8')).hexdigest()}
+    for name, hashes in final.items():
+        owned.setdefault(name, set()).update(hashes)
+    write_manifest(user, owned)
     for name, source in files.items():
         (user / name).parent.mkdir(parents=True, exist_ok=True)
         if not (user / name).exists() or not filecmp.cmp(source, user / name, shallow=False):
@@ -114,32 +196,64 @@ def install(user, terms=None):
     if pack:
         (user / f'{NAME}.dict.yaml').write_text(pack, encoding='utf-8', newline='\n')
     write(user / CUSTOM, text.replace('\n', '\r\n') if crlf else text)
+    write_manifest(user, {**owned, **final})
     print('Upgraded.' if upgrade else 'Installed.', 'Redeploy Rime to load it.')
 
 
 def uninstall(user):
+    owned = read_manifest(user)
     original = read(user / CUSTOM)
     text = drop_block(original.replace('\r\n', '\n'))
-    names = [*plan(True), f'{NAME}.dict.yaml', f'build/{NAME}.table.bin']
-    if text is None:
-        # Only finish an earlier uninstall; a script of that name may belong to someone else.
-        names.remove('lua/mixed_split.lua')
-    else:
+    if text is not None:
         if text.strip() == 'patch:':
             (user / CUSTOM).unlink()
         else:
             write(user / CUSTOM, text.replace('\n', '\r\n') if '\r\n' in original else text)
-    stuck = []
-    for name in names:
+    if text is not None and not owned:
+        # Installed by a version without the list: the block shows the installer ran, and a
+        # file that is byte for byte what this checkout installs is taken as its own.
+        for name, source in plan(False).items():
+            if source.is_file():
+                owned[name] = {digest(source)}
+    dictionary = f'{NAME}.dict.yaml'
+    kept, stuck = [], []
+    for name in [*plan(True), dictionary]:
+        path = user / name
+        if not path.is_file():
+            continue
         try:
-            (user / name).unlink(missing_ok=True)
+            ours = digest(path) in owned.get(name, ())
+        except OSError:
+            stuck.append(name)
+            continue
+        if not ours:
+            kept.append(name)
+            continue
+        try:
+            path.unlink()
         except PermissionError:
             stuck.append(name)
+    # The compiled table belongs to the dictionary: it goes once that dictionary was ours and
+    # is gone, and stays otherwise.
+    if (user / TABLE).exists():
+        if dictionary in owned and not (user / dictionary).exists():
+            try:
+                (user / TABLE).unlink()
+            except PermissionError:
+                stuck.append(TABLE)
+        else:
+            kept.append(TABLE)
+    # Only what is still to be removed stays listed, so the next run can finish the job.
+    write_manifest(user, {n: h for n, h in owned.items()
+                          if n in stuck or (n == dictionary and TABLE in stuck)})
     folder = user / 'mixed-input'
     if folder.is_dir() and not any(folder.iterdir()):
         folder.rmdir()
     elif (folder / 'learned.tsv').exists():
         print(f'Kept the remembered choices in {folder / "learned.tsv"}')
+    if kept:
+        print('Kept files that this installer did not write or that changed since: ' + ', '.join(kept)
+              + '. Delete them yourself if they are not needed.', file=sys.stderr)
     if stuck:
         print('The plugin is switched off, but Rime still holds: ' + ', '.join(stuck)
               + '. Redeploy or restart Weasel, then run uninstall again.', file=sys.stderr)

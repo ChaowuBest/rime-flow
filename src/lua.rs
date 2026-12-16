@@ -1,5 +1,5 @@
 //! Weasel 0.17.4 x64 exports its embedded Lua 5.4 API directly from rime.dll.
-use super::segment::{Piece, Segmenter};
+use super::segment::{lua_lines, Segmenter};
 use super::Mixed;
 use std::{ffi::c_void, os::raw::c_int, path::Path};
 type State = *mut c_void;
@@ -90,17 +90,9 @@ unsafe extern "C" fn split(l: State) -> c_int {
         let input = arg(l, 1)?;
         let slot = luaL_testudata(l, UPVALUE_ONE, SPLIT_NAME.as_ptr()).cast::<*mut Segmenter>();
         let s = (*slot.as_ref()?).as_ref()?.splits(&input, 3);
-        let mut out = String::new();
-        for s in &s {
-            out += &format!("{:.3}	{:.3}", s.margin, s.english);
-            for p in &s.pieces {
-                match p {
-                    Piece::Pinyin(a, b) => out += &format!("	P:{a}:{b}"),
-                    Piece::English(w) => out += &format!("	E:{w}"),
-                }
-            }
-            out.push('\n');
-        }
+        // Same text as the Linux test layer; `P:a:b:code` appears only when segment.params
+        // turns Chinese typo correction on.
+        let out = lua_lines(&s);
         (!out.is_empty()).then_some(out)
     });
     if let Ok(Some(out)) = result {
@@ -121,7 +113,8 @@ unsafe extern "C" fn luaopen_rime_mixed_split(l: State) -> c_int {
     lua_setmetatable(l, -2);
     let loaded = std::panic::catch_unwind(|| {
         let dir = arg(l, 1)?;
-        super::load_segmenter(Path::new(&dir), Default::default())
+        // Defaults unless an optional segment.params sits next to the lexicons.
+        super::load_host_segmenter(Path::new(&dir))
             .ok()
             .map(Box::new)
     });

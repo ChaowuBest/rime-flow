@@ -110,7 +110,11 @@ fn read_terms(path: &Path) -> io::Result<String> {
 /// Reviewed personal terms: word, flat lowercase code, weight.
 fn parse_terms(text: &str) -> io::Result<Vec<(&str, &str, u32)>> {
     let mut terms = Vec::new();
-    for row in text.lines() {
+    for row in text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|row| !row.trim().is_empty())
+    {
         let mut parts = row.split('\t');
         let (Some(word), Some(code), Some(weight), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
@@ -159,6 +163,24 @@ pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment
     }
     Ok(seg)
 }
+/// The segmenter a host plugin loads from `dir`. Without `segment.params` this is exactly
+/// `load_segmenter(dir, Params::default())`. The optional file holds one
+/// `name=value,name=value` line, for opt-in experiments such as Chinese typo correction;
+/// a malformed file is an error, so a typo never silently falls back to other settings.
+pub fn load_host_segmenter(dir: &Path) -> io::Result<segment::Segmenter> {
+    let mut params = segment::Params::default();
+    let path = dir.join("segment.params");
+    if path.try_exists()? {
+        if path.metadata()?.len() > 4096 {
+            return Err(invalid());
+        }
+        params = params
+            .parse(fs::read_to_string(&path)?.trim())
+            .ok_or_else(invalid)?;
+    }
+    load_segmenter(dir, params)
+}
+
 fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')
 }

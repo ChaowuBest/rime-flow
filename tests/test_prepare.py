@@ -19,6 +19,15 @@ class PrepareTest(unittest.TestCase):
             result, _ = build([('ih', ih), ('notes', notes), ('dict', words), ('userdb', snapshot)])
             self.assertEqual(result, [('Qivora', 'qivora', 2), ('云翎','yunling',2), ('星烙','xinglao',2)])
 
+    def test_personal_spelling_and_tombstones_ignore_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            terms = Path(tmp) / 'terms.txt'
+            terms.write_text('React\treact\t9\nreact\treact\t1\nAPI\nHerdr\n', encoding='utf-8')
+            db = Path(tmp) / 'deleted.txt'
+            db.write_text('herdr\therdr\tc=-1\n', encoding='utf-8')
+            self.assertEqual(build([('terms', terms), ('userdb', db)])[0],
+                             [('API', 'api', 1), ('React', 'react', 9)])
+
     def test_boundaries(self):
         self.assertEqual(normalize('旅途', 'lǚ tú'), ('旅途', 'lvtu'))
         self.assertEqual(normalize('herdr'), ('herdr','herdr'))

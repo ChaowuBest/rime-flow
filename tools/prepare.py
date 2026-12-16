@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 HAN = re.compile(r'[\u4e00-\u9fff]{2,4}')
-EN = re.compile(r'[A-Za-z]{4,24}')
+EN = re.compile(r'(?:[A-Za-z]{4,24}|(?=[a-z]*[A-Z])[A-Za-z]{3})')
 
 
 def normalize(word, reading=''):
@@ -55,7 +55,7 @@ def records(kind, stream):
         # Only repeated, standalone inline code names, never free-form prose.
         freq = Counter()
         for line in stream:
-            freq.update(re.findall(r'(?<!`)`([A-Za-z]{4,24})`(?!`)', line))
+            freq.update(re.findall(r'(?<!`)`([A-Za-z]{3,24})`(?!`)', line))
         for term, count in freq.items():
             if count >= 2:
                 yield term, '', count
@@ -88,14 +88,19 @@ def build(sources):
         with path.open(encoding='utf-8-sig') as source:
             for word, code, count in records(kind, source):
                 if kind == 'userdb' and count <= 0:
-                    removed.add(word)
+                    removed.add(word.lower())
                     continue
                 term = normalize(word, code)
                 if not term or count <= 0:
                     skipped += 1
                     continue
                 terms[term] = max(terms.get(term, 0), min(count, 1_000_000))
-    rows = sorted((word, code, n) for (word, code), n in terms.items() if word not in removed)
+    # A name has one display spelling per code. Preserve distinct Chinese homophones.
+    chosen = {}
+    for (word, code), n in sorted(terms.items(), key=lambda item: (-item[1], item[0])):
+        if word.lower() not in removed:
+            chosen.setdefault((word.lower(), code), (word, code, n))
+    rows = sorted(chosen.values())
     if not 1 <= len(rows) <= 2000:
         raise ValueError(f'{len(rows)} terms after filtering, select 1 to 2000 reviewed entries')
     return rows, skipped

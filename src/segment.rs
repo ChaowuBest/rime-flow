@@ -52,6 +52,24 @@ pub struct Params {
     pub margin: f32,
     /// Above this margin the mixed reading is not offered at all.
     pub secondary: f32,
+    /// Chinese typo correction: the base cost of undoing one slipped key inside pinyin.
+    /// 0 turns it off, which is the default, so stock output never changes.
+    pub zh_typo: f32,
+    /// Extra cost by kind of slip: a neighbouring key on QWERTY, two keys swapped, a key
+    /// pressed twice, one extra key, one missing key.
+    pub zh_near: f32,
+    pub zh_swap: f32,
+    pub zh_double: f32,
+    pub zh_extra: f32,
+    pub zh_missing: f32,
+    /// Extra cost of correcting letters that already read as complete syllables (a typo
+    /// that makes other valid pinyin). Infinite by default: only letters that cannot be read
+    /// as whole syllables are corrected.
+    pub zh_real: f32,
+    /// At most this many corrections in one split.
+    pub zh_fixes: f32,
+    /// Only pinyin words cheaper than this are correction targets.
+    pub zh_target_max: f32,
 }
 
 impl Default for Params {
@@ -71,6 +89,15 @@ impl Default for Params {
             oov_scale: 1.0,
             margin: 1.0,
             secondary: 4.0,
+            zh_typo: 0.0,
+            zh_near: 0.0,
+            zh_swap: 0.0,
+            zh_double: 0.0,
+            zh_extra: 2.0,
+            zh_missing: 2.0,
+            zh_real: f32::INFINITY,
+            zh_fixes: 2.0,
+            zh_target_max: 16.0,
         }
     }
 }
@@ -81,6 +108,9 @@ impl Params {
         for kv in spec.split(',').filter(|s| !s.is_empty()) {
             let (k, v) = kv.split_once('=')?;
             let v: f32 = v.parse().ok()?;
+            if !v.is_finite() {
+                return None;
+            }
             *match k {
                 "zh_scale" => &mut self.zh_scale,
                 "initial" => &mut self.initial,
@@ -96,6 +126,15 @@ impl Params {
                 "oov_scale" => &mut self.oov_scale,
                 "margin" => &mut self.margin,
                 "secondary" => &mut self.secondary,
+                "zh_typo" => &mut self.zh_typo,
+                "zh_near" => &mut self.zh_near,
+                "zh_swap" => &mut self.zh_swap,
+                "zh_double" => &mut self.zh_double,
+                "zh_extra" => &mut self.zh_extra,
+                "zh_missing" => &mut self.zh_missing,
+                "zh_real" => &mut self.zh_real,
+                "zh_fixes" => &mut self.zh_fixes,
+                "zh_target_max" => &mut self.zh_target_max,
                 _ => return None,
             } = v;
         }
@@ -120,6 +159,48 @@ pub struct Split {
     pub primary: bool,
     /// Whether any English word differs from what was typed.
     pub corrected: bool,
+    /// Pinyin chunks read from corrected letters: (index in `pieces`, code to convert).
+    /// Empty unless Chinese typo correction is on.
+    pub fixed: Vec<(usize, String)>,
+    /// Every Chinese correction in this split: typed range, corrected letters, kind.
+    pub fixes: Vec<Fix>,
+}
+
+/// One undone slip inside pinyin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fix {
+    pub start: usize,
+    pub end: usize,
+    pub code: String,
+    pub slip: Slip,
+}
+
+/// Kinds of one-key slips that a Chinese correction may undo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slip {
+    /// A neighbouring key on QWERTY instead of the intended one.
+    Near,
+    /// Two adjacent keys in the wrong order.
+    Swap,
+    /// One key pressed twice.
+    Double,
+    /// One key too many.
+    Extra,
+    /// One key left out.
+    Missing,
+}
+
+impl Split {
+    /// The letters the host converts for piece `i`, which must be a pinyin chunk.
+    pub fn code<'a>(&'a self, input: &'a str, i: usize) -> &'a str {
+        if let Some((_, code)) = self.fixed.iter().find(|(k, _)| *k == i) {
+            return code;
+        }
+        match &self.pieces[i] {
+            Piece::Pinyin(a, b) => &input[*a..*b],
+            Piece::English(w) => w,
+        }
+    }
 }
 
 struct Word {
@@ -139,6 +220,10 @@ pub struct Segmenter {
     deletes: Vec<(u64, u32)>,
     /// Letter trigram costs learned from the spelling of `words`, index 0 being the word edge.
     letters: Vec<f32>,
+    /// Chinese correction targets: pinyin keys without apostrophes and their cost, plus a
+    /// symmetric delete index over them. Empty unless `zh_typo` was on at construction.
+    zh_keys: Vec<(Box<str>, f32)>,
+    zh_deletes: Vec<(u64, u32)>,
     pub params: Params,
 }
 
@@ -146,6 +231,8 @@ pub struct Segmenter {
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Pinyin,
+    /// Pinyin read from corrected letters: index into the split call's list of fixes.
+    Fix(u16),
     Word(u32, bool),
     Raw,
 }
@@ -161,6 +248,8 @@ struct Cell {
     back: (u8, u8, u8),
     len: u8,
     kind: Kind,
+    /// Chinese corrections on the path so far.
+    fixes: u8,
 }
 
 /// Keep the `k` cheapest cells with different signatures, sorted by cost.
@@ -249,8 +338,111 @@ fn letter_costs<'a>(words: impl Iterator<Item = &'a str>) -> Vec<f32> {
     tri
 }
 
+/// Correction targets for Chinese: every pinyin key cheaper than `max_cost`, written without
+/// apostrophes (the host splits syllables itself), with the cheapest cost of that spelling,
+/// and a symmetric delete index of them for lookups within one edit.
+/// Chinese typo targets (flat key, cost), sorted by key, and their delete-hash index.
+type ZhIndex = (Vec<(Box<str>, f32)>, Vec<(u64, u32)>);
+
+fn zh_targets(pinyin: &HashMap<Box<str>, f32>, max_cost: f32) -> ZhIndex {
+    let mut best: HashMap<String, f32> = HashMap::new();
+    for (k, &c) in pinyin {
+        if c >= max_cost {
+            continue;
+        }
+        let flat: String = k.chars().filter(|&ch| ch != '\'').collect();
+        if (2..=12).contains(&flat.len()) {
+            let e = best.entry(flat).or_insert(c);
+            *e = e.min(c);
+        }
+    }
+    let mut keys: Vec<(Box<str>, f32)> = best.into_iter().map(|(k, c)| (k.into(), c)).collect();
+    keys.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut deletes = Vec::new();
+    let mut hashes = Vec::new();
+    for (id, (k, _)) in keys.iter().enumerate() {
+        hashes.clear();
+        delete_hashes(k.as_bytes(), &mut hashes);
+        deletes.extend(hashes.iter().map(|&h| (h, id as u32)));
+    }
+    deletes.sort_unstable();
+    deletes.dedup();
+    (keys, deletes)
+}
+
+/// Row and column of a letter on QWERTY, rows shifted as on a real keyboard.
+fn key_place(b: u8) -> (i32, i32) {
+    for (row, keys) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].iter().enumerate() {
+        if let Some(col) = keys.bytes().position(|k| k == b) {
+            return (row as i32, col as i32);
+        }
+    }
+    (9, 99)
+}
+
+/// Whether two letters are next to each other on QWERTY (same row, or touching in the row
+/// above or below).
+fn near_keys(a: u8, b: u8) -> bool {
+    let ((r1, c1), (r2, c2)) = (key_place(a), key_place(b));
+    match r2 - r1 {
+        0 => (c1 - c2).abs() == 1,
+        1 => c2 == c1 || c2 == c1 - 1,
+        -1 => c2 == c1 || c2 == c1 + 1,
+        _ => false,
+    }
+}
+
+/// What single slip turns `want` into `typed`, if one does. Substitutions only count between
+/// neighbouring keys.
+pub fn slip(typed: &[u8], want: &[u8]) -> Option<Slip> {
+    let (n, m) = (typed.len(), want.len());
+    if n == m {
+        let diff: Vec<usize> = (0..n).filter(|&i| typed[i] != want[i]).collect();
+        return match diff[..] {
+            [i] if near_keys(typed[i], want[i]) => Some(Slip::Near),
+            [i, j] if j == i + 1 && typed[i] == want[j] && typed[j] == want[i] => Some(Slip::Swap),
+            _ => None,
+        };
+    }
+    if n == m + 1 {
+        let i = (0..m).find(|&i| typed[i] != want[i]).unwrap_or(m);
+        if typed[..i] != want[..i] || typed[i + 1..] != want[i..] {
+            return None;
+        }
+        let twice = (i > 0 && typed[i - 1] == typed[i]) || typed.get(i + 1) == Some(&typed[i]);
+        return Some(if twice { Slip::Double } else { Slip::Extra });
+    }
+    if m == n + 1 {
+        let i = (0..n).find(|&i| typed[i] != want[i]).unwrap_or(n);
+        return (typed[..i] == want[..i] && typed[i..] == want[i + 1..]).then_some(Slip::Missing);
+    }
+    None
+}
+
 fn letter(b: u8) -> usize {
     (b - b'a') as usize + 1
+}
+
+/// The text the native Lua module returns for `splits`: one line per split, holding the
+/// margin, the English cost, then `P:start:end` for pinyin chunks and `E:word` for English,
+/// separated by tabs. Shared by every host binding so the format stays the same.
+pub fn lua_lines(splits: &[Split]) -> String {
+    let mut out = String::new();
+    for s in splits {
+        out += &format!("{:.3}\t{:.3}", s.margin, s.english);
+        for (i, p) in s.pieces.iter().enumerate() {
+            match p {
+                Piece::Pinyin(a, b) => match s.fixed.iter().find(|(k, _)| *k == i) {
+                    // Only with Chinese typo correction on: convert `code`, not the typed keys.
+                    Some((_, code)) => out += &format!("\tP:{a}:{b}:{code}"),
+                    None => out += &format!("\tP:{a}:{b}"),
+                },
+                Piece::English(w) => out += &format!("\tE:{w}"),
+            }
+        }
+        out.push('\n');
+    }
+    out
 }
 
 impl Segmenter {
@@ -302,10 +494,15 @@ impl Segmenter {
         );
         deletes.sort_unstable();
         deletes.dedup();
-        let pinyin = neg_log_probs(pinyin)
+        let pinyin: HashMap<Box<str>, f32> = neg_log_probs(pinyin)
             .into_iter()
             .map(|(k, c)| (k.into(), c))
             .collect();
+        let (zh_keys, zh_deletes) = if params.zh_typo > 0.0 {
+            zh_targets(&pinyin, params.zh_target_max)
+        } else {
+            Default::default()
+        };
         Self {
             syllables: SYLLABLES.split(' ').collect(),
             pinyin,
@@ -314,6 +511,8 @@ impl Segmenter {
             keys,
             deletes,
             letters,
+            zh_keys,
+            zh_deletes,
             params,
         }
     }
@@ -470,15 +669,111 @@ impl Segmenter {
         self.splits(input, 1).into_iter().next()
     }
 
-    /// Up to `k` different splits that contain English, best first.
+    /// For each start position, a bit set of the ends `j` such that `input[i..j]` reads as
+    /// whole syllables. Inputs are at most 64 letters, so a u128 holds every end.
+    fn whole_syllables(&self, input: &str) -> Vec<u128> {
+        let n = input.len();
+        let mut whole = vec![0u128; n + 1];
+        for i in (0..n).rev() {
+            for m in i + 1..=n.min(i + 6) {
+                if self.is_syllable(&input[i..m]) {
+                    whole[i] |= (1u128 << m) | whole[m];
+                }
+            }
+        }
+        whole
+    }
+
+    fn zh_key(&self, flat: &str) -> Option<f32> {
+        self.zh_keys
+            .binary_search_by(|(k, _)| (**k).cmp(flat))
+            .ok()
+            .map(|i| self.zh_keys[i].1)
+    }
+
+    /// Chinese words starting at `i` that undo one slipped key: (end, cost, target id, slip).
+    /// Only letters that cannot be read as whole syllables are corrected, unless `zh_real` is
+    /// finite; a missing key at the very end is left to the host's own completion.
+    fn chinese_fixes(
+        &self,
+        input: &str,
+        i: usize,
+        whole: &[u128],
+        hashes: &mut Vec<u64>,
+        out: &mut Vec<(usize, f32, u32, Slip)>,
+    ) {
+        let p = &self.params;
+        let n = input.len();
+        for j in i + 2..=n.min(i + 10) {
+            let typed = &input[i..j];
+            let readable = whole[i] >> j & 1 == 1;
+            let extra = if readable {
+                // A real-word slip: only when the typed letters are not a word themselves.
+                if !p.zh_real.is_finite() || self.zh_key(typed).is_some() {
+                    continue;
+                }
+                p.zh_real
+            } else {
+                0.0
+            };
+            hashes.clear();
+            delete_hashes(typed.as_bytes(), hashes);
+            let start = out.len();
+            for &h in hashes.iter() {
+                let lo = self.zh_deletes.partition_point(|e| e.0 < h);
+                for &(eh, id) in &self.zh_deletes[lo..] {
+                    if eh != h {
+                        break;
+                    }
+                    let (target, cost) = &self.zh_keys[id as usize];
+                    let Some(kind) = slip(typed.as_bytes(), target.as_bytes()) else {
+                        continue;
+                    };
+                    if kind == Slip::Missing && j == n && target.starts_with(typed) {
+                        continue;
+                    }
+                    let by_kind = match kind {
+                        Slip::Near => p.zh_near,
+                        Slip::Swap => p.zh_swap,
+                        Slip::Double => p.zh_double,
+                        Slip::Extra => p.zh_extra,
+                        Slip::Missing => p.zh_missing,
+                    };
+                    let c = p.zh_scale * cost + p.zh_typo + by_kind + extra;
+                    if !c.is_finite() {
+                        continue;
+                    }
+                    if let Some(e) = out[start..].iter_mut().find(|e| e.2 == id) {
+                        e.1 = e.1.min(c);
+                    } else {
+                        out.push((j, c, id, kind));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Up to `k` different splits that contain English, best first. With Chinese typo
+    /// correction on, splits that only correct pinyin are offered too.
     pub fn splits(&self, input: &str, k: usize) -> Vec<Split> {
         let n = input.len();
         if n == 0 || n > 64 || k == 0 || !input.bytes().all(|b| b.is_ascii_lowercase()) {
             return Vec::new();
         }
         let p = self.params;
-        // State per position: [all pinyin so far, pinyin after some English, last token English].
-        let mut dp: Vec<[Vec<Cell>; 3]> = vec![Default::default(); n + 1];
+        let correcting = p.zh_typo > 0.0 && !self.zh_keys.is_empty();
+        let max_fixes = p.zh_fixes.clamp(0.0, 8.0) as u8;
+        let whole = if correcting {
+            self.whole_syllables(input)
+        } else {
+            Vec::new()
+        };
+        // Different slips can lead to the same letters, so keep a few more paths and drop
+        // repeated readings at the end.
+        let width = if correcting { k + 2 } else { k };
+        // State per position: [all pinyin so far, pinyin after some English, last token
+        // English, all pinyin so far with at least one correction].
+        let mut dp: Vec<[Vec<Cell>; 4]> = vec![Default::default(); n + 1];
         dp[0][0].push(Cell {
             cost: 0.0,
             english: 0.0,
@@ -486,21 +781,44 @@ impl Segmenter {
             back: (0, 0, 0),
             len: 0,
             kind: Kind::Pinyin,
+            fixes: 0,
         });
         let (mut zh, mut en, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut zfix, mut fixes) = (Vec::new(), Vec::<Fix>::new());
         for i in 0..n {
             if dp[i].iter().all(|c| c.is_empty()) {
                 continue;
             }
             zh.clear();
             en.clear();
+            zfix.clear();
             self.chinese_tokens(input, i, &mut zh);
             self.english_tokens(input, i, &mut hashes, &mut en);
+            if correcting {
+                self.chinese_fixes(input, i, &whole, &mut hashes, &mut zfix);
+            }
+            // Register this position's corrections once; cells refer to them by index.
+            let first_fix = fixes.len();
+            for &(j, _, id, slip) in &zfix {
+                if fixes.len() < u16::MAX as usize {
+                    fixes.push(Fix {
+                        start: i,
+                        end: j,
+                        code: self.zh_keys[id as usize].0.to_string(),
+                        slip,
+                    });
+                }
+            }
             let (done, rest) = dp.split_at_mut(i + 1);
             for (state, cells) in done[i].iter().enumerate() {
                 for (rank, from) in cells.iter().enumerate() {
                     let back = (i as u8, state as u8, rank as u8);
                     let switch = if state == 2 { p.switch } else { 0.0 };
+                    let to = match state {
+                        0 => 0,
+                        3 => 3,
+                        _ => 1,
+                    };
                     for &(j, step) in &zh {
                         let cell = Cell {
                             cost: from.cost + step + switch,
@@ -509,10 +827,34 @@ impl Segmenter {
                             back,
                             len: (j - i) as u8,
                             kind: Kind::Pinyin,
+                            fixes: from.fixes,
                         };
-                        keep(&mut rest[j - i - 1][(state > 0) as usize], cell, k);
+                        keep(&mut rest[j - i - 1][to], cell, width);
                     }
-                    let switch = if state < 2 && i > 0 { p.switch } else { 0.0 };
+                    if from.fixes < max_fixes {
+                        let to = if matches!(state, 0 | 3) { 3 } else { 1 };
+                        for (f, &(j, step, id, _)) in zfix.iter().enumerate() {
+                            let idx = first_fix + f;
+                            if idx >= fixes.len() {
+                                break;
+                            }
+                            let cell = Cell {
+                                cost: from.cost + step + switch,
+                                english: from.english + switch,
+                                sig: fnv(&[
+                                    &from.sig.to_le_bytes(),
+                                    &[i as u8, j as u8, b'z'],
+                                    &id.to_le_bytes(),
+                                ]),
+                                back,
+                                len: (j - i) as u8,
+                                kind: Kind::Fix(idx as u16),
+                                fixes: from.fixes + 1,
+                            };
+                            keep(&mut rest[j - i - 1][to], cell, width);
+                        }
+                    }
+                    let switch = if state != 2 && i > 0 { p.switch } else { 0.0 };
                     for &(j, step, kind) in &en {
                         let id = match kind {
                             Kind::Word(id, _) => id,
@@ -529,20 +871,23 @@ impl Segmenter {
                             back,
                             len: (j - i) as u8,
                             kind,
+                            fixes: from.fixes,
                         };
-                        keep(&mut rest[j - i - 1][2], cell, k);
+                        keep(&mut rest[j - i - 1][2], cell, width);
                     }
                 }
             }
         }
         let pinyin = dp[n][0].first().map_or(f32::INFINITY, |c| c.cost);
-        let mut ends: Vec<(usize, usize, Cell)> = (1..3)
+        let mut ends: Vec<(usize, usize, Cell)> = (1..4)
             .flat_map(|st| dp[n][st].iter().enumerate().map(move |(r, c)| (st, r, *c)))
-            .filter(|(_, _, c)| c.cost - pinyin < p.secondary)
+            // A reading that only corrects pinyin must clearly beat the typed letters: the
+            // host already converts those, so a close call is left to it.
+            .filter(|(st, _, c)| c.cost - pinyin < if *st == 3 { -p.margin } else { p.secondary })
             .collect();
         ends.sort_by(|a, b| a.2.cost.total_cmp(&b.2.cost));
-        ends.truncate(k);
-        ends.into_iter()
+        let mut out: Vec<Split> = ends
+            .into_iter()
             .map(|(state, rank, end)| {
                 let mut tokens = Vec::new();
                 let (mut pos, mut st, mut rank) = (n, state, rank);
@@ -553,7 +898,7 @@ impl Segmenter {
                     (pos, st, rank) = (back.0 as usize, back.1 as usize, back.2 as usize);
                 }
                 tokens.reverse();
-                let (pieces, corrected) = self.pieces(input, &tokens);
+                let (pieces, corrected, fixed, used) = self.pieces(input, &tokens, &fixes);
                 let margin = end.cost - pinyin;
                 Split {
                     pieces,
@@ -561,22 +906,73 @@ impl Segmenter {
                     english: end.english,
                     primary: margin < -p.margin,
                     corrected,
+                    fixed,
+                    fixes: used,
                 }
             })
-            .collect()
+            .collect();
+        if correcting {
+            let mut seen = HashSet::new();
+            out.retain(|s| {
+                let reading: Vec<String> = (0..s.pieces.len())
+                    .map(|i| match s.pieces[i] {
+                        Piece::Pinyin(..) => format!("[{}]", s.code(input, i)),
+                        Piece::English(ref w) => w.clone(),
+                    })
+                    .collect();
+                seen.insert(reading.join(" "))
+            });
+        }
+        out.truncate(k);
+        out
     }
 
-    fn pieces(&self, input: &str, tokens: &[(usize, usize, Kind)]) -> (Vec<Piece>, bool) {
+    #[allow(clippy::type_complexity)]
+    fn pieces(
+        &self,
+        input: &str,
+        tokens: &[(usize, usize, Kind)],
+        fixes: &[Fix],
+    ) -> (Vec<Piece>, bool, Vec<(usize, String)>, Vec<Fix>) {
         let mut pieces = Vec::new();
         let mut corrected = false;
+        let (mut fixed, mut used) = (Vec::new(), Vec::new());
+        // The letters of the open pinyin chunk, and whether any of them were corrected.
+        let (mut code, mut dirty) = (String::new(), false);
+        let close = |pieces: &Vec<Piece>,
+                     code: &mut String,
+                     dirty: &mut bool,
+                     fixed: &mut Vec<(usize, String)>| {
+            if *dirty {
+                fixed.push((pieces.len() - 1, std::mem::take(code)));
+            }
+            code.clear();
+            *dirty = false;
+        };
         for &(a, b, kind) in tokens {
             match kind {
-                Kind::Word(id, fixed) => {
-                    corrected |= fixed;
+                Kind::Word(id, fix) => {
+                    if matches!(pieces.last(), Some(Piece::Pinyin(..))) {
+                        close(&pieces, &mut code, &mut dirty, &mut fixed);
+                    }
+                    corrected |= fix;
                     pieces.push(Piece::English(self.words[id as usize].text.to_string()));
                 }
-                Kind::Raw => pieces.push(Piece::English(input[a..b].to_string())),
-                Kind::Pinyin => {
+                Kind::Raw => {
+                    if matches!(pieces.last(), Some(Piece::Pinyin(..))) {
+                        close(&pieces, &mut code, &mut dirty, &mut fixed);
+                    }
+                    pieces.push(Piece::English(input[a..b].to_string()));
+                }
+                Kind::Pinyin | Kind::Fix(_) => {
+                    if let Kind::Fix(f) = kind {
+                        let fix = &fixes[f as usize];
+                        code.push_str(&fix.code);
+                        used.push(fix.clone());
+                        dirty = true;
+                    } else {
+                        code.push_str(&input[a..b]);
+                    }
                     if let Some(Piece::Pinyin(_, end)) = pieces.last_mut() {
                         *end = b;
                     } else {
@@ -585,7 +981,10 @@ impl Segmenter {
                 }
             }
         }
-        (pieces, corrected)
+        if matches!(pieces.last(), Some(Piece::Pinyin(..))) {
+            close(&pieces, &mut code, &mut dirty, &mut fixed);
+        }
+        (pieces, corrected, fixed, used)
     }
 }
 
@@ -678,6 +1077,76 @@ mod tests {
         );
         assert_eq!(osa(b"recieve", b"receive"), 1);
         assert_eq!(osa(b"funciton", b"function"), 1);
+    }
+
+    fn typo_seg(spec: &str) -> Segmenter {
+        let mut rows = vec![("Joan", 900u64), ("API", 4000), ("ini", 300)];
+        rows.extend([("python", 3), ("check", 5000)]);
+        let pinyin = [
+            ("xie", 100_000u64),
+            ("ge", 900_000),
+            ("jiao'ben", 20_000),
+            ("jiao", 90_000),
+            ("ben", 80_000),
+            ("ce", 60_000),
+            ("yi'xia", 200_000),
+            ("zhe'ge", 1_700_000),
+            ("yong", 300_000),
+            ("hai'shi", 300_000),
+            ("you'dian", 100_000),
+            ("wo", 2_000_000),
+            ("ai", 300_000),
+            ("ni", 900_000),
+            ("wo'ai'ni", 50_000),
+        ];
+        let params = Params::default().parse(spec).unwrap();
+        Segmenter::new(rows, pinyin, params)
+    }
+
+    #[test]
+    fn classifies_one_key_slips() {
+        assert_eq!(slip(b"joao", b"jiao"), Some(Slip::Near));
+        assert_eq!(slip(b"hasihi", b"haishi"), Some(Slip::Swap));
+        assert_eq!(slip(b"woaiini", b"woaini"), Some(Slip::Double));
+        assert_eq!(slip(b"jiaoben", b"jiaben"), Some(Slip::Extra));
+        assert_eq!(slip(b"jaoben", b"jiaoben"), Some(Slip::Missing));
+        // Far keys and two edits are not one slip.
+        assert_eq!(slip(b"jpao", b"jiao"), None);
+        assert_eq!(slip(b"jxao", b"jiao"), None);
+        assert_eq!(slip(b"jaobn", b"jiaoben"), None);
+    }
+
+    #[test]
+    fn chinese_typo_path_is_off_by_default() {
+        let s = typo_seg("");
+        for keys in ["xiegejoaobence", "hasihiyoudian", "woaiini"] {
+            let splits = s.splits(keys, 3);
+            assert!(splits.iter().all(|x| x.fixed.is_empty()), "{keys}");
+            assert!(!lua_lines(&splits).contains(":x"), "{keys}");
+        }
+    }
+
+    #[test]
+    fn chinese_typo_path_fixes_only_unreadable_windows() {
+        let s = typo_seg("zh_typo=12,zh_real=4");
+        let fixed = |keys: &str| -> Vec<String> {
+            let splits = s.splits(keys, 3);
+            splits
+                .iter()
+                .flat_map(|x| x.fixed.iter().map(|(_, code)| code.clone()))
+                .collect()
+        };
+        assert!(fixed("xiegejoaobence")
+            .iter()
+            .any(|c| c.contains("jiaoben")));
+        assert!(fixed("hasihiyoudian").iter().any(|c| c.contains("haishi")));
+        // A field with the fixed code appears only on the corrected chunk.
+        let lines = lua_lines(&s.splits("xiegejoaobence", 3));
+        assert!(lines.lines().any(|l| l.contains("jiaoben")), "{lines}");
+        // Clean pinyin gets no corrected reading at all.
+        for keys in ["xiegejiaobence", "haishiyoudian", "woaini", "jiaoben"] {
+            assert!(fixed(keys).is_empty(), "{keys}: {:?}", fixed(keys));
+        }
     }
 
     #[test]

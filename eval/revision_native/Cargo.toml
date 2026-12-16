@@ -1,0 +1,18 @@
+[package]
+name = "revision-native"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Test-only Linux build of the route B Lua module, so the Lua prototype can run on a Linux librime. Not shipped."
+
+[lib]
+name = "rime_mixed_input"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+rime-mixed-input = { path = "../.." }
+
+# Kept apart from the plugin's own workspace.
+[workspace]

@@ -35,11 +35,13 @@ fn main() -> io::Result<()> {
         for line in io::stdin().lock().lines() {
             let line = line?;
             let show = |s: &Split| {
+                // A corrected pinyin chunk shows the letters the host would convert.
                 let parts: Vec<String> = s
                     .pieces
                     .iter()
-                    .map(|p| match p {
-                        Piece::Pinyin(a, b) => format!("[{}]", &line[*a..*b]),
+                    .enumerate()
+                    .map(|(i, p)| match p {
+                        Piece::Pinyin(..) => format!("[{}]", s.code(&line, i)),
                         Piece::English(w) => w.clone(),
                     })
                     .collect();
