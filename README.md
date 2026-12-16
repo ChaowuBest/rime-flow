@@ -10,7 +10,7 @@
 
 整句里只有一个词不对？按 **Ctrl+R**，用拼音开头或方向键定位，再翻页选词。比如把“用 python 写个脚本吧这个 API 测一下”中的“吧”改成“把”，保留其他文字、空格和大小写。
 
-[构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [路线图](ROADMAP.md)
+[构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
 
 ## 准确率与测试集
 
