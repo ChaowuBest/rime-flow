@@ -44,7 +44,7 @@
 
 ### 本轮复测命令
 
-先按首页准备 DLL、基础词表和 `.work/env/stock`。`b1` 在改词脚本中指旧版 Lua，需要本地 Git 包含 `ab837fb`。性能脚本可用下列公开诊断集单独验证，完整计时还需要本地的 160 条样本。
+先按[构建指南](setup.md)准备 DLL、基础词表和 `.work/env/stock`。`b1` 在改词脚本中指旧版 Lua，需要本地 Git 包含 `ab837fb`。性能脚本可用下列公开诊断集单独验证，完整计时还需要本地的 160 条样本。
 
 ```powershell
 python -B eval/revision_bench.py b1 .work/revision-b1.jsonl --set all

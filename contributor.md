@@ -4,7 +4,7 @@
 
 ## 用一个词测试两句话
 
-按 [README](README.md) 构建命令行工具并准备基础词库即可，无需注册输入法。用一个不含 `terms.tsv` 的测试目录运行下面的命令。示例用 `private/`，已有个人词表时请换成新的测试目录并复制基础词库。
+按 [构建指南](docs/setup.md) 构建命令行工具并准备基础词库即可，无需注册输入法。用一个不含 `terms.tsv` 的测试目录运行下面的命令。示例用 `private/`，已有个人词表时请换成新的测试目录并复制基础词库。
 
 ```powershell
 'wozaiyongherdr', 'bangwodakaiherdr' | .\target\release\mixed-query.exe private --split

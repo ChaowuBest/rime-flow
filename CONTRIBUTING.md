@@ -11,7 +11,7 @@
 
 ## 本地检查
 
-先按 [README](README.md) 准备工具和基础词库。提交前检查格式、编译警告及差异。
+先按 [构建指南](docs/setup.md) 准备工具和基础词库。提交前检查格式、编译警告及差异。
 
 ```powershell
 cargo fmt --check
@@ -31,7 +31,7 @@ git diff --cached --check
 
 ## 文档、数据与许可
 
-- 使用方法写在 [README](README.md)，计划和完成状态写在[路线图](ROADMAP.md)，组件边界写在[架构文档](docs/architecture.md)，实验条件、失败样例和限制写在[验证记录](docs/verification.md)。
+- 使用方法写在 [构建指南](docs/setup.md)，计划和完成状态写在[路线图](ROADMAP.md)，组件边界写在[架构文档](docs/architecture.md)，实验条件、失败样例和限制写在[验证记录](docs/verification.md)。
 - 公开测试只用合成数据。不要提交个人词条、工作资料、输入日志、编译词库或 DLL。检查暂存内容和待推送的完整提交历史，确认没有把私有文件留在早期提交里。
 - 项目使用 [GPL-3.0-or-later](LICENSE)。引入外部代码、词库或样例时说明来源、版本与使用许可。
 - 使用编程助手时，由任务负责人复核改动范围、数据来源和发布权限。默认在隔离目录测试，未经授权不改日用输入法配置、不替他人推送或发布。

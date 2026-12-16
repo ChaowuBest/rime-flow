@@ -1,6 +1,6 @@
 # 当前位置
 
-更新于 2026-12-16。四路成果从 `research/round1` 的 `ab837fb` 整合到本地 `main`，日用安装仍是上一轮版本。
+更新于 2026-12-16。四路成果从 `research/round1` 的 `ab837fb` 整合到 `main` 的 `4dbc79f`。试用步骤见[构建与安装](setup.md)。
 
 **路线：** 切分加万象转换（`mixed_split`）为默认，旧联合解码器（`mixed_input`）只作对照。理由见[架构](architecture.md)，数字见[验证记录](verification.md)。
 
