@@ -640,6 +640,18 @@ local function read_tail(env, tail)
     return nil
 end
 
+-- The revised sentence that was typed past (see `hold`), while it is still the first segment.
+local function held_by(ctx)
+    local s = session_of(ctx)
+    local st = s and s.held
+    if not st then return nil end
+    local first = ctx.composition:toSegmentation():get_segments()[1]
+    local cand = first and first._end == #st.input and first:get_selected_candidate()
+    if cand and cand.type == 'mixed_revise' and cand.text == R.render(st)
+       and ctx.input:sub(1, #st.input) == st.input then return st end
+    s.held = nil
+end
+
 -- Pieces of the composition as shown, or nil (with a reason) when it cannot be revised.
 local function build(env, ctx)
     local input = ctx.input
@@ -671,9 +683,14 @@ local function build(env, ctx)
         local s = segs[k]
         local c = s:get_selected_candidate()
         if not c or (s.status ~= 'kSelected' and s.status ~= 'kConfirmed') then return nil, 'prefix' end
-        add_block(env, pieces, input, s.start, s._end, c.text)
+        local held = k == 1 and held_by(ctx)
+        if held then
+            for _, p in ipairs(snapshot_pieces(held).pieces) do pieces[#pieces + 1] = p end
+        else
+            add_block(env, pieces, input, s.start, s._end, c.text)
+        end
         shown[#shown + 1] = c.text
-        kept[#kept + 1] = { start = s.start, stop = s._end, text = c.text }
+        kept[#kept + 1] = { start = s.start, stop = s._end, text = c.text, held = held or nil }
     end
     shown[#shown + 1] = cand.text
     local offer, parts = session_of(ctx) and session_of(ctx).offer, nil
@@ -1016,16 +1033,42 @@ local function select_index(env, seg, repr)
     return math.floor(seg.selected_index / size) * size + pos - 1
 end
 
+-- Turn the revised sentence into a picked first segment, as if it had been chosen from the
+-- menu, so that what is typed next follows it and is read on its own by the host.
+local function hold(ctx, st)
+    local s = session_of(ctx, true)
+    st.focus, st.retype, st.cut, st.last_focus = nil, nil, nil, nil
+    s.edit, st.busy = st, true
+    ctx:clear()
+    ctx:push_input(st.input)
+    local seg = ctx.composition:back()
+    seg.selected_index = 0
+    seg:get_candidate_at(0) -- the menu is made on demand: make it while the revision is on
+    seg.status = 'kConfirmed'
+    ctx.composition:toSegmentation():forward()
+    drop(ctx)
+    s.held, st.busy = st, false
+end
+
+-- Back to the composition from before the revision. False when the host no longer offers a part
+-- that had been picked (the letters after it have changed since).
 local function restore(env, ctx, st)
-    local r = st.restore
+    local r, whole = st.restore, true
     drop(ctx)
     st.busy = true
     if #r.kept == 0 and ctx.input == r.input then
         ctx:refresh_non_confirmed_composition()
     else
-        ctx:clear()
-        ctx:push_input(r.input)
-        for _, k in ipairs(r.kept) do
+        local held = r.kept[1] and r.kept[1].held
+        if held then
+            hold(ctx, held)
+            ctx:push_input(r.input:sub(#held.input + 1))
+        else
+            ctx:clear()
+            ctx:push_input(r.input)
+        end
+        for n, k in ipairs(r.kept) do
+            if n == 1 and held then goto continue end
             local seg = ctx.composition:back()
             local found
             for idx = 0, 199 do
@@ -1033,27 +1076,60 @@ local function restore(env, ctx, st)
                 if not c then break end
                 if c.start == k.start and c._end == k.stop and c.text == k.text then found = idx break end
             end
-            if not found or not ctx:select(found) then break end
+            if not found or not ctx:select(found) then whole = false break end
+            ::continue::
         end
     end
     local seg = ctx.composition:back()
     if seg and r.highlight and seg:get_candidate_at(r.highlight) then seg.selected_index = r.highlight end
     st.busy = false
+    return whole
 end
+
+-- Leave a walk with the text on the screen kept: as the host had it, or else as a picked segment.
+local function leave(env, ctx, st)
+    if #st.undo > 0 or not restore(env, ctx, st) then hold(ctx, st) end
+end
+
+-- Optional: lua/mixed_recent.lua learns the pieces a confirmed revision changed.
+local has_recent, recent = pcall(require, 'mixed_recent')
+if not has_recent or type(recent) ~= 'table' then recent = nil end
 
 local function commit(env, ctx, st)
     local text = R.render(st)
     drop(ctx)
     st.busy = true
     env.engine:commit_text(text)
+    if st.first then recent.confirmed(ctx, st.first, st.pieces) end
     ctx:clear()
     st.busy = false
 end
 
-local function start(env, ctx)
+local function walk_from_end(st, arrow)
+    local k = arrow == 'Left' and #st.pieces or 1
+    st.direct, st.focus = true, { i = k, j = k }
+end
+
+-- `arrow` is the plain key that asked for it: the revision starts on a word, not on the whole
+-- sentence. A composition of a single word is left to the host, whose menu already lists it.
+local function start(env, ctx, arrow)
     local st, why = build(env, ctx)
     if not st then return false, why end
+    if arrow and #st.pieces < 2 then return false, 'single' end
     st.undo, st.search, st.memo = {}, '', {}
+    if recent and recent.confirmed and ctx:get_property('mixed_recent') ~= '' then
+        -- A second edit after continuing a sentence still owes the first edit.
+        local held = st.restore.kept[1] and st.restore.kept[1].held
+        st.first = {}
+        if held and held.first then
+            for _, p in ipairs(held.first) do st.first[#st.first + 1] = p end
+        end
+        for _, p in ipairs(st.pieces) do
+            if not held or not held.first or p.a >= #held.input then
+                st.first[#st.first + 1] = { code = p.code, text = p.text }
+            end
+        end
+    end
     local s = session_of(ctx, true)
     s.edit = st
     if #st.restore.kept > 0 then
@@ -1063,8 +1139,19 @@ local function start(env, ctx)
         ctx:push_input(st.input)
         st.busy = false
     end
+    if arrow then walk_from_end(st, arrow) end
     refresh(env, st)
     return true
+end
+
+-- Take up a revised sentence again after what followed it was deleted.
+local function resume(env, ctx, st, arrow)
+    local s = session_of(ctx)
+    s.edit, s.held, st.busy = st, nil, true
+    ctx:clear()
+    ctx:push_input(st.input)
+    if arrow then walk_from_end(st, arrow) end
+    refresh(env, st)
 end
 
 local function apply(env, ctx, st, row)
@@ -1074,6 +1161,7 @@ local function apply(env, ctx, st, row)
     if st.retype then
         st.undo[#st.undo + 1] = before
         R.replace(st, f.i, f.j, row.text, st.retype, row.parts or R.word_parts(st.retype, row.text))
+        st.focus, st.retype = nil, nil -- the new letters rebuild the menu, and the old span may be gone
         st.busy = true
         ctx.input = st.input
         st.busy = false
@@ -1096,6 +1184,87 @@ local PASS = { [0xff52] = true, [0xff54] = true, [0xff55] = true, [0xff56] = tru
                [0xff99] = true, [0xff9a] = true, [0xff9b] = true, [0x2d] = true, [0x3d] = true,
                [0xff0d] = true, [0xff8d] = true }
 
+local kAccepted, kNoop = 1, 2
+
+-- Keys of a revision entered with a plain arrow, where they differ from one entered with the
+-- revision key: the focus is a caret that moves by word and has a place after the last one, and
+-- typing there goes on with the sentence. Returns nil for keys that mean the same in both.
+local function direct(key, repr, env, ctx, st)
+    local f, n = st.focus, #st.pieces
+    local seg = ctx.composition:back()
+    local untouched = not f or (not st.retype and not st.cut and seg and seg.selected_index == 0)
+    if st.retype then
+        local at = st.at
+        if letter(key) then
+            st.retype, st.at = st.retype:sub(1, at) .. string.char(key.keycode) .. st.retype:sub(at + 1), at + 1
+        elseif repr == 'BackSpace' then
+            if at > 0 then st.retype, st.at = st.retype:sub(1, at - 1) .. st.retype:sub(at + 1), at - 1 end
+        elseif repr == 'Delete' then
+            st.retype = st.retype:sub(1, at) .. st.retype:sub(at + 2)
+        elseif repr == 'Left' then st.at = math.max(0, at - 1)
+        elseif repr == 'Right' then st.at = math.min(#st.retype, at + 1)
+        elseif repr == 'Home' then st.at = 0
+        elseif repr == 'End' then st.at = #st.retype
+        else return nil end
+        refresh(env, st)
+        return kAccepted
+    end
+    if repr == 'space' and untouched then
+        -- The word is right as it is, so this is the space that ends the sentence. An unedited
+        -- sentence is committed by the host itself and learned as usual.
+        if #st.undo == 0 and restore(env, ctx, st) then return kNoop end
+        commit(env, ctx, st)
+        return kAccepted
+    end
+    if repr == 'Left' or repr == 'Right' or repr == 'Home' or repr == 'End' then
+        local from = f or (st.last_focus and { i = st.last_focus, j = st.last_focus })
+        local k
+        if repr == 'Left' then k = (from and from.i or n + 1) - 1
+        elseif repr == 'Right' then k = (from and from.j or 0) + 1
+        else k = repr == 'Home' and 1 or 0 end
+        if not f and repr ~= 'End' and (k < 1 or k > n) then k = k < 1 and n or 1 end
+        st.cut, st.search, st.last_focus = nil, '', nil
+        st.focus = k >= 1 and k <= n and { i = k, j = k } or nil
+        if st.focus or #st.undo > 0 then refresh(env, st) else leave(env, ctx, st) end
+        return kAccepted
+    end
+    if repr == 'Escape' and f and not st.cut and #st.undo > 0 then
+        st.last_focus, st.focus = f.i, nil
+        refresh(env, st)
+        return kAccepted
+    end
+    if repr == 'Escape' and not st.cut and #st.undo == 0 then
+        leave(env, ctx, st)
+        return kAccepted
+    end
+    if f and (letter(key) or repr == 'BackSpace') then
+        local first = st.restore.kept[#st.restore.kept]
+        -- The host's caret goes to the end of the word, so the letters are read again together with
+        -- their neighbours. Once a word was changed, that would lose the change: edit inside the word.
+        if #st.undo == 0 and st.pieces[f.j].b > (first and first.stop or 0) then
+            local at = st.pieces[f.j].b
+            restore(env, ctx, st)
+            ctx.caret_pos = at
+            if repr ~= 'BackSpace' then return kNoop end
+            ctx:pop_input(1) -- the host's BackSpace would take back an earlier choice instead
+            return kAccepted
+        end
+        local code = span_code(st, f.i, f.j)
+        st.cut = nil
+        st.retype = letter(key) and code .. string.char(key.keycode) or code:sub(1, -2)
+        st.at = #st.retype
+        refresh(env, st)
+        return kAccepted
+    end
+    local printable = key.modifier <= 1 and key.keycode > 0x20 and key.keycode < 0x7f
+    if printable and not env.select_keys:find(repr, 1, true) and untouched
+       and not (f and repr == 'apostrophe' and env.cut_key) then
+        if f and key.keycode >= 0x41 and key.keycode <= 0x5a then return kAccepted end
+        leave(env, ctx, st)
+        return kNoop
+    end
+end
+
 M.P = {}
 function M.P.init(env)
     local config = env.engine.schema.config
@@ -1110,6 +1279,8 @@ function M.P.init(env)
     -- Revise a sentence whose first row leaves letters unread, keeping them as typed.
     env.partial = config:get_bool('mixed_input/revise_partial') == true
     env.cut_early = config:get_bool('mixed_input/revise_cut_early') == true
+    -- Plain arrows move by word over the sentence instead of by letter over its pinyin.
+    env.arrows = config:get_string('mixed_input/revise_arrows') == 'word'
     env.select_keys = config:get_string('menu/alternative_select_keys') or '1234567890'
     env.split = load(env)
     env.cache = {}
@@ -1124,6 +1295,17 @@ function M.P.init(env)
     end)
     env.commits = ctx.commit_notifier:connect(function(c)
         local s = session_of(c)
+        local held = held_by(c)
+        if held then
+            s.held = nil
+            -- A punctuation key or an accepted suffix confirms the prefix.
+            -- A focus-loss commit still has a guessed (unselected) suffix.
+            local last = c.composition:back()
+            if held.first and last and last.start >= #held.input
+               and (last.status == 'kSelected' or last.status == 'kConfirmed') then
+                recent.confirmed(c, held.first, held.pieces)
+            end
+        end
         if s and s.edit and not s.edit.busy then drop(c) end
     end)
     -- Switching the plugin or the input mode off mid-revision cancels it, as Escape would,
@@ -1141,8 +1323,6 @@ function M.P.fini(env)
     if s then sessions[s.id] = nil end
 end
 
-local kAccepted, kNoop = 1, 2
-
 function M.P.func(key, env)
     local ctx = env.engine.context
     if key:release() or not env.enabled or not env.zh then return kNoop end
@@ -1150,15 +1330,39 @@ function M.P.func(key, env)
     local st = editing(ctx)
     if not st then
         drop(ctx)
-        if repr ~= env.revise_key or not ctx:is_composing() then return kNoop end
-        if ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off')
-           or (env.has_english_switch and not ctx:get_option('english')) then return kNoop end
+        local arrow = env.arrows and repr:match('%a+$')
+        if arrow ~= 'Left' and arrow ~= 'Right' and arrow ~= 'Home' then arrow = nil end
+        local back = env.arrows and repr == 'BackSpace'
+        if not (arrow or back or repr == env.revise_key) or not ctx:is_composing() then return kNoop end
+        local off = ctx:get_option('ascii_mode') or ctx:get_option('mixed_input_off')
+                    or (env.has_english_switch and not ctx:get_option('english'))
+        if arrow or back then
+            local held, caret = held_by(ctx), ctx.caret_pos
+            if held and (#ctx.input == #held.input or (back and caret == #ctx.input and caret == #held.input + 1)) then
+                -- Nothing is left after a revised sentence: back to it. The host would read it
+                -- again from its letters and lose the changes.
+                resume(env, ctx, held, arrow)
+                return kAccepted
+            end
+            if back then return kNoop end
+            if arrow == repr and not off and start(env, ctx, arrow) then return kAccepted end
+            -- Nothing to walk over: the key keeps the host's meaning, except that the host's
+            -- caret may not enter the letters of a revised sentence, for the same reason.
+            local crossing = held and (arrow == 'Home' or arrow ~= repr or (arrow == 'Left' and caret <= #held.input)
+                                       or (arrow == 'Right' and caret == #ctx.input))
+            return crossing and kAccepted or kNoop
+        end
+        if off then return kNoop end
         -- Swallowed even when nothing can be revised, so the host application never sees it
         -- in the middle of a composition.
         start(env, ctx)
         return kAccepted
     end
     if key.modifier == 0 and PASS[key.keycode] then return kNoop end
+    if st.direct then
+        local done = direct(key, repr, env, ctx, st)
+        if done then return done end
+    end
     local f = st.focus
     if repr == 'Escape' and st.cut then
         st.cut = nil
@@ -1175,7 +1379,7 @@ function M.P.func(key, env)
         return kAccepted
     end
     if repr == env.revise_key then
-        st.focus, st.retype, st.search, st.cut = nil, nil, '', nil
+        st.focus, st.retype, st.search, st.cut, st.direct = nil, nil, '', nil, nil
         refresh(env, st)
         return kAccepted
     end
@@ -1280,18 +1484,21 @@ local function revision_menu(st, seg)
         return
     end
     local f = st.focus
+    -- The letters being edited, with the place where the next one goes.
+    local typing = st.direct and st.retype and select(2, R.render(st, f.i, f.j)):gsub('〔.-〕',
+        '〔' .. st.retype:sub(1, st.at) .. '‸' .. st.retype:sub(st.at + 1) .. '〕')
     -- RimeCommitComposition bypasses the key handler. Every row must therefore
     -- commit a complete sentence, even while the user is editing one word.
     if #st.list == 0 then
         local cand = Candidate('mixed_revise', seg.start, seg._end, R.render(st), '改词')
-        cand.preedit = select(2, R.render(st, f.i, f.j, st.code))
+        cand.preedit = typing or select(2, R.render(st, f.i, f.j, st.code))
         yield(cand)
         return
     end
     for _, row in ipairs(st.list) do
         local full, preview = R.render(st, row.i, row.j, row.text)
         local cand = Candidate('mixed_revise', seg.start, seg._end, full, '〔' .. row.text .. '〕')
-        cand.preedit = preview
+        cand.preedit = typing or preview
         yield(cand)
     end
 end

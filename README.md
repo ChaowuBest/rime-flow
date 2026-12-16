@@ -8,7 +8,7 @@
 | `zhegeconfigrationyouwenti` | 这个 configuration 有问题 |
 | `wozaiyongherdr` | 我在用 herdr（已导入 `herdr`） |
 
-整句里只有一个词不对？按 **Ctrl+R**，用拼音开头或方向键定位，再翻页选词。比如把“用 python 写个脚本吧这个 API 测一下”中的“吧”改成“把”，保留其他文字、空格和大小写。
+整句里只有一个词不对？按 **Ctrl+R** 定位，或开启[方向键按词移动](docs/r4-edit.md)，翻页替换后整句上屏。[近期学习](docs/r4-learn.md)能把常选的词提前，两项默认关闭。
 
 [构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
 

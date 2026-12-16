@@ -32,6 +32,8 @@ LINES = {
     'engine/translators/@next': 'lua_translator@*mixed_split',
     'engine/filters/@before 0': 'lua_filter@*mixed_hooks*D',
     'engine/filters/@next': 'lua_filter@*mixed_hooks*F',
+    # Recent explicit choices (lua/mixed_recent.lua); passes candidates through unless enabled.
+    'engine/filters/+': '[lua_filter@*mixed_hooks*R]',
     'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
 }
 PACK_LINE = {'translator/packs/@next': NAME}
@@ -43,6 +45,7 @@ def plan(terms):
     files = {
         'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
+        'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
         'mixed-input/rime_mixed_input.dll': PROJECT / 'target/release/rime_mixed_input.dll',
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',

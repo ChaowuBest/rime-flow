@@ -26,6 +26,18 @@ python -B eval/env.py --src <万象目录> --gram <wanxiang-lts-zh-hans.gram 路
 python -B eval/check_commit.py
 ```
 
+## 可选的方向键改词和近期学习
+
+更新插件后，在隔离副本的 `wanxiang.custom.yaml` 现有 `patch:` 下添加需要的行，重新部署。两项可独立使用，删掉相应行并重新部署即可恢复默认行为。
+
+```yaml
+  mixed_input/revise_arrows: word
+  mixed_input/recent: true
+  mixed_input/recent_file: false
+```
+
+[方向键按词移动](r4-edit.md)会改变原先逐字母移动的操作。[近期学习](r4-learn.md)默认关闭，开启后默认保存到本地。示例第三行让偏好仅在内存中生效。按来源导入或撤销个人词表见[词表迁移工具](r4-learn.md#词表迁移工具)。
+
 ## 本地个性化
 
 在 `private/glossary.txt` 中每行写一个词，生成待审核词表：

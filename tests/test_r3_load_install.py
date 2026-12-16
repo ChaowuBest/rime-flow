@@ -18,7 +18,7 @@ class CheckTermsTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.user, project = self.root / 'user', self.root / 'project'
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', project / 'lua/mixed_split.lua': 'lua',
-                        project / 'lua/mixed_hooks.lua': 'hooks',
+                        project / 'lua/mixed_hooks.lua': 'hooks', project / 'lua/mixed_recent.lua': 'recent',
                         project / 'target/release/rime_mixed_input.dll': 'dll', project / 'private/english.tsv': 'e',
                         project / 'private/pinyin.tsv': 'p'}.items():
             p.parent.mkdir(parents=True, exist_ok=True)

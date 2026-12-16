@@ -26,7 +26,7 @@ class Base(unittest.TestCase):
         self.user, self.project = self.root / 'user', self.root / 'project'
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'wanxiang.userdb/1.log': 'records',
                         self.project / 'lua/mixed_split.lua': 'lua', self.project / 'private/english.tsv': 'e',
-                        self.project / 'lua/mixed_hooks.lua': 'hooks',
+                        self.project / 'lua/mixed_hooks.lua': 'hooks', self.project / 'lua/mixed_recent.lua': 'recent',
                         self.project / 'target/release/rime_mixed_input.dll': 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
                         self.root / 'terms.tsv': '云翎\tyunling\t2\n'}.items():
