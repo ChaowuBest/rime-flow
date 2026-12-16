@@ -125,6 +125,59 @@ def write_manifest(user, owned):
           + ''.join(f'{n}\t{",".join(sorted(h))}\n' for n, h in sorted(owned.items())))
 
 
+def check_terms(path):
+    """(non-blank rows, problems) of a personal list, read the way the plugin reads it.
+
+    A problem is (line number, reason) for a row outside the install format, or (0, reason) when it
+    ignores the whole list. Reasons never quote the row, which may be private.
+    """
+    try:
+        if path.stat().st_size > 1024 * 1024:
+            return [], [(0, 'is over 1 MiB')]
+        text = path.read_bytes().decode('utf-8')
+    except UnicodeDecodeError:
+        return [], [(0, 'is not UTF-8')]
+    except OSError as e:
+        return [], [(0, f'cannot be read ({e.strerror})')]
+    # Rust str::lines accepts CRLF but leaves a bare final CR in the field.
+    lines = text.removeprefix('\ufeff').replace('\r\n', '\n').split('\n')
+    rows, problems = [], []
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        rows.append(line)
+        fields = line.split('\t')
+        if len(fields) != 3:
+            problems.append((n, 'needs word, code and weight separated by tabs'))
+        elif not re.fullmatch('[a-z]{3,24}', fields[1]):
+            problems.append((n, 'code must be 3 to 24 lowercase letters'))
+        elif not re.fullmatch('[0-9]{1,7}', fields[2]) or not 1 <= int(fields[2]) <= 1_000_000:
+            problems.append((n, 'weight must be a whole number from 1 to 1000000'))
+        elif not ((fields[0].isascii() and fields[0].lower() == fields[1]) or re.fullmatch('[一-鿿]{2,4}', fields[0])):
+            problems.append((n, 'word must spell its code or be 2 to 4 Chinese characters'))
+    if len(rows) > 2000:
+        return [], [(0, 'has over 2000 rows')]
+    return rows, problems
+
+
+def check(user):
+    """Report what the plugin makes of the installed personal list. Reads only."""
+    path = user / 'mixed-input/terms.tsv'
+    if not path.is_file():
+        print(f'No personal list at {path}; mixed input runs without one.')
+        return 0
+    _, problems = check_terms(path)
+    for n, reason in problems:
+        print(f'{path}: line {n}: {reason}; invalid install format' if n else
+              f'{path} {reason}; the plugin ignores the whole list and keeps the base mixed input')
+    if not problems:
+        print(f'{path} is valid.')
+        return 0
+    print('Fix or restore the file, then restart Weasel or redeploy. Rows in Chinese only reach the '
+          'dictionary pack through install --terms.', file=sys.stderr)
+    return 1
+
+
 def install(user, terms=None):
     if not (user / 'wanxiang.schema.yaml').is_file():
         raise SystemExit(f'{user} is not a Wanxiang user directory')
@@ -134,18 +187,11 @@ def install(user, terms=None):
         raise SystemExit('build the plugin and its word lists first; missing: ' + ', '.join(missing))
     pack = ''
     if terms:
-        rows = terms.read_text(encoding='utf-8-sig').splitlines()
-        for n, line in enumerate(rows, 1):
-            if not line.strip():
-                continue
-            fields = line.split('\t')
-            if (len(fields) != 3 or not re.fullmatch('[a-z]{3,24}', fields[1]) or
-                    not re.fullmatch('[0-9]{1,7}', fields[2]) or not 1 <= int(fields[2]) <= 1_000_000 or
-                    not (fields[0].lower() == fields[1] or re.fullmatch('[一-鿿]{2,4}', fields[0]))):
-                raise SystemExit(f'Invalid term at line {n}, no files changed')
-        rows = [line for line in rows if line.strip()]
-        if len(rows) > 2000 or terms.stat().st_size > 1024 * 1024:
-            raise SystemExit('Personal list is too large')
+        rows, problems = check_terms(terms)
+        if problems:
+            n, reason = problems[0]
+            raise SystemExit(f'Invalid term at line {n} ({reason}), no files changed' if n
+                             else f'Personal list {reason}, no files changed')
         pack, count, skipped = build(rows)
         print(f'{count} Chinese terms, {skipped} skipped because their reading is unknown')
         pack = pack if count else ''
@@ -264,14 +310,14 @@ def uninstall(user):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action', choices=('install', 'uninstall'))
+    p.add_argument('action', choices=('install', 'uninstall', 'check'))
     p.add_argument('user', type=Path, help='Rime user directory, for example %%APPDATA%%\\Rime')
     p.add_argument('--terms', type=Path, help='reviewed terms.tsv made by prepare.py')
     args = p.parse_args()
     if args.action == 'install':
         install(args.user, args.terms)
     else:
-        sys.exit(uninstall(args.user))
+        sys.exit((check if args.action == 'check' else uninstall)(args.user))
 
 
 if __name__ == '__main__':

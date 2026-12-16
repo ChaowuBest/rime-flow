@@ -2,6 +2,58 @@
 
 除单独注明的实验外，结果来自小狼毫 0.17.4 自带的 `rime.dll` 加载隔离的万象 18.4.0，逐键输入后读取候选，没有验证桌面窗口。各组数据来源不同，不能合并成“日常准确率”。
 
+## 第三轮合并复测（2026-12-16，基线 `2ab55f3`）
+
+个人词表容错随插件生效。局部重切、编辑未读完的候选和中文错键修正需要显式开启。学习策略沿用 `common`。Windows 复测使用公开英文表 `46d454a4` 和拼音表 `a840a6ba`，摘要为 SHA-256 前八位。普通输入另用旧英文表 `1641578a` 对比历史样本。
+
+### 局部改词
+
+脚本预先知道目标，检查是否一次提交完全一致的文字，计入空格和大小写。旧脚本不会按单引号指定切点。我们先固定脚本换插件，再让脚本使用新按键。
+
+| Windows 隔离引擎 | 旧版与旧脚本 | 开启重切与尾部编辑，旧脚本 | 开启两项功能，新脚本 |
+| --- | ---: | ---: | ---: |
+| 87 个旧场景，81 种输入 | 85/87 | 86/87 | 87/87 |
+| 40 条首行不完整的留出输入 | 35/40 | 未复跑 | 39/40 |
+
+两组用新脚本都没有提前提交或从成功变失败。新脚本能将 `vscode` 拆成 `VS Code`。唯一没改成的是 `tabamaczhongzhuangle`，首选“他爸妈初中装了”，菜单里找不到通向“他把 mac 重装了”的替换。Duet A 在 Linux 的另外 72 例中报告 64 → 69 例成功。数字只反映脚本可完成的操作，不能换算成首选准确率或人的打字速度。
+
+[12 条固定按键](../eval/r3_edit_retest.json)在 Windows 全部通过。另修复指定切点后误按字母导致 Esc 多退一层的问题。组合开启重切、尾部编辑和 `cand.params` 后，24 组随机会话各执行 5 至 24 步，共 399 步，未发现丢字、跨会话干扰或重复提交。超长串开启尾部编辑后会多做查询，尚无可直接比较的窗口延迟数据。
+
+### 中文错键
+
+下表来自 Duet B 冻结版本在 Linux 的首选结果，按忽略空格、大小写的口径计算。每个源子句能派生多种按键。第一组有 161 个来源文件、1,234 个源子句，第二组有 194 个文件、1,083 个源子句。两组均为公开原句片段加模拟错键。第二组只来自 Rust by Example 中文版。旧可选参数为 `zh_typo=12,zh_real=4`。
+
+| 留出集 | 漏键与合法音节误按，旧参数 → 新参数 | 保护组，旧参数 → 新参数 |
+| --- | ---: | ---: |
+| [第一组](../eval/r3_typo_params/FREEZE.md) | 267 → 532 / 2,465 | 1,364 → 1,360 / 3,174 |
+| [第二组](../eval/r3_typo_params/FREEZE2.md) | 241 → 461 / 2,160 | 1,283 → 1,285 / 2,955 |
+
+第一组目标输入新增答对 268 条，答错 3 条。保护组涵盖干净输入、简拼、前缀、英文错键和长串，新增答对 1 条，答错 5 条，其中两条涉及 API 或 Vue 被读成中文，另三条为简拼。更激进的 `zh_side` 方案多错一例，未合入。
+
+合并时修复了 `zh_ctx=2` 在左边仅剩一个字母时仍会给奖励的问题。未用修复后的版本重跑两组完整留出集。Windows [56 条定点回放](r3-typo.md)包含 24 条反例探针和 32 条公开摘句变体。四组参数逐条对照 Linux 首选，224 次比较全部一致。这批用例经过挑选，只用于核对实现。另与旧版对比，默认参数下 56 条回放和 160 条 `dev2` 的候选列表均无差异。
+
+### 个人词表与恢复
+
+Claude Desktop 的[学习实验](../eval/r3_personal_README.md)使用 64 个英文名，每个配 12 个句型。合并版在 Windows 复测 768 句，首选严格命中依次为未导入未学习 417 句、模拟选过一次 444 句、仅导入 741 句、导入后再选一次 762 句。单独调低首次拒绝的惩罚未达到预设收益。
+
+Claude CLI 的加载修复通过了 8 个共享用例和 12 个独立用例。错误行不再停用基础混输，损坏的文件不会被插件写回。隔离安装、占用 DLL 时尝试升级、停止后升级、手改损坏、修复、重复卸载均已复测。单独卸载检查中配置恢复，56 句候选与安装前全部相同。
+
+### 复测入口
+
+按[构建指南](setup.md)准备 DLL 和基础词表，按 `eval/revision_env.py` 准备 `.work/env/stock`。在含有基线提交的检出中运行。改词脚本显式打开[两个试验选项](r3-edit.md)，不修改日常配置。
+
+```powershell
+python -B eval/r3_edit_retest.py --env .work/env/stock
+python -B eval/r3_edit_bench.py base .work/base.jsonl --player orig
+python -B eval/r3_edit_bench.py proto .work/old-player.jsonl --player orig
+python -B eval/r3_edit_bench.py proto .work/new-player.jsonl --player r3
+python -B eval/r3_edit_bench.py base .work/base-partial.jsonl --player orig --set r3 --cases eval/r3_edit_partial_heldout.json
+python -B eval/r3_edit_bench.py proto .work/new-partial.jsonl --player r3 --set r3 --cases eval/r3_edit_partial_heldout.json
+python -B eval/r3_personal_terms.py
+python -B eval/r3_personal_terms.py --hidden
+python -B eval/r3_personal_lifecycle.py
+```
+
 ## 四路合并复测（2026-12-16，基线 `ab837fb`）
 
 ### 能否把句子改对
@@ -14,7 +66,7 @@
 | 已在开发期看过的技术句 | 51/59 | 58/59 |
 | 总计 | 72/87 | 85/87 |
 
-87 个场景含 81 种输入串。46 个场景需要改动，合并版完成其中 44 个，未发生提前上屏。与旧流程配对，14 个新增成功，1 个从成功变为失败。三项已知限制由 `tests/test_revision_known_failures.py` 跟踪。
+87 个场景含 81 种输入串。46 个场景需要改动，合并版完成其中 44 个，未发生提前上屏。与旧流程配对，14 个新增成功，1 个从成功变为失败。以下三项为当时的限制。`tests/test_revision_known_failures.py` 同时验证默认行为和第三轮开启新选项后的结果。
 
 - `zaishelllizhixing` 的“理智型”在改词菜单八页内找不到“里执行”。在新会话中按 Esc 退出后仍能逐段选出“在 shell 里执行”。
 - `vscode` 作为一个词时不能直接拆成 `VS Code`，两组都失败。

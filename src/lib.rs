@@ -107,29 +107,37 @@ fn read_terms(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
+fn term_rows(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|row| !row.trim().is_empty())
+}
+
+fn parse_term(row: &str) -> io::Result<(&str, &str, u32)> {
+    let mut parts = row.split('\t');
+    let (Some(word), Some(code), Some(weight), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    let count = weight.parse::<u32>().map_err(|_| invalid())?;
+    if !(1..=1000000).contains(&count)
+        || !(3..=24).contains(&code.len())
+        || !code.bytes().all(|b| b.is_ascii_lowercase())
+    {
+        return Err(invalid());
+    }
+    Ok((word, code, count))
+}
+
 /// Reviewed personal terms: word, flat lowercase code, weight.
 fn parse_terms(text: &str) -> io::Result<Vec<(&str, &str, u32)>> {
     let mut terms = Vec::new();
-    for row in text
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .filter(|row| !row.trim().is_empty())
-    {
-        let mut parts = row.split('\t');
-        let (Some(word), Some(code), Some(weight), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(invalid());
-        };
-        let count = weight.parse::<u32>().map_err(|_| invalid())?;
-        if terms.len() >= 2000
-            || !(1..=1000000).contains(&count)
-            || !(3..=24).contains(&code.len())
-            || !code.bytes().all(|b| b.is_ascii_lowercase())
-        {
+    for row in term_rows(text) {
+        if terms.len() >= 2000 {
             return Err(invalid());
         }
-        terms.push((word, code, count));
+        terms.push(parse_term(row)?);
     }
     Ok(terms)
 }
@@ -150,16 +158,18 @@ pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment
     let english = fs::read_to_string(dir.join("english.tsv"))?;
     let pinyin = fs::read_to_string(dir.join("pinyin.tsv"))?;
     let mut seg = segment::Segmenter::new(read_counts(&english)?, read_counts(&pinyin)?, params);
-    let path = dir.join("terms.tsv");
-    if path.try_exists()? {
-        let text = read_terms(&path)?;
-        let terms = parse_terms(&text)?;
-        seg.add_terms(
-            terms
-                .iter()
-                .filter(|(w, code, _)| w.eq_ignore_ascii_case(code))
-                .map(|&(w, _, n)| (w, n)),
-        );
+    // The personal list is optional, so its errors never switch off the base split: a list
+    // that cannot be read as a whole (unreadable, not UTF-8, over 1 MiB or 2000 rows) is
+    // ignored, a row that cannot be parsed is skipped. The installer reports both.
+    if let Ok(text) = read_terms(&dir.join("terms.tsv")) {
+        if term_rows(&text).nth(2000).is_none() {
+            seg.add_terms(
+                term_rows(&text)
+                    .filter_map(|row| parse_term(row).ok())
+                    .filter(|(w, code, _)| w.eq_ignore_ascii_case(code))
+                    .map(|(w, _, n)| (w, n)),
+            );
+        }
     }
     Ok(seg)
 }

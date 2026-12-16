@@ -192,16 +192,19 @@ class RevisionLearningTest(unittest.TestCase):
         cases = [{'id': 'case', 'keys': keys, 'script': 'Control+r p #pick:Python space'},
                  {'id': 'host', 'keys': keys, 'script': 'Control+r p #commit'},
                  {'id': 'normal', 'keys': 'zheshimyproject', 'script': 'space'}]
-        res = replay('proto', cases, settings='\nmixed_input:\n  remember: true\n',
-                     params=ROOT / 'eval/typo_main.params')
-        for row in res.values():
-            self.assertEqual(row['errors'], [])
-            self.assertFalse(row['trace'][-1]['input'])
-        self.assertEqual(res['case']['commits'], ['用 Python 写个脚本测一下这个 API'])
-        self.assertEqual(res['host']['commits'], ['用 python 写个脚本测一下这个 API'])
-        self.assertIsNone(res['host']['learned'])
-        self.assertEqual(res['normal']['commits'], ['这是 my project'])
-        self.assertEqual(res['normal']['learned'], 'project\t1\n')
+        for params, extra in [('typo_main.params', ''),
+                              ('r3_typo_params/cand.params', '  revise_cut: both\n  revise_partial: true\n')]:
+            with self.subTest(params=params):
+                res = replay('proto', cases, settings='\nmixed_input:\n  remember: true\n' + extra,
+                             params=ROOT / 'eval' / params)
+                for row in res.values():
+                    self.assertEqual(row['errors'], [])
+                    self.assertFalse(row['trace'][-1]['input'])
+                self.assertEqual(res['case']['commits'], ['用 Python 写个脚本测一下这个 API'])
+                self.assertEqual(res['host']['commits'], ['用 python 写个脚本测一下这个 API'])
+                self.assertIsNone(res['host']['learned'])
+                self.assertEqual(res['normal']['commits'], ['这是 my project'])
+                self.assertEqual(res['normal']['learned'], 'project\t1\n')
 
     def test_revisions_teach_nothing_and_a_normal_pick_still_does(self):
         names = ('swap_ba', 'host_commit_in_sentence', 'host_commit_in_focus', 'retype_jiang', 'learn_control')

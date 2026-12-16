@@ -1,0 +1,502 @@
+[
+{
+"id": "cx-end-yixia-1-0",
+"keys": "bazhegewentijiejueyixia",
+"target": "扒这个问题解决以下",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-english-from-chinese-end-6-1",
+"keys": "daimayijingtijiaodaomainfenzhi",
+"target": "代码已经提交到买能分只",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-english-from-chinese-end-7-2",
+"keys": "daimayijingtijiaodaomainfenzhi",
+"target": "代码已经提交到买奶粉指",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-control-two-english-right-2-3",
+"keys": "mafannikanyixiazhegemergerequest",
+"target": "麻烦逆看一下这个 merge request",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-9-4-4",
+"keys": "xianruntestzaitijiao",
+"target": "鲜润 test 再提角",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-41-5-5",
+"keys": "mingtiandedemozhunbeihaolema",
+"target": "明天的地摸准北号了吗",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-41-6-6",
+"keys": "mingtiandedemozhunbeihaolema",
+"target": "明天的地摸准备好叻吗",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-84-2-7",
+"keys": "zhegetagdacuole",
+"target": "这个他敢打错了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-114-3-8",
+"keys": "zaishelllizhixing",
+"target": "在 shell 荔枝型",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-tech-114-4-9",
+"keys": "zaishelllizhixing",
+"target": "在 shell 理智星",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-011-3-10",
+"keys": "womenzhouwufarelease",
+"target": "我们周五伐 release",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-014-2-11",
+"keys": "ceshizaicilishibaile",
+"target": "测试仔此例失败了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-014-3-12",
+"keys": "ceshizaicilishibaile",
+"target": "测试在刺篱失败了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-018-1-13",
+"keys": "xianmergezaitijiao",
+"target": "县民二哥在提交",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-018-2-14",
+"keys": "xianmergezaitijiao",
+"target": "羡慕而歌在提交",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-027-4-15",
+"keys": "zaigithubactionslijiayibu",
+"target": "在 GitHub actions 李家一步",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-027-5-16",
+"keys": "zaigithubactionslijiayibu",
+"target": "在 GitHub actions 离家亦不",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-028-4-17",
+"keys": "xianpaotypecheckzaitijiao",
+"target": "先跑 TypeCheck 再提角",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-031-3-18",
+"keys": "tazaihuiyishilidengni",
+"target": "他在回忆时里等你",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-031-3-19",
+"keys": "tazaihuiyishilidengni",
+"target": "他在会一时里等你",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-031-4-20",
+"keys": "tazaihuiyishilidengni",
+"target": "他在会议室利等你",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-033-4-21",
+"keys": "zhegefanganwobufangan",
+"target": "这个方案我不翻感",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-033-5-22",
+"keys": "zhegefanganwobufangan",
+"target": "这个方案我不反甘",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-035-1-23",
+"keys": "bashufangzaizhuozishang",
+"target": "八叔放在桌子上",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-035-2-24",
+"keys": "bashufangzaizhuozishang",
+"target": "把书访在桌子上",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-043-3-25",
+"keys": "zhelilichezhanhenjin",
+"target": "这里离车粘很近",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-050-5-26",
+"keys": "nikankanzhegezaikankannage",
+"target": "你看看这个再看槛那个",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-070-3-27",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeiwo",
+"target": "在 shell 利跑一遍再在 docker 里执行测试然后把日志给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-070-5-28",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeiwo",
+"target": "在 shell 里跑一便再在 docker 里执行测试然后把日志给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-070-5-29",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeiwo",
+"target": "在 shell 里跑一编再在 docker 里执行测试然后把日志给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-071-3-30",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeinin",
+"target": "在 shell 利跑一遍再在 docker 里执行测试然后把日志给您",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-071-5-31",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeinin",
+"target": "在 shell 里跑一便再在 docker 里执行测试然后把日志给您",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-071-5-32",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeinin",
+"target": "在 shell 里跑一编再在 docker 里执行测试然后把日志给您",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-2-33",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在社论伦理跑一遍再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-3-34",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立老李跑一遍再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-3-35",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立拉力跑一遍再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-3-36",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立拉里跑一遍再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-5-37",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立伦理跑一便再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-5-38",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立伦理跑一编再在东欧出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-7-39",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立伦理跑一遍再在东瓯出口二里执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-9-40",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立伦理跑一遍再在东欧出口二力执行测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-r3-072-10-41",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在设立伦理跑一遍再在东欧出口二里知性测试然后把日志发给我",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-02-3-42",
+"keys": "wozaigitlitijiaole",
+"target": "我在 git 丽体角了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-02-4-43",
+"keys": "wozaigitlitijiaole",
+"target": "我在 git 立体较了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-20-4-44",
+"keys": "woyongpythonzhongxiele",
+"target": "我用 python 中邪叻",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-30-4-45",
+"keys": "nizaiexcellisuanyixia",
+"target": "你在 excel 理算遗下",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-34-4-46",
+"keys": "zhegescriptpaobudong",
+"target": "这个 script 跑不董",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-39-2-47",
+"keys": "tabamaczhongzhuangle",
+"target": "他爸麻初中装了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-39-3-48",
+"keys": "tabamaczhongzhuangle",
+"target": "他爸妈沉重装了",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+},
+{
+"id": "cx-ph-40-2-49",
+"keys": "zhegetabguandiaoba",
+"target": "这个她把关掉吧",
+"tags": [
+"counter",
+"pushed"
+],
+"set": "counter"
+}
+]

@@ -1,0 +1,11 @@
+# Frozen held-out variants (name: params). cand is the candidate; the rest are its ablations.
+def: (no params; default zh_typo=0)
+old: eval/typo_main.params  (zh_typo=12,zh_real=4)
+cand: zh_typo=12,zh_real=0,zh_bound=-6,zh_ctx=2,zh_keep=4,zh_slots=2
+cand-nobound: zh_typo=12,zh_real=0,zh_keep=4,zh_slots=2
+cand-globalbound: zh_typo=12,zh_real=0,zh_bound=-6,zh_keep=4,zh_slots=2
+cand-real4: zh_typo=12,zh_real=4,zh_bound=-6,zh_ctx=2,zh_keep=4,zh_slots=2
+only-missing: zh_typo=12,zh_bound=-6,zh_ctx=2,zh_keep=4,zh_slots=2
+only-legal: zh_typo=12,zh_real=0,zh_keep=4,zh_slots=2
+cand-nokeep: zh_typo=12,zh_real=0,zh_bound=-6,zh_ctx=2,zh_slots=2
+cand-noslots: zh_typo=12,zh_real=0,zh_bound=-6,zh_ctx=2,zh_keep=4

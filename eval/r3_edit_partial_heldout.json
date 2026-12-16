@@ -1,0 +1,402 @@
+[
+{
+"id": "ph-01",
+"keys": "zhegebugtainanzhaole",
+"target": "这个 bug 太难找了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-02",
+"keys": "wozaigitlitijiaole",
+"target": "我在 git 里提交了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-03",
+"keys": "tabajsonfageiwole",
+"target": "他把 json 发给我了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-04",
+"keys": "zhegeapibuwending",
+"target": "这个 api 不稳定",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-05",
+"keys": "womenyongrediszuohuancun",
+"target": "我们用 redis 做缓存",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-06",
+"keys": "niqujirashangjiangedan",
+"target": "你去 jira 上建个单",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-07",
+"keys": "zhegecommityouwenti",
+"target": "这个 commit 有问题",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-08",
+"keys": "wobareadmegaihaole",
+"target": "我把 readme 改好了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-09",
+"keys": "tazaislacklishuole",
+"target": "他在 slack 里说了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-10",
+"keys": "zhegetokenguoqile",
+"target": "这个 token 过期了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-11",
+"keys": "wogangbaprhebingle",
+"target": "我刚把 pr 合并了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-12",
+"keys": "nikanyixialogwenjian",
+"target": "你看一下 log 文件",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-13",
+"keys": "zhegequerytaimanle",
+"target": "这个 query 太慢了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-14",
+"keys": "womenhuanchengmysqlba",
+"target": "我们换成 mysql 吧",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-15",
+"keys": "tabaconfigshandiaole",
+"target": "他把 config 删掉了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-16",
+"keys": "zhegebranchbiedong",
+"target": "这个 branch 别动",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-17",
+"keys": "wozailinuxshangpaoguo",
+"target": "我在 linux 上跑过",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-18",
+"keys": "nibakeyfawoyixia",
+"target": "你把 key 发我一下",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-19",
+"keys": "zhegepagedabukai",
+"target": "这个 page 打不开",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-20",
+"keys": "woyongpythonzhongxiele",
+"target": "我用 python 重写了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-21",
+"keys": "tashuoserverguale",
+"target": "他说 server 挂了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-22",
+"keys": "zhegecacheyaoqingdiao",
+"target": "这个 cache 要清掉",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-23",
+"keys": "wozaichromelishile",
+"target": "我在 chrome 里试了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-24",
+"keys": "nibadockertingleba",
+"target": "你把 docker 停了吧",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-25",
+"keys": "zhegetestmoguo",
+"target": "这个 test 没过",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-26",
+"keys": "wogangzhuanglenode",
+"target": "我刚装了 node",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-27",
+"keys": "tabaemailzhuangeinile",
+"target": "他把 email 转给你了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-28",
+"keys": "zhegemenutailuanle",
+"target": "这个 menu 太乱了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-29",
+"keys": "womengaiyongkotlinba",
+"target": "我们改用 kotlin 吧",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-30",
+"keys": "nizaiexcellisuanyixia",
+"target": "你在 excel 里算一下",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-31",
+"keys": "zhegefonttaixiaole",
+"target": "这个 font 太小了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-32",
+"keys": "wobaiconhuanle",
+"target": "我把 icon 换了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-33",
+"keys": "tazaizoomshangkaihui",
+"target": "他在 zoom 上开会",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-34",
+"keys": "zhegescriptpaobudong",
+"target": "这个 script 跑不动",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-35",
+"keys": "wobapathgaicuole",
+"target": "我把 path 改错了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-36",
+"keys": "nibaportgaichengbaling",
+"target": "你把 port 改成八零",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-37",
+"keys": "zhegetableyaojiasuoyin",
+"target": "这个 table 要加索引",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-38",
+"keys": "wozaivimlidakaile",
+"target": "我在 vim 里打开了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-39",
+"keys": "tabamaczhongzhuangle",
+"target": "他把 mac 重装了",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+},
+{
+"id": "ph-40",
+"keys": "zhegetabguandiaoba",
+"target": "这个 tab 关掉吧",
+"tags": [
+"heldout",
+"partial-candidate"
+],
+"set": "heldout"
+}
+]

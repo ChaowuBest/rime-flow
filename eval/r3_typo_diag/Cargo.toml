@@ -1,0 +1,13 @@
+[package]
+name = "r3-typo-diag"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Experiment-only layer tracer for src/segment.rs (R3-B). Compiles a private copy of the module so it can read internal stages; never shipped, never logs user input."
+
+[[bin]]
+name = "r3-typo-diag"
+path = "src/main.rs"
+
+[workspace]

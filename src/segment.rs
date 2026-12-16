@@ -70,6 +70,28 @@ pub struct Params {
     pub zh_fixes: f32,
     /// Only pinyin words cheaper than this are correction targets.
     pub zh_target_max: f32,
+    /// R3 experiments, all inert at their defaults. Extra cost of correcting letters that
+    /// are a pinyin word themselves (on top of `zh_real`); infinite keeps them as typed.
+    pub zh_word: f32,
+    /// Added to a missing-key correction when it is the only thing that keeps the whole
+    /// input from reading as whole syllables (a stable boundary on both sides).
+    pub zh_bound: f32,
+    /// A reading that only corrects pinyin is returned when its margin is below this
+    /// (default: below `-margin`, so it must clearly beat the typed letters).
+    pub zh_keep: f32,
+    /// Extra paths kept per DP cell while correcting.
+    pub zh_width: f32,
+    /// With `zh_bound`: 0 asks the whole input to read as whole syllables around the gap;
+    /// a positive value only asks this many letters on each side (or the input's edge), so
+    /// a gap next to English can qualify, unless the gap's letters are an English word.
+    pub zh_ctx: f32,
+    /// Added to a correction whose typed letters also read as whole syllables plus bare
+    /// initials (an abbreviation such as `shujku`), where the slip and the shorthand cannot
+    /// be told apart from the letters alone.
+    pub zh_abbr: f32,
+    /// At most this many returned readings may only correct pinyin (no English), so
+    /// corrections do not push English readings out of the `k` slots. 0 = no limit.
+    pub zh_slots: f32,
 }
 
 impl Default for Params {
@@ -98,6 +120,13 @@ impl Default for Params {
             zh_real: f32::INFINITY,
             zh_fixes: 2.0,
             zh_target_max: 16.0,
+            zh_word: f32::INFINITY,
+            zh_bound: 0.0,
+            zh_keep: f32::NEG_INFINITY,
+            zh_width: 0.0,
+            zh_ctx: 0.0,
+            zh_abbr: 0.0,
+            zh_slots: 0.0,
         }
     }
 }
@@ -135,6 +164,13 @@ impl Params {
                 "zh_real" => &mut self.zh_real,
                 "zh_fixes" => &mut self.zh_fixes,
                 "zh_target_max" => &mut self.zh_target_max,
+                "zh_word" => &mut self.zh_word,
+                "zh_bound" => &mut self.zh_bound,
+                "zh_keep" => &mut self.zh_keep,
+                "zh_width" => &mut self.zh_width,
+                "zh_ctx" => &mut self.zh_ctx,
+                "zh_abbr" => &mut self.zh_abbr,
+                "zh_slots" => &mut self.zh_slots,
                 _ => return None,
             } = v;
         }
@@ -708,11 +744,24 @@ impl Segmenter {
             let typed = &input[i..j];
             let readable = whole[i] >> j & 1 == 1;
             let extra = if readable {
-                // A real-word slip: only when the typed letters are not a word themselves.
-                if !p.zh_real.is_finite() || self.zh_key(typed).is_some() {
+                // A real-word slip: only when the typed letters are not a word themselves,
+                // unless `zh_word` prices that too.
+                if !p.zh_real.is_finite() {
                     continue;
                 }
-                p.zh_real
+                if self.zh_key(typed).is_some() {
+                    if !p.zh_word.is_finite() {
+                        continue;
+                    }
+                    p.zh_real + p.zh_word
+                } else {
+                    p.zh_real
+                }
+            } else {
+                0.0
+            };
+            let abbr = if p.zh_abbr != 0.0 && !readable && abbreviated(whole, input, i, j) {
+                p.zh_abbr
             } else {
                 0.0
             };
@@ -739,7 +788,20 @@ impl Segmenter {
                         Slip::Extra => p.zh_extra,
                         Slip::Missing => p.zh_missing,
                     };
-                    let c = p.zh_scale * cost + p.zh_typo + by_kind + extra;
+                    // The only unreadable spot: everything before `i` and after `j` reads as
+                    // whole syllables, so the missing key closes the one gap in the input.
+                    let bound = if kind == Slip::Missing
+                        && p.zh_bound != 0.0
+                        && !readable
+                        && self.stable_sides(whole, i, j, n, p.zh_ctx)
+                        // Next to English the gap may be an English word itself ("ui").
+                        && (p.zh_ctx <= 0.0 || !self.index.contains_key(typed))
+                    {
+                        p.zh_bound
+                    } else {
+                        0.0
+                    };
+                    let c = p.zh_scale * cost + p.zh_typo + by_kind + extra + bound + abbr;
                     if !c.is_finite() {
                         continue;
                     }
@@ -751,6 +813,19 @@ impl Segmenter {
                 }
             }
         }
+    }
+
+    /// Whether the letters around `[i, j)` read as whole syllables: all of them with
+    /// `ctx` 0, else at least `ctx` letters on each side unless that side is the edge.
+    fn stable_sides(&self, whole: &[u128], i: usize, j: usize, n: usize, ctx: f32) -> bool {
+        if ctx <= 0.0 {
+            return (i == 0 || whole[0] >> i & 1 == 1) && (j == n || whole[j] >> n & 1 == 1);
+        }
+        let c = (ctx as usize).clamp(1, 12);
+        let left =
+            i == 0 || (i >= c && (i.saturating_sub(12)..=i - c).any(|a| whole[a] >> i & 1 == 1));
+        let right = j == n || (j + c..=n.min(j + 12)).any(|b| whole[j] >> b & 1 == 1);
+        left && right
     }
 
     /// Up to `k` different splits that contain English, best first. With Chinese typo
@@ -770,7 +845,11 @@ impl Segmenter {
         };
         // Different slips can lead to the same letters, so keep a few more paths and drop
         // repeated readings at the end.
-        let width = if correcting { k + 2 } else { k };
+        let width = if correcting {
+            k + 2 + p.zh_width.clamp(0.0, 32.0) as usize
+        } else {
+            k
+        };
         // State per position: [all pinyin so far, pinyin after some English, last token
         // English, all pinyin so far with at least one correction].
         let mut dp: Vec<[Vec<Cell>; 4]> = vec![Default::default(); n + 1];
@@ -879,11 +958,16 @@ impl Segmenter {
             }
         }
         let pinyin = dp[n][0].first().map_or(f32::INFINITY, |c| c.cost);
+        let keep_fix = if p.zh_keep.is_finite() {
+            p.zh_keep
+        } else {
+            -p.margin
+        };
         let mut ends: Vec<(usize, usize, Cell)> = (1..4)
             .flat_map(|st| dp[n][st].iter().enumerate().map(move |(r, c)| (st, r, *c)))
             // A reading that only corrects pinyin must clearly beat the typed letters: the
             // host already converts those, so a close call is left to it.
-            .filter(|(st, _, c)| c.cost - pinyin < if *st == 3 { -p.margin } else { p.secondary })
+            .filter(|(st, _, c)| c.cost - pinyin < if *st == 3 { keep_fix } else { p.secondary })
             .collect();
         ends.sort_by(|a, b| a.2.cost.total_cmp(&b.2.cost));
         let mut out: Vec<Split> = ends
@@ -922,6 +1006,21 @@ impl Segmenter {
                     .collect();
                 seen.insert(reading.join(" "))
             });
+            if p.zh_slots >= 1.0 {
+                let mut left = p.zh_slots as usize;
+                out.retain(|s| {
+                    let only_fix = !s.fixes.is_empty()
+                        && !s.pieces.iter().any(|x| matches!(x, Piece::English(_)));
+                    if !only_fix {
+                        return true;
+                    }
+                    if left == 0 {
+                        return false;
+                    }
+                    left -= 1;
+                    true
+                });
+            }
         }
         out.truncate(k);
         out
@@ -986,6 +1085,37 @@ impl Segmenter {
         }
         (pieces, corrected, fixed, used)
     }
+}
+
+/// Whether `input[i..j]` reads as whole syllables and at least one bare initial.
+fn abbreviated(whole: &[u128], input: &str, i: usize, j: usize) -> bool {
+    const INITIALS: [&str; 23] = [
+        "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
+        "r", "z", "c", "s", "y", "w",
+    ];
+    let b = input.as_bytes();
+    // reach[x]: 0 unreachable, 1 by whole syllables only, 2 with an initial.
+    let mut reach = [0u8; 11];
+    reach[0] = 1;
+    for x in i..j {
+        let r = reach[x - i];
+        if r == 0 {
+            continue;
+        }
+        for y in x + 1..=j {
+            if whole[x] >> y & 1 == 1 {
+                let t = &mut reach[y - i];
+                *t = (*t).max(r);
+            }
+        }
+        for ini in INITIALS {
+            let e = x + ini.len();
+            if e <= j && &b[x..e] == ini.as_bytes() {
+                reach[e - i] = 2;
+            }
+        }
+    }
+    reach[j - i] == 2
 }
 
 #[cfg(test)]
@@ -1083,7 +1213,7 @@ mod tests {
         let mut rows = vec![("Joan", 900u64), ("API", 4000), ("ini", 300)];
         rows.extend([("python", 3), ("check", 5000)]);
         let pinyin = [
-            ("xie", 100_000u64),
+            ("xie", 100_000),
             ("ge", 900_000),
             ("jiao'ben", 20_000),
             ("jiao", 90_000),
@@ -1146,6 +1276,220 @@ mod tests {
         // Clean pinyin gets no corrected reading at all.
         for keys in ["xiegejiaobence", "haishiyoudian", "woaini", "jiaoben"] {
             assert!(fixed(keys).is_empty(), "{keys}: {:?}", fixed(keys));
+        }
+    }
+
+    /// R3 data: small pinyin table with real-word neighbours (xue/xie), an abbreviation
+    /// case (shu'ju'ku) and a rare word for the target-cost asymmetry.
+    fn r3_seg(spec: &str) -> Segmenter {
+        let rows = vec![("python", 3u64), ("check", 5000), ("ui", 5000)];
+        let pinyin = [
+            ("dui", 600_000u64),
+            ("xie", 100_000u64),
+            ("xue", 90_000),
+            ("pin'yin", 60_000),
+            ("pin", 30_000),
+            ("ying", 40_000),
+            ("shu'ju", 300_000),
+            ("shu'ju'ku", 40_000),
+            ("shu", 200_000),
+            ("ming'cheng", 50_000),
+            ("cheng", 90_000),
+            ("jiao'ben", 20_000),
+            ("ce", 60_000),
+            ("ban'ben", 80_000),
+            ("zhong", 900_000),
+            ("ke'yong", 70_000),
+            ("wo", 2_000_000),
+            ("de", 5_000_000),
+            ("mian", 200_000),
+            ("nian", 3),
+        ];
+        Segmenter::new(rows, pinyin, Params::default().parse(spec).unwrap())
+    }
+
+    fn windows(s: &Segmenter, input: &str) -> Vec<(usize, usize, String, Slip)> {
+        let whole = s.whole_syllables(input);
+        let (mut hashes, mut out, mut all) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..input.len() {
+            out.clear();
+            s.chinese_fixes(input, i, &whole, &mut hashes, &mut out);
+            all.extend(
+                out.iter()
+                    .map(|&(j, _, id, k)| (i, j, s.zh_keys[id as usize].0.to_string(), k)),
+            );
+        }
+        all
+    }
+
+    fn has(w: &[(usize, usize, String, Slip)], i: usize, j: usize, code: &str) -> bool {
+        w.iter().any(|x| x.0 == i && x.1 == j && x.2 == code)
+    }
+
+    #[test]
+    fn r3_which_legal_syllables_chinese_fixes_may_fix() {
+        // Class 2: "pinying" reads as pin'ying but is not a pinyin word. Fixed only when
+        // zh_real is finite.
+        assert!(!has(
+            &windows(&r3_seg("zh_typo=12"), "pinying"),
+            0,
+            7,
+            "pinyin"
+        ));
+        assert!(has(
+            &windows(&r3_seg("zh_typo=12,zh_real=4"), "pinying"),
+            0,
+            7,
+            "pinyin"
+        ));
+        // Class 3: "xue" is a word itself, so zh_key(typed) blocks the fix to "xie" even with
+        // zh_real finite; only the R3 switch zh_word opens it.
+        assert!(!has(
+            &windows(&r3_seg("zh_typo=12,zh_real=4"), "xue"),
+            0,
+            3,
+            "xie"
+        ));
+        assert!(has(
+            &windows(&r3_seg("zh_typo=12,zh_real=4,zh_word=0"), "xue"),
+            0,
+            3,
+            "xie"
+        ));
+        // The protection only covers words cheaper than zh_target_max: a rarer typed word is
+        // no longer a target, so it can be "fixed" into a commoner neighbour.
+        assert!(!has(
+            &windows(&r3_seg("zh_typo=12,zh_real=4"), "nian"),
+            0,
+            4,
+            "mian"
+        ));
+        let w = windows(&r3_seg("zh_typo=12,zh_real=4,zh_target_max=11"), "nian");
+        assert!(r3_seg("zh_typo=12,zh_target_max=11")
+            .zh_key("nian")
+            .is_none());
+        assert!(has(&w, 0, 4, "mian"), "{w:?}");
+        // Windows are not aligned to syllables: inside "pinying" a window may start mid-way.
+        assert!(windows(&r3_seg("zh_typo=12,zh_real=4"), "pinying")
+            .iter()
+            .any(|x| x.0 == 1));
+        // A missing key at the very end that completes the typed letters is left to the host,
+        // the same slip one syllable earlier is offered.
+        let s = r3_seg("zh_typo=12");
+        assert!(!has(&windows(&s, "jiaobe"), 0, 6, "jiaoben"));
+        assert!(has(&windows(&s, "jiaobece"), 0, 6, "jiaoben"));
+        // A lone initial used as an abbreviation is unreadable, so an "extra key" fix may
+        // swallow it: shu-j-ku (shujuku abbreviated) becomes shuju, dropping the k of ku.
+        let w = windows(&s, "shujkumcheng");
+        assert!(w.contains(&(0, 6, "shuju".into(), Slip::Extra)), "{w:?}");
+    }
+
+    #[test]
+    fn r3_switches_are_inert_by_default() {
+        let a = r3_seg("zh_typo=12,zh_real=4");
+        let b = r3_seg("zh_typo=12,zh_real=4,zh_bound=0,zh_width=0");
+        for keys in [
+            "bnbenzhongkeyong",
+            "pinyingce",
+            "shujkumcheng",
+            "xuede",
+            "wopython",
+        ] {
+            assert_eq!(
+                lua_lines(&a.splits(keys, 3)),
+                lua_lines(&b.splits(keys, 3)),
+                "{keys}"
+            );
+        }
+        // With Chinese correction off none of them builds an index or changes output.
+        let off = r3_seg("zh_bound=-6,zh_keep=4,zh_word=0,zh_width=8");
+        assert!(off.zh_keys.is_empty() && off.zh_deletes.is_empty());
+        let plain = r3_seg("");
+        for keys in ["bnbenzhongkeyong", "pinyingce", "wopython"] {
+            assert_eq!(
+                lua_lines(&off.splits(keys, 3)),
+                lua_lines(&plain.splits(keys, 3))
+            );
+        }
+    }
+
+    #[test]
+    fn r3_bound_applies_only_to_the_one_unreadable_gap() {
+        // "bnbenzhongkeyong": everything after "bn" reads, so the missing a (banben) gets
+        // zh_bound; with a second unreadable spot later it does not.
+        let cost = |spec: &str, keys: &str| -> Option<f32> {
+            let s = r3_seg(spec);
+            let whole = s.whole_syllables(keys);
+            let (mut h, mut out) = (Vec::new(), Vec::new());
+            s.chinese_fixes(keys, 0, &whole, &mut h, &mut out);
+            out.iter()
+                .find(|x| &*s.zh_keys[x.2 as usize].0 == "banben")
+                .map(|x| x.1)
+        };
+        let base = cost("zh_typo=12", "bnbenzhongkeyong").unwrap();
+        let bound = cost("zh_typo=12,zh_bound=-6", "bnbenzhongkeyong").unwrap();
+        assert!((base - bound - 6.0).abs() < 1e-4);
+        let far = cost("zh_typo=12,zh_bound=-6", "bnbenzhongkyong").unwrap();
+        assert!((far - base).abs() < 1e-4);
+        // The corrected reading now becomes the first split.
+        let s = r3_seg("zh_typo=12,zh_bound=-6");
+        let top = s.split("bnbenzhongkeyong").unwrap();
+        assert_eq!(
+            top.fixed.first().map(|f| f.1.as_str()),
+            Some("banbenzhongkeyong")
+        );
+    }
+
+    #[test]
+    fn r3_context_requires_the_full_minimum_on_either_side() {
+        let s = r3_seg("zh_typo=12");
+        let left = s.whole_syllables("abnbenwo");
+        assert!(s.stable_sides(&left, 1, 6, 8, 1.0));
+        assert!(!s.stable_sides(&left, 1, 6, 8, 2.0));
+        assert!(!s.stable_sides(&s.whole_syllables("wobnbena"), 2, 7, 8, 2.0));
+    }
+
+    #[test]
+    fn r3_local_bound_needs_readable_sides_and_skips_english_gaps() {
+        // A missing key at `i` with only `zh_ctx` readable letters on each side.
+        let cost = |spec: &str, keys: &str, i: usize, code: &str| -> Option<f32> {
+            let s = r3_seg(spec);
+            let whole = s.whole_syllables(keys);
+            let (mut h, mut out) = (Vec::new(), Vec::new());
+            s.chinese_fixes(keys, i, &whole, &mut h, &mut out);
+            out.iter()
+                .find(|x| &*s.zh_keys[x.2 as usize].0 == code)
+                .map(|x| x.1)
+        };
+        // "python wo bnben zhong": the whole input is not pinyin, but the
+        // letters next to the gap are, so only the local version applies.
+        let keys = "pythonwobnbenzhong";
+        let base = cost("zh_typo=12", keys, 8, "banben").unwrap();
+        let global = cost("zh_typo=12,zh_bound=-6", keys, 8, "banben").unwrap();
+        let local = cost("zh_typo=12,zh_bound=-6,zh_ctx=2", keys, 8, "banben").unwrap();
+        assert!((global - base).abs() < 1e-4);
+        assert!((base - local - 6.0).abs() < 1e-4);
+        // "wouide": the gap "ui" is an English word, so no bonus for "dui".
+        let base = cost("zh_typo=12", "wouide", 2, "dui").unwrap();
+        let local = cost("zh_typo=12,zh_bound=-6,zh_ctx=2", "wouide", 2, "dui").unwrap();
+        assert!((local - base).abs() < 1e-4);
+    }
+
+    #[test]
+    fn r3_slots_cap_readings_that_only_correct_pinyin() {
+        let only_fix = |s: &Split| {
+            !s.fixes.is_empty() && !s.pieces.iter().any(|x| matches!(x, Piece::English(_)))
+        };
+        for keys in ["bnbenzhongkeyong", "wouide", "pinyingxie"] {
+            let all = r3_seg("zh_typo=12,zh_real=0,zh_keep=40").splits(keys, 3);
+            let capped = r3_seg("zh_typo=12,zh_real=0,zh_keep=40,zh_slots=1").splits(keys, 3);
+            assert!(capped.iter().filter(|s| only_fix(s)).count() <= 1, "{keys}");
+            // Readings with English are never dropped by the cap.
+            let english = |v: &[Split]| v.iter().filter(|s| !only_fix(s)).count();
+            assert!(
+                english(&capped) >= english(&all).min(capped.len()),
+                "{keys}"
+            );
         }
     }
 

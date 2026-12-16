@@ -1,0 +1,780 @@
+[
+{
+"id": "r3-001",
+"keys": "xianzaishelllipaoyixia",
+"target": "先在 shell 里跑一下",
+"tags": [
+"oral",
+"start",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-002",
+"keys": "barizhifangdaologlikan",
+"target": "把日志放到 log 里看",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-003",
+"keys": "zaidockerlizhixingzhegemingling",
+"target": "在 docker 里执行这个命令",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-004",
+"keys": "wozaiterminallidakaile",
+"target": "我在 terminal 里打开了",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-005",
+"keys": "bapeizhixiejinyamlli",
+"target": "把配置写进 yaml 里",
+"tags": [
+"oral",
+"end",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-006",
+"keys": "zhegebugzaimasterfenzhishang",
+"target": "这个 bug 在 master 分支上",
+"tags": [
+"oral",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-007",
+"keys": "nixiangitpullyixia",
+"target": "你先 git pull 一下",
+"tags": [
+"oral",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-008",
+"keys": "yongnpmzhuangyixiayilai",
+"target": "用 npm 装一下依赖",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-009",
+"keys": "zhegejiekoufanhuijsongeshi",
+"target": "这个接口返回 json 格式",
+"tags": [
+"oral",
+"end",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-010",
+"keys": "bangworeviewyixiadaima",
+"target": "帮我 review 一下代码",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-011",
+"keys": "womenzhouwufarelease",
+"target": "我们周五发 release",
+"tags": [
+"oral",
+"end",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-012",
+"keys": "tabatokenxiesizaidaimali",
+"target": "他把 token 写死在代码里",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-013",
+"keys": "zaichromelidakailianjie",
+"target": "在 Chrome 里打开链接",
+"tags": [
+"oral",
+"start",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-014",
+"keys": "ceshizaicilishibaile",
+"target": "测试在 CI 里失败了",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-015",
+"keys": "wobacacheqinglileyixia",
+"target": "我把 cache 清理了一下",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-016",
+"keys": "fuwuqishangdenginxguale",
+"target": "服务器上的 nginx 挂了",
+"tags": [
+"oral",
+"end",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-017",
+"keys": "bazhegecommithuigunyixia",
+"target": "把这个 commit 回滚一下",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-018",
+"keys": "xianmergezaitijiao",
+"target": "先 merge 再提交",
+"tags": [
+"oral",
+"start",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-019",
+"keys": "zhegetestliyougetypo",
+"target": "这个 test 里有个 typo",
+"tags": [
+"oral",
+"end",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-020",
+"keys": "zaiissuelixieqingchufuxianbuzhou",
+"target": "在 issue 里写清楚复现步骤",
+"tags": [
+"oral",
+"start",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-021",
+"keys": "bareadmelidelianjiegaiyixia",
+"target": "把 README 里的链接改一下",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-022",
+"keys": "tazaislacklishuole",
+"target": "他在 Slack 里说了",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-023",
+"keys": "zhegehanshuzaiutilslidingyi",
+"target": "这个函数在 utils 里定义",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-024",
+"keys": "dakaivscodedeshezhi",
+"target": "打开 VS Code 的设置",
+"tags": [
+"oral",
+"middle",
+"multi-en",
+"split-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-025",
+"keys": "yongunittestfugaizhegefenzhi",
+"target": "用 unit test 覆盖这个分支",
+"tags": [
+"oral",
+"middle",
+"multi-en",
+"split-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-026",
+"keys": "zhegepullrequesthaimeihebing",
+"target": "这个 pull request 还没合并",
+"tags": [
+"oral",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-027",
+"keys": "zaigithubactionslijiayibu",
+"target": "在 GitHub Actions 里加一步",
+"tags": [
+"oral",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-028",
+"keys": "xianpaotypecheckzaitijiao",
+"target": "先跑 type check 再提交",
+"tags": [
+"oral",
+"middle",
+"multi-en",
+"split-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-029",
+"keys": "zhegeapiwendangxiedehenqingchu",
+"target": "这个 API 文档写得很清楚",
+"tags": [
+"oral",
+"start",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-030",
+"keys": "wozaivimligailepeizhi",
+"target": "我在 vim 里改了配置",
+"tags": [
+"oral",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-031",
+"keys": "tazaihuiyishilidengni",
+"target": "他在会议室里等你",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-032",
+"keys": "womenmingtianquxianwan",
+"target": "我们明天去西安玩",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-033",
+"keys": "zhegefanganwobufangan",
+"target": "这个方案我不反感",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-034",
+"keys": "nixianhuiquxiuxiba",
+"target": "你先回去休息吧",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-035",
+"keys": "bashufangzaizhuozishang",
+"target": "把书放在桌子上",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-036",
+"keys": "tashibushiyijingzoule",
+"target": "他是不是已经走了",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-037",
+"keys": "wozaijialixiezuoye",
+"target": "我在家里写作业",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-038",
+"keys": "zhejianshiqingnibieguanle",
+"target": "这件事情你别管了",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-039",
+"keys": "tadeshengyinhenhaoting",
+"target": "她的声音很好听",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-040",
+"keys": "womenyiqiquchifanba",
+"target": "我们一起去吃饭吧",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-041",
+"keys": "laoshizaijiaoshilijiangke",
+"target": "老师在教室里讲课",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-042",
+"keys": "tayizhizailushang",
+"target": "他一直在路上",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-043",
+"keys": "zhelilichezhanhenjin",
+"target": "这里离车站很近",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-044",
+"keys": "wodeshoujimeidianle",
+"target": "我的手机没电了",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-045",
+"keys": "nigeitadagedianhua",
+"target": "你给他打个电话",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-046",
+"keys": "tianqiyubaoshuomingtianxiayu",
+"target": "天气预报说明天下雨",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-047",
+"keys": "tayijingdaojichangle",
+"target": "他已经到机场了",
+"tags": [
+"zh",
+"end"
+],
+"set": "r3"
+},
+{
+"id": "r3-048",
+"keys": "zhegewentihenagewentidouhennan",
+"target": "这个问题和那个问题都很难",
+"tags": [
+"zh",
+"middle",
+"repeat"
+],
+"set": "r3"
+},
+{
+"id": "r3-049",
+"keys": "wozaixiangzhegeshihenageshi",
+"target": "我在想这个事和那个事",
+"tags": [
+"zh",
+"end",
+"repeat"
+],
+"set": "r3"
+},
+{
+"id": "r3-050",
+"keys": "nikankanzhegezaikankannage",
+"target": "你看看这个再看看那个",
+"tags": [
+"zh",
+"end",
+"repeat"
+],
+"set": "r3"
+},
+{
+"id": "r3-051",
+"keys": "zaizhelizainalidoukeyi",
+"target": "在这里在那里都可以",
+"tags": [
+"zh",
+"start",
+"repeat"
+],
+"set": "r3"
+},
+{
+"id": "r3-052",
+"keys": "wogangcaizaishitanglichilefan",
+"target": "我刚才在食堂里吃了饭",
+"tags": [
+"zh",
+"middle"
+],
+"set": "r3"
+},
+{
+"id": "r3-053",
+"keys": "shiyongreactrouterpeizhiluyou",
+"target": "使用 React Router 配置路由",
+"tags": [
+"doc",
+"start",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-054",
+"keys": "zaikubernetesjiqunzhongbushupod",
+"target": "在 Kubernetes 集群中部署 Pod",
+"tags": [
+"doc",
+"end",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-055",
+"keys": "tongguorestapihuoqushuju",
+"target": "通过 REST API 获取数据",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-056",
+"keys": "yongtypescriptzhongxiezhegemokuai",
+"target": "用 TypeScript 重写这个模块",
+"tags": [
+"doc",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-057",
+"keys": "zaipackagewenjianzhongtianjiascriptsziduan",
+"target": "在 package 文件中添加 scripts 字段",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-058",
+"keys": "peizhieslintheprettierguize",
+"target": "配置 ESLint 和 Prettier 规则",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-059",
+"keys": "yunxingnpmrunbuildshengchengchanwu",
+"target": "运行 npm run build 生成产物",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-060",
+"keys": "zaidockercomposewenjianlidingyifuwu",
+"target": "在 Docker Compose 文件里定义服务",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-061",
+"keys": "shiyongredishuancunchaxunjieguo",
+"target": "使用 Redis 缓存查询结果",
+"tags": [
+"doc",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-062",
+"keys": "banodebanbenshengjidaozuixin",
+"target": "把 Node 版本升级到最新",
+"tags": [
+"doc",
+"middle",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-063",
+"keys": "dakaidevelopertoolschakanwangluoqingqiu",
+"target": "打开 Developer Tools 查看网络请求",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-064",
+"keys": "yongvisualstudiodakaixiangmu",
+"target": "用 Visual Studio 打开项目",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-065",
+"keys": "zaipullrequestliguanlianissue",
+"target": "在 Pull Request 里关联 issue",
+"tags": [
+"doc",
+"end",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-066",
+"keys": "zhegewebserverzhichihttpxieyi",
+"target": "这个 Web Server 支持 HTTP 协议",
+"tags": [
+"doc",
+"middle",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-067",
+"keys": "anzhuangpythonhepip",
+"target": "安装 Python 和 pip",
+"tags": [
+"doc",
+"end",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-068",
+"keys": "balogdachulaizaibalogshandiao",
+"target": "把 log 打出来再把 log 删掉",
+"tags": [
+"doc",
+"middle",
+"repeat",
+"adjacent"
+],
+"set": "r3"
+},
+{
+"id": "r3-069",
+"keys": "zhegewenjianhezhegemuludouyaoshan",
+"target": "这个文件和这个目录都要删",
+"tags": [
+"doc",
+"start",
+"repeat"
+],
+"set": "r3"
+},
+{
+"id": "r3-070",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeiwo",
+"target": "在 shell 里跑一遍再在 docker 里执行测试然后把日志给我",
+"tags": [
+"doc",
+"len-63",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-071",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhigeinin",
+"target": "在 shell 里跑一遍再在 docker 里执行测试然后把日志给您",
+"tags": [
+"doc",
+"len-64",
+"multi-en"
+],
+"set": "r3"
+},
+{
+"id": "r3-072",
+"keys": "zaishelllipaoyibianzaizaidockerlizhixingceshiranhoubarizhifageiwo",
+"target": "在 shell 里跑一遍再在 docker 里执行测试然后把日志发给我",
+"tags": [
+"doc",
+"len-65",
+"multi-en"
+],
+"set": "r3"
+}
+]

@@ -426,8 +426,35 @@ function R.render(st, i, j, text)
     return h .. text .. t, h .. '〔' .. text .. '〕' .. t
 end
 
--- Replace pieces i..j by one piece. `code` is set when the letters themselves were retyped.
-function R.replace(st, i, j, text, code)
+-- Text of parts joined by the separator rule of `join`.
+local function join_parts(parts)
+    local out = {}
+    for m, p in ipairs(parts) do
+        if m > 1 then out[#out + 1] = separator(last_char(parts[m - 1].text), first_char(p.text)) end
+        out[#out + 1] = p.text
+    end
+    return table.concat(out)
+end
+R.join_parts = join_parts
+
+-- Words of an ASCII text as parts of `code` when they spell its letters exactly, case aside:
+-- 'VS Code' over 'vscode' gives {2, 'VS'}, {4, 'Code'}. nil otherwise, for example when an
+-- English correction changed the length.
+function R.word_parts(code, text)
+    if not text:find(' ') or not ascii(text) then return nil end
+    local parts, letters = {}, {}
+    for w in text:gmatch('%S+') do
+        if not w:find('^%a+$') then return nil end
+        parts[#parts + 1] = { len = #w, text = w }
+        letters[#letters + 1] = w:lower()
+    end
+    if #parts < 2 or table.concat(letters) ~= code:lower() then return nil end
+    return parts
+end
+
+-- Replace pieces i..j by one piece, or by several when `parts` ({len, text} in order) cover
+-- the letters exactly. `code` is set when the letters themselves were retyped.
+function R.replace(st, i, j, text, code, parts)
     local n = #st.pieces
     local a, b = st.pieces[i].a, st.pieces[j].b
     if not code then
@@ -435,14 +462,29 @@ function R.replace(st, i, j, text, code)
         for k = i, j do codes[#codes + 1] = st.pieces[k].code end
         code = table.concat(codes)
     end
+    if parts then
+        local sum = 0
+        for _, p in ipairs(parts) do sum = sum + p.len end
+        if sum ~= #code or #parts < 2 or join_parts(parts) ~= text then parts = nil end
+    end
     local left, right = span_seps(st, i, j, text)
     local pieces, seps = {}, {}
     for k = 1, i - 1 do pieces[k], seps[k] = st.pieces[k], st.seps[k] end
-    pieces[i], seps[i], seps[i + 1] = { a = a, b = a + #code, code = code, text = text }, left, right
+    if parts then
+        local x = a
+        for m, p in ipairs(parts) do
+            pieces[#pieces + 1] = { a = x, b = x + p.len, code = code:sub(x - a + 1, x - a + p.len), text = p.text }
+            seps[#pieces] = m == 1 and left or separator(last_char(parts[m - 1].text), first_char(p.text))
+            x = x + p.len
+        end
+        seps[#pieces + 1] = right
+    else
+        pieces[i], seps[i], seps[i + 1] = { a = a, b = a + #code, code = code, text = text }, left, right
+    end
     local shift = (a + #code) - b
     for k = j + 1, n do
         local p = st.pieces[k]
-        pieces[#pieces + 1] = { a = p.a + shift, b = p.b + shift, code = p.code, text = p.text }
+        pieces[#pieces + 1] = { a = p.a + shift, b = p.b + shift, code = p.code, text = p.text, raw = p.raw }
         seps[#pieces + 1] = st.seps[k + 1]
     end
     st.pieces, st.seps = pieces, seps
@@ -461,12 +503,30 @@ end
 
 local function snapshot_pieces(st)
     local copy = {}
-    for k, p in ipairs(st.pieces) do copy[k] = { a = p.a, b = p.b, code = p.code, text = p.text } end
+    for k, p in ipairs(st.pieces) do copy[k] = { a = p.a, b = p.b, code = p.code, text = p.text, raw = p.raw } end
     local seps = {}
     for k, s in ipairs(st.seps) do seps[k] = s end
     return { pieces = copy, seps = seps, input = st.input }
 end
 R.snapshot_pieces = snapshot_pieces
+
+-- Letter positions in `code` where the host's own syllabification starts a new syllable, read
+-- from a candidate's preedit ('li zhi xing' over 'lizhixing' gives 2, 5). Empty when the
+-- preedit does not spell `code` letter for letter.
+function R.preedit_cuts(code, preedit)
+    local out, letters, gap = {}, {}, false
+    for ch in (preedit or ''):gmatch('[\1-\127\194-\244][\128-\191]*') do
+        if ch:find('^%a$') then
+            if gap and #letters > 0 then out[#out + 1] = #letters end
+            gap = false
+            letters[#letters + 1] = ch:lower()
+        else
+            gap = true
+        end
+    end
+    if table.concat(letters) ~= code then return {} end
+    return out
+end
 
 -- Rime glue. -----------------------------------------------------------------------------
 
@@ -559,6 +619,27 @@ local function add_block(env, pieces, input, a, b, text, en, corrected)
     end
 end
 
+-- The splitter's best reading with English in it of the letters a partial first row leaves,
+-- when its parts cover every letter in order; else nil.
+local function read_tail(env, tail)
+    if #tail < 6 or #tail > 64 or not env.split then return nil end
+    local n = 0
+    for line in (env.split(tail) or ''):gmatch('[^\n]+') do
+        local s = line:find('\tE:') and read_split(env, tail, line, nil)
+        if s and #s.parts > 0 then
+            local at = 0
+            for _, p in ipairs(s.parts) do
+                if p.a ~= at or not p.b or p.b <= p.a then at = nil break end
+                at = p.b
+            end
+            if at == #tail then return s end
+        end
+        n = n + 1
+        if n >= 3 then break end
+    end
+    return nil
+end
+
 -- Pieces of the composition as shown, or nil (with a reason) when it cannot be revised.
 local function build(env, ctx)
     local input = ctx.input
@@ -567,7 +648,24 @@ local function build(env, ctx)
     local last = segs[#segs]
     if not last or last._end ~= #input then return nil, 'segment' end
     local cand = last:get_selected_candidate()
-    if not cand or cand._end ~= #input then return nil, 'candidate' end
+    if not cand then return nil, 'candidate' end
+    -- The highlighted row may read only the start of the last segment: the host's '我在' of
+    -- 'wozaivimligailepeizhi', or '帮我保存一下分' of 'bangwobaocunyixiafile'. The letters it leaves
+    -- are read by the splitter when there are six or more ('vim 里改了配置'), as the mixed rows
+    -- of that span would be; fewer stay one raw piece shown as typed ('ile'), exactly what the
+    -- host commits for the composition, so nothing is lost. A raw tail is taken only when the
+    -- row reads at least half of the segment; otherwise picking on, as before, is quicker.
+    local tail, tail_read = '', nil
+    if cand._end ~= #input then
+        if not env.partial or cand.start ~= last.start or cand._end <= last.start or cand._end > #input then
+            return nil, 'candidate'
+        end
+        tail = input:sub(cand._end + 1)
+        tail_read = read_tail(env, tail)
+        if not tail_read and (cand._end - last.start) * 2 < #input - last.start then
+            return nil, 'candidate'
+        end
+    end
     local pieces, shown, kept = {}, {}, {}
     for k = 1, #segs - 1 do
         local s = segs[k]
@@ -579,7 +677,7 @@ local function build(env, ctx)
     end
     shown[#shown + 1] = cand.text
     local offer, parts = session_of(ctx) and session_of(ctx).offer, nil
-    if offer and offer.typed == input and offer.start == last.start then
+    if offer and offer.typed == input and offer.start == last.start and tail == '' then
         for _, o in ipairs(offer) do
             if o.parts and plain(o.text) == plain(cand.text) then parts = o.parts end
         end
@@ -589,7 +687,17 @@ local function build(env, ctx)
             add_block(env, pieces, input, last.start + p.a, last.start + p.b, p.text, p.en, p.corrected)
         end
     else
-        add_block(env, pieces, input, last.start, last._end, cand.text)
+        add_block(env, pieces, input, last.start, cand._end, cand.text)
+    end
+    if tail_read then
+        for _, p in ipairs(tail_read.parts) do
+            add_block(env, pieces, input, cand._end + p.a, cand._end + p.b, p.text, p.en, p.corrected)
+        end
+        local left, right = cand.text:sub(-1), tail_read.text:sub(1, 1)
+        shown[#shown + 1] = ((ascii(left) or ascii(right)) and ' ' or '') .. tail_read.text
+    elseif tail ~= '' then
+        pieces[#pieces + 1] = { a = cand._end, b = #input, code = tail, text = tail, raw = true }
+        shown[#shown + 1] = tail
     end
     local st = { input = input, pieces = pieces }
     st.shown = table.concat(shown)
@@ -602,34 +710,214 @@ local function build(env, ctx)
     return st
 end
 
+-- Host readings of `code` as plain rows {text, weight, preedit}, kept for the revision so that
+-- moving the focus back and forth or paging does not ask the host again.
+local function reading_list(env, st, code, limit)
+    local key = code .. '#' .. limit
+    local hit = st.memo[key]
+    if hit then return hit end
+    local out = {}
+    for _, cand in ipairs(readings(env, code, limit)) do
+        local phrase = cand:get_genuine():to_phrase()
+        out[#out + 1] = { text = cand.text, weight = phrase and phrase.weight or -50, preedit = cand.preedit }
+    end
+    st.memo[key] = out
+    return out
+end
+
+local function chinese(st, i, j)
+    for m = i, j do
+        local p = st.pieces[m]
+        if p.raw or ascii(p.text) then return false end
+    end
+    return true
+end
+
+-- Two-part readings of `code` cut at `c` letters: each side read by the host on its own, best
+-- pairs first. The host never joins 里 and 执行 for 'lizhixing'; read apart, both come first.
+local SIDE = 3
+local function cut_rows(env, st, code, c, keep)
+    local left, right = reading_list(env, st, code:sub(1, c), SIDE), reading_list(env, st, code:sub(c + 1), SIDE)
+    local rows = {}
+    for _, l in ipairs(left) do
+        for _, r in ipairs(right) do
+            local parts = { { len = c, text = l.text }, { len = #code - c, text = r.text } }
+            rows[#rows + 1] = { score = l.weight + r.weight, text = join_parts(parts), parts = parts }
+        end
+    end
+    table.sort(rows, function(p, q) return p.score > q.score end)
+    while #rows > keep do rows[#rows] = nil end
+    return rows
+end
+
+-- Syllable starts inside `code` by the host's best reading, minus `skip` (existing boundaries).
+local function syllable_cuts(env, st, code, skip)
+    local first = reading_list(env, st, code, 1)[1]
+    local out = {}
+    for _, c in ipairs(R.preedit_cuts(code, first and first.preedit)) do
+        if not skip[c] then out[#out + 1] = c end
+    end
+    return out
+end
+
+local function span_code(st, i, j)
+    local codes = {}
+    for m = i, j do codes[#codes + 1] = st.pieces[m].code end
+    return table.concat(codes)
+end
+
+-- Rows that move one boundary of the focused piece by a syllable: the piece and a Chinese
+-- neighbour read again as two parts cut elsewhere ('理智|型' offers '里|执行'). A raw neighbour
+-- (letters the first row did not read) is offered merged, as typed and as the host reads it.
+-- A shifted boundary goes near the top only when the host scores it at least as well as the
+-- boundary where it is now (both as the best pair of readings either side); otherwise it is
+-- put in `later`, after the host's own readings, so it never pushes them off the first page.
+local function neighbour_rows(env, st, f, add, later)
+    if f.i ~= f.j then return end
+    for _, side in ipairs({ 1, -1 }) do
+        local i, j = math.min(f.i, f.i + side), math.max(f.i, f.i + side)
+        if i >= 1 and j <= #st.pieces then
+            local code, current = span_code(st, i, j), R.span(st, i, j)
+            local at = #st.pieces[i].code
+            if st.pieces[i].raw or st.pieces[j].raw then
+                add(code, { i = i, j = j })
+                local host = reading_list(env, st, code, 1)[1]
+                if host then add(host.text, { i = i, j = j }) end
+            elseif chinese(st, i, j) and #code <= 24 then
+                local cuts, idx = syllable_cuts(env, st, code, {}), nil
+                for k, c in ipairs(cuts) do if c == at then idx = k end end
+                local now = idx and cut_rows(env, st, code, at, 1)[1]
+                -- Only a shift by one syllable either way: the nearest other reading.
+                for _, k in ipairs(idx and { idx - 1, idx + 1 } or {}) do
+                    local c = cuts[k]
+                    if c then
+                        local row = cut_rows(env, st, code, c, 1)[1]
+                        if row and row.text ~= current then
+                            local item = { text = row.text, i = i, j = j, parts = row.parts }
+                            if not now or row.score >= now.score then
+                                item.r3 = true
+                                add(row.text, item)
+                            else
+                                later[#later + 1] = item
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function case_variants(word)
     local out = { word, word:lower(), word:sub(1, 1):upper() .. word:sub(2):lower(), word:upper() }
     return out
 end
 
+-- Rows of an explicit cut (the cut key): the letters of the focused span split at st.cut.c.
+local STYLES = { { 'lower', 'lower' }, { 'title', 'title' }, { 'upper', 'upper' }, { 'upper', 'title' },
+                 { 'title', 'upper' }, { 'lower', 'title' }, { 'title', 'lower' }, { 'upper', 'lower' },
+                 { 'lower', 'upper' } }
+local function styled(w, how)
+    if how == 'upper' then return w:upper() end
+    if how == 'title' then return w:sub(1, 1):upper() .. w:sub(2):lower() end
+    return w:lower()
+end
+local function cut_key_rows(env, st, f, add)
+    local code, c = span_code(st, f.i, f.j), st.cut.c
+    local l, r = code:sub(1, c), code:sub(c + 1)
+    if st.cut.english then
+        for _, how in ipairs(STYLES) do
+            local parts = { { len = #l, text = styled(l, how[1]) }, { len = #r, text = styled(r, how[2]) } }
+            add(join_parts(parts), { parts = parts })
+        end
+    else
+        for _, row in ipairs(cut_rows(env, st, code, c, 9)) do add(row.text, { parts = row.parts }) end
+    end
+end
+
 -- Choices for the focused span: the current text first, then other readings of its letters.
+-- Each row is {text, i, j, parts}: i..j is the span it replaces (the focus unless set), parts
+-- its words when they are known, so that they stay separately editable afterwards.
 local LIMIT = 36
 local function choices(env, st)
+    local page = env.engine.schema.page_size
     local f = st.focus
-    local list, seen = {}, {}
-    local function add(t)
-        if t and t ~= '' and not seen[t] then seen[t], list[#list + 1] = true, t end
+    local list, seen, host_rows = {}, {}, 0
+    local function add(t, row)
+        row = row or {}
+        local i, j = row.i or f.i, row.j or f.j
+        local key = i .. ':' .. j .. ':' .. (t or '')
+        local had = seen[key]
+        if had and had ~= true and not env.cut_early and had.r3 and not row.r3 then
+            -- A host row the new rows already offered keeps its own place on the page.
+            for k = #list, 1, -1 do if list[k] == had then table.remove(list, k) break end end
+            had = nil
+        end
+        if t and t ~= '' and not had then
+            row.text, row.i, row.j = t, i, j
+            seen[key] = row
+            list[#list + 1] = row
+            if not row.r3 then host_rows = host_rows + 1 end
+        end
     end
     local code
     if st.retype then
         code = st.retype
+    elseif st.cut then
+        add(R.span(st, f.i, f.j))
+        cut_key_rows(env, st, f, add)
+        return list, span_code(st, f.i, f.j)
     else
         add(R.span(st, f.i, f.j))
-        local codes = {}
-        for m = f.i, f.j do codes[#codes + 1] = st.pieces[m].code end
-        code = table.concat(codes)
+        code = span_code(st, f.i, f.j)
         if f.i == f.j and ascii(st.pieces[f.i].text) and st.pieces[f.i].text:find('^%a+$') then
             for _, v in ipairs(case_variants(st.pieces[f.i].text)) do add(v) end
+        elseif f.j > f.i and (env.cut_auto or env.cut_key) then
+            -- Several English words in the focus ("developer tools"): the same words with
+            -- each word capitalised, then all of them, as one row each ("Developer Tools").
+            local words = {}
+            for m = f.i, f.j do
+                local t = st.pieces[m].text
+                if not t:find('^%a+$') then words = nil; break end
+                words[#words + 1] = t
+            end
+            if words then
+                local title, upper = {}, {}
+                for k, w in ipairs(words) do
+                    title[k] = w:sub(1, 1):upper() .. w:sub(2):lower()
+                    upper[k] = w:upper()
+                end
+                local code0 = span_code(st, f.i, f.j)
+                for _, ws in ipairs({ title, upper }) do
+                    local t = table.concat(ws, ' ')
+                    add(t, { parts = R.word_parts(code0, t), r3 = true })
+                end
+            end
         end
     end
     if code == '' then return list, code end
-    local host = readings(env, code, LIMIT)
+    local host = reading_list(env, st, code, LIMIT)
     if host[1] then add(host[1].text) end
+    local later = {}
+    if env.cut_auto and not st.retype then
+        -- A span of three syllables or more may be cut wrong inside: offer the best two-part
+        -- readings right after the host's best one, the rest at the end.
+        if chinese(st, f.i, f.j) and #code <= 24 then
+            local skip, x = {}, 0
+            for m = f.i, f.j - 1 do x = x + #st.pieces[m].code; skip[x] = true end
+            local cuts = syllable_cuts(env, st, code, skip)
+            local rows = {}
+            for k = 1, math.min(#cuts, 4) do
+                for _, row in ipairs(cut_rows(env, st, code, cuts[k], 2)) do rows[#rows + 1] = row end
+            end
+            table.sort(rows, function(p, q) return p.score > q.score end)
+            local early = (#cuts >= 2) and 2 or 0
+            for k, row in ipairs(rows) do
+                if k <= early then add(row.text, { parts = row.parts, r3 = true }) else later[#later + 1] = row end
+            end
+        end
+        neighbour_rows(env, st, f, add, later)
+    end
     -- Readings with English in them, from the splitter and the host, right after the host's
     -- best reading: "mainfenzhi" can become "main 分支" here, not only in the first sentence.
     if env.split and #code >= 6 and #code <= 64 then
@@ -645,10 +933,51 @@ local function choices(env, st)
         add(host[k].text)
         -- The letters as typed, at the end of the first page: a short English word such as
         -- "bug" that the splitter does not consider (it reads six letters or more).
-        if #list == 5 and #code <= 8 then add(code) end
+        if (env.cut_early and #list or host_rows) == page - 1 and #code <= 8 then add(code) end
     end
     add(code)
+    for _, row in ipairs(later) do add(row.text, { i = row.i, j = row.j, parts = row.parts }) end
+    if not env.cut_early then
+        -- The new rows only fill the first page: every row the host would show there keeps
+        -- its place, and the new ones follow it (on the first page only when it has room).
+        local old, new = {}, {}
+        for _, row in ipairs(list) do
+            if row.r3 then new[#new + 1] = row else old[#old + 1] = row end
+        end
+        if #new > 0 then
+            list = {}
+            for k = 1, math.min(page, #old) do list[#list + 1] = old[k] end
+            for _, row in ipairs(new) do list[#list + 1] = row end
+            for k = page + 1, #old do list[#list + 1] = old[k] end
+        end
+    elseif env.cut_auto and #code <= 8 then
+        -- Rows added above must not push the letters as typed off the first page.
+        for k = page + 1, #list do
+            if list[k].text == code and list[k].i == f.i and list[k].j == f.j then
+                table.insert(list, page, table.remove(list, k))
+                break
+            end
+        end
+    end
     return list, code
+end
+
+-- Where the cut key may cut the focused span: every letter of an English span, the host's
+-- syllable starts of a Chinese one, never where the span is already cut.
+local function cut_positions(env, st, f)
+    local code, skip, x = span_code(st, f.i, f.j), {}, 0
+    for m = f.i, f.j - 1 do x = x + #st.pieces[m].code; skip[x] = true end
+    local english = true
+    for m = f.i, f.j do
+        if not (ascii(st.pieces[m].text) and st.pieces[m].text:find('^[%a ]+$')) then english = false end
+    end
+    local out = {}
+    if english then
+        for c = 1, #code - 1 do if not skip[c] then out[#out + 1] = c end end
+    elseif chinese(st, f.i, f.j) then
+        out = syllable_cuts(env, st, code, skip)
+    end
+    return out, english
 end
 
 -- Read-only view of a revision for tests and for a candidate window that wants to draw it:
@@ -657,7 +986,8 @@ end
 local VIEW = 'mixed_input.revision'
 local function describe(st)
     local f = st.focus or { i = 0, j = 0 }
-    local out = { ('focus %d %d%s'):format(f.i, f.j, st.retype and (' retype ' .. st.retype) or '') }
+    local out = { ('focus %d %d%s%s'):format(f.i, f.j, st.retype and (' retype ' .. st.retype) or '',
+                                          st.cut and (' cut ' .. st.cut.c) or '') }
     for _, p in ipairs(st.pieces) do out[#out + 1] = ('%d\t%d\t%s'):format(p.a, p.b, p.text) end
     return table.concat(out, '\n')
 end
@@ -723,7 +1053,7 @@ end
 local function start(env, ctx)
     local st, why = build(env, ctx)
     if not st then return false, why end
-    st.undo, st.search = {}, ''
+    st.undo, st.search, st.memo = {}, '', {}
     local s = session_of(ctx, true)
     s.edit = st
     if #st.restore.kept > 0 then
@@ -737,21 +1067,22 @@ local function start(env, ctx)
     return true
 end
 
-local function apply(env, ctx, st, text)
+local function apply(env, ctx, st, row)
     local f = st.focus
     local before = snapshot_pieces(st)
+    local i, j = row.i or f.i, row.j or f.j
     if st.retype then
         st.undo[#st.undo + 1] = before
-        R.replace(st, f.i, f.j, text, st.retype)
+        R.replace(st, f.i, f.j, row.text, st.retype, row.parts or R.word_parts(st.retype, row.text))
         st.busy = true
         ctx.input = st.input
         st.busy = false
-    elseif text ~= R.span(st, f.i, f.j) then
+    elseif row.text ~= R.span(st, i, j) or (row.parts and #row.parts ~= j - i + 1) then
         st.undo[#st.undo + 1] = before
-        R.replace(st, f.i, f.j, text)
+        R.replace(st, i, j, row.text, nil, row.parts or R.word_parts(span_code(st, i, j), row.text))
     end
-    st.last_focus = f.i
-    st.focus, st.retype, st.search = nil, nil, ''
+    st.last_focus = i
+    st.focus, st.retype, st.search, st.cut = nil, nil, '', nil
 end
 
 local function letter(key)
@@ -771,6 +1102,14 @@ function M.P.init(env)
     env.enabled = config:get_bool('mixed_input/revise') ~= false
     env.has_english_switch = has_switch(config, 'english')
     env.revise_key = config:get_string('mixed_input/revise_key') or 'Control+r'
+    -- Re-cutting a span: 'auto' offers two-part readings in the menu, 'key' adds the cut key
+    -- (apostrophe) that splits the focused span where the user says, 'both' or 'off'.
+    local cut = config:get_string('mixed_input/revise_cut') or 'off'
+    env.cut_auto = cut == 'auto' or cut == 'both'
+    env.cut_key = cut == 'key' or cut == 'both'
+    -- Revise a sentence whose first row leaves letters unread, keeping them as typed.
+    env.partial = config:get_bool('mixed_input/revise_partial') == true
+    env.cut_early = config:get_bool('mixed_input/revise_cut_early') == true
     env.select_keys = config:get_string('menu/alternative_select_keys') or '1234567890'
     env.split = load(env)
     env.cache = {}
@@ -821,6 +1160,11 @@ function M.P.func(key, env)
     end
     if key.modifier == 0 and PASS[key.keycode] then return kNoop end
     local f = st.focus
+    if repr == 'Escape' and st.cut then
+        st.cut = nil
+        refresh(env, st)
+        return kAccepted
+    end
     if repr == 'Escape' then
         if st.retype then
             st.retype = nil
@@ -831,7 +1175,17 @@ function M.P.func(key, env)
         return kAccepted
     end
     if repr == env.revise_key then
-        st.focus, st.retype, st.search = nil, nil, ''
+        st.focus, st.retype, st.search, st.cut = nil, nil, '', nil
+        refresh(env, st)
+        return kAccepted
+    end
+    -- The cut key splits the focused span: each press moves the cut one place to the right,
+    -- past the last place it is gone again. Escape also takes it away.
+    if repr == 'apostrophe' and f and env.cut_key and not st.retype then
+        local places, english = cut_positions(env, st, f)
+        local k = 0
+        for m, c in ipairs(places) do if st.cut and c == st.cut.c then k = m end end
+        st.cut = places[k + 1] and { c = places[k + 1], english = english } or nil
         refresh(env, st)
         return kAccepted
     end
@@ -844,8 +1198,8 @@ function M.P.func(key, env)
         elseif repr == 'space' or (#repr == 1 and env.select_keys:find(repr, 1, true)) then
             local seg = ctx.composition:back()
             local idx = seg and select_index(env, seg, repr)
-            local text = idx and st.list[idx + 1]
-            if text and st.retype ~= '' then apply(env, ctx, st, text) end
+            local row = idx and st.list[idx + 1]
+            if row and st.retype ~= '' then apply(env, ctx, st, row) end
         end
         refresh(env, st)
         return kAccepted
@@ -854,7 +1208,7 @@ function M.P.func(key, env)
         local prefix = st.search .. string.char(key.keycode)
         local k = R.find(st, prefix, 1)
         if k then
-            st.search, st.focus = prefix, { i = k, j = k }
+            st.cut, st.search, st.focus = nil, prefix, { i = k, j = k }
             refresh(env, st)
         end
         return kAccepted
@@ -900,13 +1254,16 @@ function M.P.func(key, env)
         end
         local seg = ctx.composition:back()
         local idx = seg and select_index(env, seg, repr)
-        local text = idx and st.list and st.list[idx + 1]
-        if text then apply(env, ctx, st, text) end
+        local row = idx and st.list and st.list[idx + 1]
+        if row then apply(env, ctx, st, row) end
     else
         moved = false
     end
-    if repr ~= 'Tab' and not letter(key) then st.search = '' end
-    if moved then refresh(env, st) end
+    if moved then
+        st.cut = nil
+        if repr ~= 'Tab' then st.search = '' end
+        refresh(env, st)
+    end
     -- Everything else is swallowed: punctuation or a partial-commit shortcut would otherwise
     -- commit a single choice in the middle of the sentence.
     return kAccepted
@@ -931,9 +1288,9 @@ local function revision_menu(st, seg)
         yield(cand)
         return
     end
-    for _, text in ipairs(st.list) do
-        local full, preview = R.render(st, f.i, f.j, text)
-        local cand = Candidate('mixed_revise', seg.start, seg._end, full, '〔' .. text .. '〕')
+    for _, row in ipairs(st.list) do
+        local full, preview = R.render(st, row.i, row.j, row.text)
+        local cand = Candidate('mixed_revise', seg.start, seg._end, full, '〔' .. row.text .. '〕')
         cand.preedit = preview
         yield(cand)
     end

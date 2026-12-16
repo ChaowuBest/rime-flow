@@ -1,0 +1,32 @@
+[
+{
+"id": "tech-8",
+"keys": "bangwobaocunyixiafile",
+"target": "帮我保存一下 file",
+"tags": [
+"partial",
+"indep"
+],
+"set": "partial"
+},
+{
+"id": "r3-030",
+"keys": "wozaivimligailepeizhi",
+"target": "我在 vim 里改了配置",
+"tags": [
+"partial",
+"r3"
+],
+"set": "partial"
+},
+{
+"id": "pool-110",
+"keys": "zhegeuitaichoule",
+"target": "这个 UI 太丑了",
+"tags": [
+"partial",
+"pool"
+],
+"set": "partial"
+}
+]

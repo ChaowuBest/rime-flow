@@ -115,13 +115,13 @@ def review(sources):
 
 
 def parse(text):
-    """Rows of terms.tsv, under the rules of the native loader: one bad row disables all mixed input."""
+    """Require a valid list before rewriting a personal profile."""
     out = []
     for n, line in enumerate(text.splitlines(), 1):
         parts = line.split('\t')
         if (len(parts) != 3 or not re.fullmatch('[a-z]{3,24}', parts[1]) or not parts[0]
                 or not re.fullmatch('[0-9]{1,7}', parts[2]) or not 1 <= int(parts[2]) <= 1_000_000):
-            raise Refused(f'terms.tsv line {n} is invalid and would turn mixed input off: {line!r}')
+            raise Refused(f'terms.tsv line {n} is invalid')
         out.append(parts)
     if len(out) > 2000:
         raise Refused(f'{len(out)} terms, the limit is 2000')
