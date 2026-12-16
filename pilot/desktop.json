@@ -1,0 +1,8 @@
+{
+  "go": "34194dc5f218a524261409b432d56d6088724e28",
+  "required": {
+    "swap_ba": "swap_once",
+    "host_commit_in_focus": "keep_whole",
+    "page_and_back": "restore_page_then_swap_once"
+  }
+}
