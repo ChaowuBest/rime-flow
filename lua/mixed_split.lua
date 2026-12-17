@@ -1389,6 +1389,8 @@ end
 
 function M.P.func(key, env)
     local ctx = env.engine.context
+    -- The recent layer's guard sees every key first; it never changes how the key is handled.
+    if recent and recent.observe then recent.observe(key, ctx) end
     if key:release() or not env.enabled or not env.zh then return kNoop end
     local repr = key:repr()
     local st = editing(ctx)

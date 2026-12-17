@@ -8,6 +8,12 @@
 -- chosen text, never a row number. Short words only: at most 4 characters of Chinese or one
 -- ASCII word. Off unless the schema sets `mixed_input/recent: true`; `recent_file: false` keeps
 -- the choices in memory only. Turning it off leaves the host's order untouched.
+--
+-- `recent_guard: true` (off by default) holds the choices of a commit back until the next key the
+-- session sees: BackSpace (or Control+z, Control+BackSpace) with nothing composed, within
+-- `recent_guard_secs` (default 2, os.time() seconds, so 2..3 s), drops them; any other key, a
+-- new composition or the end of the session counts them. Releases and bare
+-- modifiers decide nothing. A dropped vote was never applied, so nothing is undone or restored.
 local M = {}
 
 local K, CODES, SCAN = 3, 256, 60
@@ -21,6 +27,9 @@ local stores, contexts, serial = {}, {}, 0
 local LIMIT = 1024 * 1024
 
 local function now(ctx) return os.time() end
+
+-- A key that may take back what was just committed, when nothing is being composed.
+local UNDO = { BackSpace = true, ['Control+z'] = true, ['Control+BackSpace'] = true }
 
 local function valid_code(code) return #code <= 24 and code:find("^[a-z][a-z']*$") ~= nil end
 
@@ -127,6 +136,27 @@ local function remember(store, code, text, time)
     if not f:close() or not ok then store.file = nil end
 end
 
+-- Votes of a commit. Without the guard they count at once; with it they wait in the context that
+-- made them until the next key (M.observe), the next composition (M.func) or the session's end.
+local function settle(settings, keep)
+    local p = settings.pending
+    settings.pending = nil
+    if not p or not keep then return end
+    for _, v in ipairs(p.votes) do
+        remember(settings.store, v.code, v.text, p.at)
+    end
+end
+
+local function vote(settings, code, text, at)
+    if not settings.guard then return remember(settings.store, code, text, at) end
+    local p = settings.pending
+    if not p then
+        p = { at = at, votes = {} }
+        settings.pending = p
+    end
+    p.votes[#p.votes + 1] = { code = code, text = text }
+end
+
 local function on_commit(settings, ctx)
     local segs = ctx.composition:toSegmentation():get_segments()
     local last = segs[#segs]
@@ -142,7 +172,7 @@ local function on_commit(settings, ctx)
             -- Taking the first row of an input that already has choices also counts (unless
             -- recent_confirm is false), so that rare slips age out of the window.
             local counts = s.selected_index > 0 or (settings.confirm and settings.store.recent[code] ~= nil)
-            if counts and valid_code(code) and valid_text(text) then remember(settings.store, code, text, at) end
+            if counts and valid_code(code) and valid_text(text) then vote(settings, code, text, at) end
         end
     end
 end
@@ -163,7 +193,7 @@ function M.confirmed(ctx, before, after)
         if (old[k] or 0) > 0 then
             old[k] = old[k] - 1
         elseif valid_code(p.code) and valid_text(p.text) then
-            remember(settings.store, p.code, p.text, at)
+            vote(settings, p.code, p.text, at)
         end
     end
 end
@@ -189,6 +219,8 @@ function M.init(env)
         k = math.max(1, math.min(9, config:get_int('mixed_input/recent_k') or K)),
         days = math.max(0, config:get_int('mixed_input/recent_days') or 0),
         confirm = bool(config, 'recent_confirm', true),
+        guard = bool(config, 'recent_guard', false),
+        window = math.max(1, math.min(10, config:get_int('mixed_input/recent_guard_secs') or 2)),
     }
     local dir = rime_api.get_user_data_dir()
     local disk = bool(config, 'recent_file', true)
@@ -203,11 +235,33 @@ function M.init(env)
     id = tostring(serial)
     contexts[id], env.settings, env.id = settings, settings, id
     ctx:set_property('mixed_recent', id)
+    if settings.guard then
+        -- Off then on can happen without any intervening key.
+        env.options = ctx.option_update_notifier:connect(function(c)
+            if settings.pending and disabled(c) then settle(settings, false) end
+        end)
+    end
     env.commits = ctx.commit_notifier:connect(function(c) on_commit(settings, c) end)
 end
 
+-- The next key after a commit decides its held votes (only with recent_guard). Called by the
+-- processor before anything else looks at the key; returns nothing and changes no key handling.
+function M.observe(key, ctx)
+    local settings = contexts[ctx:get_property('mixed_recent')]
+    local p = settings and settings.pending
+    if not p or key:release() then return end
+    local code = key.keycode
+    if code >= 0xffe1 and code <= 0xffee then return end -- Shift, Control, Alt, Super alone
+    if disabled(ctx) then settle(settings, false) return end
+    local age = now(ctx) - p.at
+    local undo = UNDO[key:repr()] and not ctx:is_composing() and age >= 0 and age <= settings.window
+    settle(settings, not undo)
+end
+
 function M.fini(env)
+    if env.options then env.options:disconnect() end
     if env.commits then
+        if env.settings.pending then settle(env.settings, not disabled(env.engine.context)) end
         env.commits:disconnect()
         contexts[env.id] = nil
         env.engine.context:set_property('mixed_recent', '')
@@ -216,6 +270,9 @@ end
 
 function M.func(input, env)
     local ctx = env.engine.context
+    if env.settings and env.settings.pending and ctx:is_composing() then
+        settle(env.settings, not disabled(ctx))
+    end
     local seg = env.on and not disabled(ctx) and ctx.composition:back()
     local code = seg and ctx.input:sub(seg.start + 1, seg._end)
     local want = code and leader(env.settings, code, now(ctx))

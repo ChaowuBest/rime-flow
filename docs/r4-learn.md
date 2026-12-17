@@ -20,10 +20,27 @@
 | `recent_file` | `true` | 写 `mixed-input/recent.tsv`，重启后保留；`false` 只在内存里，重启即失 |
 | `recent_k` | `3` | 最近 2K−1 次里有 K 次同一选择才排到首位 |
 | `recent_confirm` | `true` | 已有明确选择的输入，空格接受首位也算一次，零星误触会被挤出窗口 |
+| `recent_guard` | `false` | 开启近期学习后，可再开启[退格保护](#退格保护)，延后计入刚上屏的选择 |
+| `recent_guard_secs` | `2` | 保护窗口，按整秒计算，范围 1 到 10 |
 | `recent_mode` | `count` | `streak` 改为最近 K 次全部相同才生效，对照用 |
 | `recent_days` | `0` | 大于 0 时，早于这么多天的选择不再算 |
 
 运行时选项 `mixed_recent_off` 立即停用本层，不需要重新部署。`python -B tools/recent_choices.py list 用户目录` 列出每个输入最近的选择和当前排首位的词，`forget 用户目录 字母 [文字]` 撤销其中一项（引擎停止时执行，重启后生效）。删掉 `recent.tsv` 即清空全部近期选择。
+
+## 退格保护
+
+在隔离副本的 `wanxiang.custom.yaml` 的 `patch:` 下开启这两项并重新部署。
+
+```yaml
+  mixed_input/recent: true
+  mixed_input/recent_guard: true
+```
+
+文字立即上屏。同一会话没有正在输入的字母时，如果下一个有效按键是退格、Ctrl+BackSpace 或 Ctrl+Z，且仍在窗口内，近期层放弃这次上屏的全部选择。松键和单按修饰键不算。默认比较两次整秒读数的差值，差 2 秒仍受保护，差 3 秒开始计入。实际窗口约 2 到 3 秒。
+
+继续打字、先移动光标或正常关闭会话会计入选择。只删句尾一个字也可能放弃整次改词。切到英文模式、关闭混输或停用近期层会丢弃待确认的选择。强制结束进程也可能丢掉这一笔。已保存的历史不变。
+
+应用没有转交按键时保护不会触发。万象用户词典和英文词权重独立学习，仍可能让误选排到首位。见[隔离复验](verification.md#第六轮集成)。删去 `mixed_input/recent_guard` 并重新部署即可恢复即时计票。
 
 ## 什么算一次选择
 

@@ -84,6 +84,23 @@ class RecentTest(unittest.TestCase):
     def first(self, keys):
         return boot(self.root, [menu(keys)])[0]['rows'][0]
 
+    def test_guard_drops_immediate_backspace_but_keeps_real_choices(self):
+        with box(nl=False, recent='  mixed_input/recent_guard: true\n', host=False) as root:
+            slip = script('2', 'BackSpace', keys='ta')
+            keep = script('2', keys='ta')
+            rows = boot(root, [slip, keep, keep, slip, menu('ta'), keep, menu('ta')], deploy=True)
+            self.assertEqual([r['commits'] for r in rows if r['op'] == 'script'], [['她']] * 5)
+            self.assertEqual([r['rows'][0] for r in rows if r['op'] == 'menu'], ['他', '她'])
+            self.assertEqual(boot(root, [menu('ta')])[0]['rows'][0], '她')
+            self.assertEqual(recent_choices.read(root / FILE)['ta'], ['她'] * 3)
+
+    def test_guard_discards_pending_even_if_reenabled_before_next_key(self):
+        with box(nl=False, recent='  mixed_input/recent_guard: true\n', host=False) as root:
+            toggle = script('2', '#option:mixed_recent_off=1', '#option:mixed_recent_off=0', keys='ta')
+            rows = boot(root, [toggle, menu('ta')], deploy=True)
+            self.assertEqual(rows[1]['commits'], ['她'])
+            self.assertFalse((root / FILE).exists())
+
     def test_three_explicit_choices_lead_and_stay_after_restart(self):
         before = {k: boot(self.root, [menu(k)])[0]['rows'][:3] for k in ('ta', 'tade', 'tamen')}
         rows = boot(self.root, [{'op': 'train', 'keys': 'ta', 'text': '她', 'n': 2}, menu('ta'),
