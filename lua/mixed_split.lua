@@ -1711,9 +1711,10 @@ function M.F.func(input, env)
     -- Paging then moving the caret can shorten the active segment without
     -- changing ctx.input. Selecting a cached prefix past that segment leaves
     -- librime with invalid offsets when Escape reopens the selection.
+    -- Home can put the caret at zero while the whole segment remains active.
     local function current_head()
         local h = state and state.head
-        if not h or h.typed ~= ctx.input or h.stop > ctx.caret_pos then return end
+        if not h or h.typed ~= ctx.input then return end
         local active = ctx.composition:back()
         if active and active.start == h.start and h.stop <= active._end then return h end
     end
