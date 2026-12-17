@@ -92,6 +92,9 @@ pub struct Params {
     /// At most this many returned readings may only correct pinyin (no English), so
     /// corrections do not push English readings out of the `k` slots. 0 = no limit.
     pub zh_slots: f32,
+    /// Longest input split, in letters (64 when unset, at most 120 so that every end of a
+    /// position still fits the u128 bit sets); longer inputs are left to the host.
+    pub max_len: f32,
 }
 
 impl Default for Params {
@@ -127,6 +130,7 @@ impl Default for Params {
             zh_ctx: 0.0,
             zh_abbr: 0.0,
             zh_slots: 0.0,
+            max_len: 64.0,
         }
     }
 }
@@ -171,6 +175,7 @@ impl Params {
                 "zh_ctx" => &mut self.zh_ctx,
                 "zh_abbr" => &mut self.zh_abbr,
                 "zh_slots" => &mut self.zh_slots,
+                "max_len" => &mut self.max_len,
                 _ => return None,
             } = v;
         }
@@ -706,7 +711,7 @@ impl Segmenter {
     }
 
     /// For each start position, a bit set of the ends `j` such that `input[i..j]` reads as
-    /// whole syllables. Inputs are at most 64 letters, so a u128 holds every end.
+    /// whole syllables. Inputs are at most 120 letters (`max_len`), so a u128 holds every end.
     fn whole_syllables(&self, input: &str) -> Vec<u128> {
         let n = input.len();
         let mut whole = vec![0u128; n + 1];
@@ -832,7 +837,11 @@ impl Segmenter {
     /// correction on, splits that only correct pinyin are offered too.
     pub fn splits(&self, input: &str, k: usize) -> Vec<Split> {
         let n = input.len();
-        if n == 0 || n > 64 || k == 0 || !input.bytes().all(|b| b.is_ascii_lowercase()) {
+        if n == 0
+            || n > self.params.max_len.clamp(1.0, 120.0) as usize
+            || k == 0
+            || !input.bytes().all(|b| b.is_ascii_lowercase())
+        {
             return Vec::new();
         }
         let p = self.params;
