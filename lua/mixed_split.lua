@@ -852,6 +852,58 @@ local function cut_key_rows(env, st, f, add)
     end
 end
 
+-- Offer alternate readings of one word and its immediate neighbours. The span on
+-- each row drives both the bracketed preview and the existing replace/undo path.
+local function repair_rows(env, st, k, offer)
+    local function caps(code, i, j)
+        if #code <= 8 and code:find('^%l+$') then
+            offer(i, j, code:upper())
+            offer(i, j, code:sub(1, 1):upper() .. code:sub(2))
+        end
+    end
+    local function span(i, j)
+        local code = span_code(st, i, j)
+        if #code > 24 then return end
+        local current = R.span(st, i, j)
+        for _, h in ipairs(reading_list(env, st, code, 2)) do
+            if h.text ~= current then offer(i, j, h.text) end
+        end
+        if env.split and #code >= 6 then
+            local n = 0
+            for line in (env.split(code) or ''):gmatch('[^\n]+') do
+                local s = line:find('\tE:') and read_split(env, code, line, nil)
+                if s and s.text ~= current then
+                    local parts, at = {}, 0
+                    for _, p in ipairs(s.parts) do
+                        if p.a ~= at or not p.b or p.b <= at then break end
+                        parts[#parts + 1] = { len = p.b - at, text = p.text }
+                        at = p.b
+                    end
+                    offer(i, j, s.text, at == #code and parts or nil)
+                end
+                n = n + 1
+                if n == 2 then break end
+            end
+        end
+        caps(code, i, j)
+        -- A Chinese reading followed by a short acronym, e.g. xinyonghu + ID.
+        for t = 2, 3 do
+            local c = #code - t
+            if c >= 2 and code:sub(c + 1):find('^%l+$') then
+                local head = reading_list(env, st, code:sub(1, c), 1)[1]
+                if head and not ascii(head.text) then
+                    local parts = { { len = c, text = head.text }, { len = t, text = code:sub(c + 1):upper() } }
+                    local text = join_parts(parts)
+                    if text ~= current then offer(i, j, text, parts) end
+                end
+            end
+        end
+    end
+    if not ascii(st.pieces[k].text) then caps(st.pieces[k].code, k, k) end
+    if k < #st.pieces then span(k, k + 1) end
+    if k > 1 then span(k - 1, k) end
+end
+
 -- Choices for the focused span: the current text first, then other readings of its letters.
 -- Each row is {text, i, j, parts}: i..j is the span it replaces (the focus unless set), parts
 -- its words when they are known, so that they stay separately editable afterwards.
@@ -975,6 +1027,16 @@ local function choices(env, st)
                 break
             end
         end
+    end
+    if env.repair and not st.retype and f.i == f.j then
+        -- Preserve the existing first page. Fill spare slots before starting page two.
+        local at, added = math.min(page, #list), 0
+        repair_rows(env, st, f.i, function(i, j, text, parts)
+            local key = i .. ':' .. j .. ':' .. text
+            if added >= 6 or seen[key] then return end
+            seen[key], added = true, added + 1
+            table.insert(list, at + added, { i = i, j = j, text = text, parts = parts })
+        end)
     end
     return list, code
 end
@@ -1281,6 +1343,8 @@ function M.P.init(env)
     env.cut_early = config:get_bool('mixed_input/revise_cut_early') == true
     -- Plain arrows move by word over the sentence instead of by letter over its pinyin.
     env.arrows = config:get_string('mixed_input/revise_arrows') == 'word'
+    local repair = config:get_string('mixed_input/revise_repair')
+    env.repair = repair == 'true' or repair == 'span,case,tail'
     env.select_keys = config:get_string('menu/alternative_select_keys') or '1234567890'
     env.split = load(env)
     env.cache = {}
