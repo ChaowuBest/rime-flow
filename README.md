@@ -8,13 +8,13 @@
 | `zhegeconfigrationyouwenti` | 这个 configuration 有问题 |
 | `wozaiyongherdr` | 我在用 herdr（已导入 `herdr`） |
 
-整句里只有一个词不对？按 **Ctrl+R** 定位，或开启[方向键按词移动](docs/r4-edit.md)，翻页替换后整句上屏。[近期学习](docs/r4-learn.md)能把常选的词提前，两项默认关闭。
+整句里只有一个词不对？按 **Ctrl+R** 定位，或开启[方向键按词移动](docs/r4-edit.md)。[跨词改选](docs/r5.md)和[近期学习](docs/r4-learn.md)可按需开启。
 
 [构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
 
 ## 准确率与测试集
 
-上一轮留出集按说话人、来源句和文档项目与调参数据分开。下表按整句计，忽略空格和英文大小写。
+早期留出集按说话人、来源句和文档项目与调参数据分开。下表按整句计，忽略空格和英文大小写。
 
 | 混输测试集 | 原版万象首选 | 插件首选 | 插件前六候选 |
 | --- | ---: | ---: | ---: |

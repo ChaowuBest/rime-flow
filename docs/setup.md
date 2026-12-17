@@ -40,6 +40,8 @@ python -B eval/check_commit.py
 
 ## 本地个性化
 
+从中文 Markdown 正文收集常用英文术语，见[从笔记补词](r5.md#从笔记补词)。想在选词时一并修改邻词，见[跨词候选](r5.md#在长句中改相邻两个词)。
+
 在 `private/glossary.txt` 中每行写一个词，生成待审核词表：
 
 ```powershell
