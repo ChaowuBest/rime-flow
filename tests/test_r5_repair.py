@@ -18,6 +18,7 @@ def menu(r, n=-1):
 
 
 SCRIPTS = {
+    'shortened': ('bangwofanyichengenglish', 'equal Left 1 Escape'),
     'vite': (VITE, 'Left Left'),
     'vite_pick': (VITE, 'Left Left #pick:新用户 space'),
     'id': (ID, 'Left Left'),
@@ -47,6 +48,18 @@ class RepairEngineTest(unittest.TestCase):
                 self.assertEqual([view(t) for t in self.off[name]['trace']],
                                  [view(t) for t in self.off2[name]['trace']])
 
+    def test_shorter_segment_cannot_select_a_longer_cached_prefix(self):
+        # Before the fix, reading the final context raised in librime on Windows
+        # and aborted the Linux process. replay() isolates each engine in a child.
+        for runs in (self.off, self.on):
+            r = runs['shortened']
+            self.assertEqual(r['errors'], [])
+            self.assertEqual(r['commits'], [])
+            left = r['trace'][-3]
+            self.assertEqual(left['caret'], 7)
+            self.assertNotIn('帮我翻译成', left['candidates'])
+            self.assertEqual(r['trace'][-1]['input'], 'bangwof')
+
     def test_merged_neighbour_is_offered_and_commits_once(self):
         self.assertNotIn('新用户', menu(self.off['vite']))
         self.assertIn('新用户', menu(self.on['vite']))
@@ -56,6 +69,15 @@ class RepairEngineTest(unittest.TestCase):
         self.assertNotIn('新用户 ID', menu(self.off['id']))
         self.assertIn('新用户 ID', menu(self.on['id']))
         self.assertEqual(self.on['id_pick']['commits'], ['获取新用户 ID'])
+
+    def test_repair_after_r3_cut_rows(self):
+        # With automatic cuts on, the acronym moves to the second six-row page.
+        cases = {'paged': (ID, 'Left Left Page_Down 3 space')}
+        r = replay(cases, '--mode', 'word', '--r3', '--page-size', '6',
+                   '--set', 'revise_repair=true')['paged']
+        self.assertIn('新用户 ID', menu(r, -3))
+        self.assertEqual(r['commits'], ['获取新用户 ID'])
+        self.assertFalse(r['trace'][-1]['input'])
 
     def test_repair_keeps_the_following_word(self):
         r = self.on['mid']

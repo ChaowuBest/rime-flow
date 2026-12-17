@@ -1708,10 +1708,19 @@ function M.F.func(input, env)
     local st = editing(ctx)
     local seg = st and ctx.composition:back()
     if seg and seg.start == 0 and seg._end == #ctx.input then return revision_menu(st, seg) end
+    -- Paging then moving the caret can shorten the active segment without
+    -- changing ctx.input. Selecting a cached prefix past that segment leaves
+    -- librime with invalid offsets when Escape reopens the selection.
+    local function current_head()
+        local h = state and state.head
+        if not h or h.typed ~= ctx.input or h.stop > ctx.caret_pos then return end
+        local active = ctx.composition:back()
+        if active and active.start == h.start and h.stop <= active._end then return h end
+    end
     local shown = false
     for cand in input:iter() do
-        local h = state and state.head
-        if h and (h.typed ~= ctx.input or h.start ~= cand.start) then h = nil end
+        local h = current_head()
+        if h and h.start ~= cand.start then h = nil end
         if h and not shown and cand._end < #ctx.input then
             shown = true
             local part = Candidate('mixed_input', h.start, h.stop, h.text, '')
@@ -1721,8 +1730,8 @@ function M.F.func(input, env)
         if not (h and cand._end == h.stop and cand.text == h.text) then yield(cand) end
     end
     -- No other partial candidate exists, for example when the host cannot read the input.
-    local h = state and state.head
-    if h and not shown and h.typed == ctx.input then
+    local h = current_head()
+    if h and not shown then
         yield(Candidate('mixed_input', h.start, h.stop, h.text, ''))
     end
 end
