@@ -2,7 +2,7 @@
 
 目标是让用户在原有 Rime 方案里连续输入中英文，把已有词汇带到新的输入环境，并且始终能查看和撤销本地学习结果。优先解决会影响正常输入的问题，再扩大学习范围。以下是工作顺序，不代表发布日期。
 
-[项目首页](README.md) · [产品需求](docs/product.md) · [验证记录](docs/verification.md) · [首次参与](contributor.md)
+[项目首页](README.md) · [产品需求](docs/product.md) · [验证记录](docs/verification.md)
 
 ## 已验证的原型
 

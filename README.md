@@ -36,9 +36,9 @@
 
 第三轮开启[局部重切](docs/r3-edit.md)后，能使用新按键的脚本完成 **87/87** 个旧场景，另 40 个首选只读到一半的场景完成 **39/40**。尚未在真实窗口验证。另见[公开原句与错键测试](docs/r3-typo.md)。
 
-[完整结果与复现](docs/verification.md) · [架构](docs/architecture.md) · [贡献指南](CONTRIBUTING.md)
+[完整结果与复现](docs/verification.md) · [架构](docs/architecture.md)
 
-欢迎[提交一条能复现的错句](contributor.md)，或分享可再分发的词表、算法和其他 Rime 方案的[对照结果](docs/schema-comparison.md)。
+欢迎到 [Issues](https://github.com/Yongzhaooo/rime-mixed-input/issues) 提交能复现的错句，写明输入法版本、按键顺序、期望和实际上屏的文字，并隐去私人内容。也欢迎分享可再分发的词表、算法和其他 Rime 方案的[对照结果](docs/schema-comparison.md)。
 
 ## 许可
 
