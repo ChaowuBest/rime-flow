@@ -239,7 +239,7 @@ class ArrowsTest(unittest.TestCase):
 
 @unittest.skipUnless(READY, 'no librime and deployed Wanxiang copy')
 class SwitchedOffTest(unittest.TestCase):
-    def test_without_the_option_every_key_does_what_the_base_did(self):
+    def test_without_arrows_matches_base_with_valid_prefixes(self):
         cases = {c['id']: (c['keys'], c['script']) for c in json.loads(SCENARIOS.read_text(encoding='utf-8'))
                  if not c.get('only') and 'params' not in c and c.get('keys')}
         cases.update(CASES)
@@ -251,8 +251,28 @@ class SwitchedOffTest(unittest.TestCase):
                 lua.write_bytes(subprocess.run(['git', 'show', f'{BASE}:lua/mixed_split.lua'], cwd=ROOT, capture_output=True,
                                                check=True).stdout)
                 new, old = replay(cases, *flags), replay(cases, *flags, '--lua', str(lua))
+                # The old filter incorrectly reused a longer prefix after shortening
+                # the segment. Compare those menus with the actual shorter inputs.
+                controls = {k: (k, '') for k in ('y', 'yo', 'yon', 'k')}
+                controls['twin'] = (TWICE, 'Left Left #option:mixed_input_off=1 #pick:把丛飞 space')
+                native = replay(controls, *flags, '--lua', str(lua))
                 for i in cases:
-                    self.assertEqual(strip_ms(new[i]['trace']), strip_ms(old[i]['trace']), i)
+                    expected = strip_ms(old[i]['trace'])
+                    for event in expected:
+                        if event['token'] != 'Right' or not event['caret']:
+                            continue
+                        prefix = event['input'][:event['caret']]
+                        if prefix in controls and event['sel'][1] > event['caret']:
+                            host = native[prefix]['trace'][-1]
+                            event.update(sel=host['sel'], candidates=host['candidates'])
+                    if i == 'second_twin':
+                        # The previous segment's 把 must not be inserted again after
+                        # selecting 把丛飞. Pick the same text without the cached head.
+                        self.assertFalse(native['twin']['errors'])
+                        self.assertEqual(expected[-3]['candidates'][1], '把丛飞')
+                        pick, space = strip_ms(native['twin']['trace'][-2:])
+                        expected[-2:] = [dict(pick, token='2'), space]
+                    self.assertEqual(strip_ms(new[i]['trace']), expected, i)
 
 
 if __name__ == '__main__':
