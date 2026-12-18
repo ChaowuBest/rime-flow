@@ -1,4 +1,4 @@
-# Rime Mixed Input 产品需求
+# Rime Flow · 行云输入法产品需求
 
 Last confirmed: not yet confirmed
 

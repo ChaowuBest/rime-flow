@@ -1,6 +1,10 @@
-# Rime Mixed Input
+# Rime Flow · 行云输入法
 
-在 Rime 万象拼音里连续输入中文拼音和英文，按一次空格整句上屏。插件在本地识别英文、修正错拼，中文仍由万象转换。可以导入已有词表，让工具名和人名在新句子里也能被认出来。
+Offline, adaptive Chinese-English input for Rime.
+
+在 Rime 万象拼音里连续输入中文拼音和英文，按一次空格整句上屏。错了一个词就地改，不必重选整句。开启近期学习后，常选的写法会排到前面。输入和学习都在本地完成。
+
+行云是 Rime 插件。英文识别和错拼修正由插件处理，中文仍由万象转换。可以导入已有词表，让工具名和人名在新句子里也能被认出来。
 
 | 连续输入 | 首选示例 |
 | --- | --- |
@@ -44,7 +48,7 @@
 
 [完整结果与复现](docs/verification.md) · [架构](docs/architecture.md)
 
-欢迎到 [Issues](https://github.com/Yongzhaooo/rime-mixed-input/issues) 提交能复现的错句，写明输入法版本、按键顺序、期望和实际上屏的文字，并隐去私人内容。也欢迎分享可再分发的词表、算法和其他 Rime 方案的[对照结果](docs/schema-comparison.md)。
+欢迎到 [Issues](https://github.com/Yongzhaooo/rime-flow/issues) 提交能复现的错句，写明输入法版本、按键顺序、期望和实际上屏的文字，并隐去私人内容。也欢迎分享可再分发的词表、算法和其他 Rime 方案的[对照结果](docs/schema-comparison.md)。
 
 ## 许可
 
