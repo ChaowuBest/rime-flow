@@ -8,12 +8,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from rime import BACKSPACE, RETURN, SPACE, Rime
-from run import variant_files
+from rime import BACKSPACE, RETURN, SPACE
+from revision_rime import Rime
 from workspace import PROJECT, SCHEMA, add_pack, install, private_copy
 
 sys.path.insert(0, str(PROJECT))
 from tools.build_pack import build  # noqa: E402
+from tools.install import plan  # noqa: E402
 
 TERMS = 'herdr\therdr\t2\nQivora\tqivora\t2\n云翎\tyunling\t2\n析木台\tximutai\t2\n'
 KEPT = {'nihao': '你好', 'womenquchifan': '我们去吃饭', 'jintiantianqibucuo': '今天天气不错',
@@ -52,7 +53,7 @@ class Typist:
         return text
 
     def option(self, name, value):
-        self.rime.api.RimeSetOption(self.sid, name.encode(), value)
+        self.rime.option(self.sid, name, value)
 
 
 def same(what, got, want):
@@ -120,13 +121,16 @@ def without_personal(rime, root):
 
 
 def run(args, check, terms=None, pack=None, settings=''):
+    def engine(lib, root):
+        return Rime(lib, root, args.shared)
+
     with private_copy(args.env) as root:
         if pack:
-            add_pack(Rime, args.weasel, root, pack)
-        install(root, *variant_files('b1', None, terms))
+            add_pack(engine, args.lib, root, pack)
+        install(root, 'lua_translator@*mixed_split', plan(terms))
         with (root / SCHEMA).open('a', encoding='utf-8', newline='\n') as f:
             f.write(settings)
-        rime = Rime(args.weasel, root)
+        rime = engine(args.lib, root)
         try:
             check(rime, root)
         finally:
@@ -136,8 +140,12 @@ def run(args, check, terms=None, pack=None, settings=''):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--weasel', type=Path, default=Path(r'C:\Program Files\Rime\weasel-0.17.4'))
+    p.add_argument('--lib', type=Path, help='librime.so or rime.dll; defaults to the DLL under --weasel')
+    p.add_argument('--shared', type=Path, help='Rime shared data directory')
     p.add_argument('--env', type=Path, default=Path('.work/env/stock'))
     args = p.parse_args()
+    if not args.lib:
+        args.lib = args.weasel / 'rime.dll'
     with tempfile.TemporaryDirectory() as tmp:
         terms, pack = Path(tmp) / 'terms.tsv', Path(tmp) / 'mixed_terms.dict.yaml'
         terms.write_text(TERMS, encoding='utf-8', newline='\n')

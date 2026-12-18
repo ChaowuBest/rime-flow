@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'wanxiang.userdb/1.log': 'records',
                         self.project / 'lua/mixed_split.lua': 'lua', self.project / 'private/english.tsv': 'e',
                         self.project / 'lua/mixed_hooks.lua': 'hooks', self.project / 'lua/mixed_recent.lua': 'recent',
-                        self.project / 'target/release/rime_mixed_input.dll': 'dll',
+                        self.project / 'target/release' / tool.NATIVE: 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
                         self.root / 'terms.tsv': '云翎\tyunling\t2\n'}.items():
             self.put(p, text)
@@ -133,16 +133,16 @@ class OwnershipTest(Base):
         real = Path.unlink
 
         def busy(path, *args, **kwargs):
-            if path.name == 'rime_mixed_input.dll':
+            if path.name == tool.NATIVE:
                 raise PermissionError(path)
             return real(path, *args, **kwargs)
 
         with mock.patch.object(Path, 'unlink', busy):
             code, said = self.run_quiet(tool.uninstall, self.user)
         self.assertEqual(code, 1)
-        self.assertIn('rime_mixed_input.dll', said)
-        self.assertEqual(sorted(set(self.files()) - set(before)),
-                         ['mixed-input/installed.tsv', 'mixed-input/rime_mixed_input.dll'])
+        self.assertIn(tool.NATIVE, said)
+        self.assertEqual(set(self.files()) - set(before),
+                         {'mixed-input/installed.tsv', f'mixed-input/{tool.NATIVE}'})
         code, _ = self.run_quiet(tool.uninstall, self.user)
         self.assertEqual(code, 0)
         self.assertEqual(self.files(), before)
@@ -151,32 +151,32 @@ class OwnershipTest(Base):
         before = self.files()
         self.install()
         self.put(self.project / 'lua/mixed_split.lua', 'lua v2')
-        self.put(self.project / 'target/release/rime_mixed_input.dll', 'dll v2')
+        self.put(self.project / 'target/release' / tool.NATIVE, 'dll v2')
         real = shutil.copyfile
 
         def busy(src, dst, *args, **kwargs):
-            if Path(dst).name == 'rime_mixed_input.dll':
+            if Path(dst).name == tool.NATIVE:
                 raise PermissionError(dst)
             return real(src, dst, *args, **kwargs)
 
         with mock.patch.object(tool.shutil, 'copyfile', busy), self.assertRaises(SystemExit):
             self.run_quiet(tool.install, self.user)
         self.assertEqual((self.user / 'lua/mixed_split.lua').read_text(), 'lua v2')
-        self.assertEqual((self.user / 'mixed-input/rime_mixed_input.dll').read_text(), 'dll')
+        self.assertEqual((self.user / 'mixed-input' / tool.NATIVE).read_text(), 'dll')
         code, said = self.run_quiet(tool.uninstall, self.user)
         self.assertEqual(code, 0, said)
         self.assertEqual(self.files(), before)
 
     def test_upgrade_after_a_failed_one_finishes(self):
         self.install()
-        self.put(self.project / 'target/release/rime_mixed_input.dll', 'dll v2')
+        self.put(self.project / 'target/release' / tool.NATIVE, 'dll v2')
         with mock.patch.object(tool.shutil, 'copyfile', side_effect=PermissionError), \
                 self.assertRaises(SystemExit):
             self.run_quiet(tool.install, self.user)
         self.run_quiet(tool.install, self.user)
-        self.assertEqual((self.user / 'mixed-input/rime_mixed_input.dll').read_text(), 'dll v2')
+        self.assertEqual((self.user / 'mixed-input' / tool.NATIVE).read_text(), 'dll v2')
         listed = tool.read_manifest(self.user)
-        self.assertEqual(len(listed['mixed-input/rime_mixed_input.dll']), 1)
+        self.assertEqual(len(listed[f'mixed-input/{tool.NATIVE}']), 1)
 
     def test_install_made_before_the_list_existed(self):
         before = self.files()

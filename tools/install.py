@@ -24,6 +24,7 @@ else:
     from build_pack import NAME, build
 
 PROJECT = Path(__file__).resolve().parents[1]
+NATIVE = 'librime_mixed_input.so' if sys.platform == 'linux' else 'rime_mixed_input.dll'
 CUSTOM = 'wanxiang.custom.yaml'
 BEGIN, END = '  # >>> rime-mixed-input\n', '  # <<< rime-mixed-input\n'
 LINES = {
@@ -46,7 +47,7 @@ def plan(terms):
         'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
         'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
-        'mixed-input/rime_mixed_input.dll': PROJECT / 'target/release/rime_mixed_input.dll',
+        f'mixed-input/{NATIVE}': PROJECT / 'target/release' / NATIVE,
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',
     }
@@ -240,9 +241,13 @@ def install(user, terms=None):
         (user / name).parent.mkdir(parents=True, exist_ok=True)
         if not (user / name).exists() or not filecmp.cmp(source, user / name, shallow=False):
             try:
-                shutil.copyfile(source, user / name)
+                # Never truncate a shared object still mapped by a running input method.
+                with tempfile.TemporaryDirectory(dir=(user / name).parent) as tmp:
+                    staged = Path(tmp) / source.name
+                    shutil.copyfile(source, staged)
+                    os.replace(staged, user / name)
             except PermissionError:
-                raise SystemExit(f'{name} is in use. Quit Weasel, run install again, then start it.') from None
+                raise SystemExit(f'Cannot replace {name}. Check permissions and stop the input method first.') from None
     if pack:
         (user / f'{NAME}.dict.yaml').write_text(pack, encoding='utf-8', newline='\n')
     write(user / CUSTOM, text.replace('\n', '\r\n') if crlf else text)
@@ -319,6 +324,12 @@ def main():
     p.add_argument('--terms', type=Path, help='reviewed terms.tsv made by prepare.py')
     args = p.parse_args()
     if args.action == 'install':
+        if sys.platform == 'linux':
+            import ctypes
+            try:
+                ctypes.CDLL(str(PROJECT / 'target/release' / NATIVE)).luaopen_rime_mixed_split
+            except (OSError, AttributeError) as err:
+                p.error(f'{err}; build with cargo build --locked --release --features lua55')
         install(args.user, args.terms)
     else:
         sys.exit((check if args.action == 'check' else uninstall)(args.user))

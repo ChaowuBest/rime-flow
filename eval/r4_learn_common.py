@@ -69,6 +69,8 @@ def fill(root, *, nl=True, plugin_on=True, host=True, profile='stock', extra='',
                                                encoding='utf-8', newline='\n')
     if plugin_on:
         sources = plugin.plan(None)
+        # The isolated 5.4 test host uses the Weasel filename even on Linux.
+        del sources[f'mixed-input/{plugin.NATIVE}']
         sources['mixed-input/rime_mixed_input.dll'] = NATIVE
         for name, src in {**sources, **(files or {})}.items():
             (root / name).parent.mkdir(parents=True, exist_ok=True)

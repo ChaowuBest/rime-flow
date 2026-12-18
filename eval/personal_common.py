@@ -29,7 +29,7 @@ ACCEPT = """    for _, o in ipairs(offer) do
         if plain(o.text) == text then return learn(o.words, 1) end
 """
 REJECT = '    if offer.primary and cand._end == #offer.typed then learn(offer[1].words, -1) end\n'
-WORD = '        word = word:lower()\n        local old = learned[word] or 0\n        if old ~= 0 or'
+WORD = '        local word = spelling:lower()\n        local old = learned[word] or 0\n        if old ~= 0 or'
 OFF = [(LEARN, LEARN + '    do return end\n'), ("    local f = io.open(path, 'r')\n", '    local f = nil\n')]
 # Taking the first candidate with a space says nothing new: only a choice below it counts.
 EXPLICIT = [(ACCEPT, """    for i, o in ipairs(offer) do
@@ -39,8 +39,8 @@ EXPLICIT = [(ACCEPT, """    for i, o in ipairs(offer) do
         end
 """)]
 # Common short words (in, can, I, at) gain nothing; names such as GPU and longer words do.
-SHAPE = [(WORD, """        local name = #word >= 4 or word:find('^%u%u')
-        word = word:lower()
+SHAPE = [(WORD, """        local name = #spelling >= 4 or spelling:find('^%u%u')
+        local word = spelling:lower()
         local old = learned[word] or 0
         if change > 0 and old >= 0 and not name then
             -- A short common word may lose a penalty but never gains a bonus.

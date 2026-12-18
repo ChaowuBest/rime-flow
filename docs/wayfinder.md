@@ -6,7 +6,7 @@
 
 **路线：** 切分加万象转换（`mixed_split`）为默认，旧联合解码器（`mixed_input`）只作对照。理由见[架构](architecture.md)，数字见[验证记录](verification.md)。
 
-**当前版本**支持[长句局部改词](revision.md)、复用万象整句候选、限制英文功能词学习、在试验副本中撤销个人词条。中文错键修正[默认关闭](../eval/typo_README.md)。
+**当前版本**支持[长句局部改词](revision.md)、[近期学习与退格保护](r4-learn.md#退格保护)和[Linux Fcitx5 的 Lua 5.5 构建](setup.md#linux-与-fcitx5)。单字母简拼可单独停用长期词频，完整拼音保留原用户词典。中文错键修正[默认关闭](../eval/typo_README.md)。
 
 **当前重点（2026-12-18）**：[第七轮双路复核](verification.md#第七轮双路复核)保留完整万象和 64 字母默认值，不接联合解码。先用相同历史重放 `form` 和 `iconsemi`，再比较长句未上屏与错上屏后的纠正成本。
 

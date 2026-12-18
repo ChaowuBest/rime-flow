@@ -34,6 +34,10 @@ class Candidate(c.Structure):
     _fields_ = [('text', c.c_char_p), ('comment', c.c_char_p), ('reserved', c.c_void_p)]
 
 
+class CandidateIterator(c.Structure):
+    _fields_ = [('ptr', c.c_void_p), ('index', c.c_int), ('candidate', Candidate)]
+
+
 class Menu(c.Structure):
     _fields_ = [('page_size', c.c_int), ('page_no', c.c_int), ('is_last_page', Bool),
                 ('highlighted_candidate_index', c.c_int), ('num_candidates', c.c_int),
@@ -89,8 +93,9 @@ _API = [
     ('select_candidate', _fn(Bool, Sid, c.c_size_t)), ('get_version', _fn(c.c_char_p)),
     ('set_caret_pos', _fn(V, Sid, c.c_size_t)),
     ('select_candidate_on_current_page', _fn(Bool, Sid, c.c_size_t)),
-    ('candidate_list_begin', c.c_void_p), ('candidate_list_next', c.c_void_p),
-    ('candidate_list_end', c.c_void_p), ('user_config_open', c.c_void_p),
+    ('candidate_list_begin', _fn(Bool, Sid, c.POINTER(CandidateIterator))),
+    ('candidate_list_next', _fn(Bool, c.POINTER(CandidateIterator))),
+    ('candidate_list_end', _fn(V, c.POINTER(CandidateIterator))), ('user_config_open', c.c_void_p),
     ('candidate_list_from_index', c.c_void_p), ('get_prebuilt_data_dir', c.c_void_p),
     ('get_staging_dir', c.c_void_p), ('commit_proto', c.c_void_p), ('context_proto', c.c_void_p),
     ('status_proto', c.c_void_p), ('get_state_label', c.c_void_p),
@@ -187,6 +192,16 @@ class Rime:
             return commit.text.decode('utf-8', 'replace')
         finally:
             self.api.free_commit(c.byref(commit))
+
+    def candidates(self, sid, limit):
+        it, out = CandidateIterator(), []
+        if self.api.candidate_list_begin(sid, c.byref(it)):
+            try:
+                while len(out) < limit and self.api.candidate_list_next(c.byref(it)):
+                    out.append(it.candidate.text.decode('utf-8', 'replace'))
+            finally:
+                self.api.candidate_list_end(c.byref(it))
+        return out
 
     def context(self, sid):
         """What a candidate window would draw now, as plain data."""

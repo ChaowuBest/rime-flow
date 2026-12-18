@@ -1,9 +1,10 @@
-//! Weasel 0.17.4 x64 exports its embedded Lua 5.4 API directly from rime.dll.
+//! Use the same Lua runtime as the host: Weasel's embedded 5.4 or system 5.5.
 use super::segment::{lua_lines, Segmenter};
 use super::Mixed;
 use std::{ffi::c_void, os::raw::c_int, path::Path};
 type State = *mut c_void;
-#[link(name = "rime", kind = "raw-dylib")]
+#[cfg_attr(windows, link(name = "rime", kind = "raw-dylib"))]
+#[cfg_attr(target_os = "linux", link(name = "lua5.5"))]
 extern "C" {
     fn lua_tolstring(l: State, index: c_int, len: *mut usize) -> *const u8;
     fn lua_pushlstring(l: State, s: *const u8, len: usize) -> *const u8;
@@ -18,7 +19,11 @@ extern "C" {
 // A process-global Rust static would leak the entire lexicon on DLL unload.
 type Slot = *mut Mixed;
 const NAME: &[u8] = b"rime_mixed_input.v1\0";
-const UPVALUE_ONE: c_int = -1_001_001; // lua_upvalueindex(1), stock Lua 5.4
+// lua_upvalueindex(1) follows LUA_REGISTRYINDEX, which changed in 5.5.
+#[cfg(windows)]
+const UPVALUE_ONE: c_int = -1_001_001;
+#[cfg(target_os = "linux")]
+const UPVALUE_ONE: c_int = -(c_int::MAX / 2 + 1001);
 unsafe extern "C" fn release(l: State) -> c_int {
     let slot = luaL_testudata(l, 1, NAME.as_ptr()).cast::<Slot>();
     if !slot.is_null() {

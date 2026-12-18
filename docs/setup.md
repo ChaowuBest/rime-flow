@@ -26,6 +26,16 @@ python -B eval/env.py --src <万象目录> --gram <wanxiang-lts-zh-hans.gram 路
 python -B eval/check_commit.py
 ```
 
+## Linux 与 Fcitx5
+
+Fcitx5 使用系统 Lua 5.5 的 librime-lua 时，在仓库根目录运行 `cargo build --locked --release --features lua55`。准备上面的两张词表和 Python 依赖后，用 `python3 -B tools/install.py install <万象用户目录副本>` 安装，重新部署并重启前端。检查 `bangwocheckyixia` 能否一次提交“帮我 check 一下”。用 `uninstall` 撤回并重新部署。不要把此 `.so` 装到链接 Lua 5.4 的宿主；`eval/revision_native` 是独立的研究用构建。
+
+在没有自定义补丁的原版万象副本上运行上屏回归，按发行版调整引擎和数据路径：
+
+```bash
+python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/rime-data --env .work/env/stock
+```
+
 ## 可选的方向键改词和近期学习
 
 更新插件后，在隔离副本的 `wanxiang.custom.yaml` 现有 `patch:` 下添加需要的行，重新部署。两项可独立使用，删掉相应行并重新部署即可恢复默认行为。

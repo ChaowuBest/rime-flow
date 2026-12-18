@@ -3,7 +3,7 @@ use ime_core::{AppScene, ImeCoreEngine};
 use ime_lexicon::{CompiledLexicon, DomainTag, LexiconEntry};
 use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path};
-#[cfg(all(windows, not(test)))]
+#[cfg(all(not(test), any(windows, all(target_os = "linux", feature = "lua55"))))]
 mod lua;
 pub mod segment;
 

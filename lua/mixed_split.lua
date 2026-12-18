@@ -9,7 +9,9 @@ local function load(env)
     split = false
     local root = rime_api.get_user_data_dir() .. '/mixed-input'
     if type(package.loadlib) ~= 'function' then return split end
-    local loader = package.loadlib(root .. '/rime_mixed_input.dll', 'luaopen_rime_mixed_split')
+    -- Keep the 5.4 test host and Weasel on their existing ABI.
+    local library = _VERSION == 'Lua 5.5' and '/librime_mixed_input.so' or '/rime_mixed_input.dll'
+    local loader = package.loadlib(root .. library, 'luaopen_rime_mixed_split')
     if loader then split = loader(root) or false end
     return split
 end
@@ -30,8 +32,8 @@ local guard_common = true
 
 local function learn(words, change)
     local changed = false
-    for _, word in ipairs(words) do
-        word = word:lower()
+    for _, spelling in ipairs(words) do
+        local word = spelling:lower()
         local old = learned[word] or 0
         if old ~= 0 or learned_size < WORD_LIMIT then
             local new = math.max(-3, math.min(3, old + change))
