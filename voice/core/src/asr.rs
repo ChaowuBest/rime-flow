@@ -1,7 +1,10 @@
 //! Streaming recognition. Nothing here writes audio or text anywhere.
 use crate::bpe::Encoder;
+use crate::terms;
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 const RATE: i32 = 16_000;
 /// The 480 ms model only emits its last words once this much audio follows them. This is
@@ -10,12 +13,13 @@ const PAD_SAMPLES: usize = 19_200;
 
 pub struct Asr {
     recognizer: OnlineRecognizer,
+    words: Option<Mutex<Words>>,
 }
 
 pub struct Options {
     pub threads: i32,
-    /// Already filtered by [`crate::terms`].
-    pub terms: Vec<String>,
+    /// A Rime user directory: its word lists help recognition and [`crate::revise`].
+    pub rime: Option<PathBuf>,
     pub hotword_score: f32,
 }
 
@@ -40,20 +44,27 @@ impl Asr {
         config.model_config.num_threads = options.threads;
         config.decoding_method = Some("greedy_search".into());
         // Optional: with a model that has no piece file, speech works without the list.
-        let hotwords = file("bpe", ".model")
-            .ok()
-            .filter(|_| !options.terms.is_empty())
-            .and_then(|bpe| encode(&options.terms, &bpe, config.model_config.tokens.as_deref()?))
-            .unwrap_or_default();
-        if !hotwords.is_empty() {
+        let words = options.rime.as_ref().and_then(|rime| {
+            let path = rime.join("mixed-input/terms.tsv");
+            let model = std::fs::read(file("bpe", ".model").ok()?).ok()?;
+            let tokens = std::fs::read_to_string(config.model_config.tokens.as_deref()?).ok()?;
+            let encoder = Encoder::new(&model, &tokens)?;
+            Some(Mutex::new(Words {
+                path,
+                encoder,
+                read_at: None,
+                list: Vec::new(),
+                ready: String::new(),
+            }))
+        });
+        if words.is_some() {
             config.model_config.modeling_unit = Some("cjkchar".into()); // unused: already split
             config.decoding_method = Some("modified_beam_search".into());
             config.max_active_paths = 4;
-            config.hotwords_buf = Some(hotwords.into_bytes());
             config.hotwords_score = options.hotword_score;
         }
         let recognizer = OnlineRecognizer::create(&config).ok_or("the model did not load")?;
-        let asr = Self { recognizer };
+        let asr = Self { recognizer, words };
         // The first decode allocates. Pay for it now, not in the user's first sentence.
         let mut warm = asr.start();
         warm.accept(&[0.0; RATE as usize]);
@@ -62,18 +73,49 @@ impl Asr {
     }
 
     pub fn start(&self) -> Utterance<'_> {
-        Utterance {
-            asr: self,
-            stream: self.recognizer.create_stream(),
-        }
+        let mut words = self.words.as_ref().map(|w| w.lock().unwrap());
+        let stream = match words.as_mut().map(|w| w.current()) {
+            Some(list) if !list.is_empty() => self.recognizer.create_stream_with_hotwords(list),
+            _ => self.recognizer.create_stream(),
+        };
+        Utterance { asr: self, stream }
     }
 }
 
-fn encode(terms: &[String], bpe: &str, tokens: &str) -> Option<String> {
-    let tokens = std::fs::read_to_string(tokens).ok()?;
-    let encoder = Encoder::new(&std::fs::read(bpe).ok()?, &tokens)?;
-    let lines: Vec<_> = terms.iter().filter_map(|t| encoder.encode(t)).collect();
-    Some(lines.join("\n"))
+impl Asr {
+    /// The word list as of the last [`Asr::start`].
+    pub fn terms(&self) -> Vec<String> {
+        let words = self.words.as_ref().map(|w| w.lock().unwrap());
+        words.map_or_else(Vec::new, |w| w.list.clone())
+    }
+}
+
+/// The user's word list, read again whenever the file has changed.
+struct Words {
+    path: PathBuf,
+    encoder: Encoder,
+    read_at: Option<SystemTime>,
+    list: Vec<String>,
+    ready: String,
+}
+
+impl Words {
+    fn current(&mut self) -> &str {
+        let changed = std::fs::metadata(&self.path)
+            .and_then(|m| m.modified())
+            .ok();
+        if changed != self.read_at {
+            self.list = std::fs::read(&self.path).map_or_else(|_| Vec::new(), |t| terms::words(&t));
+            let split: Vec<_> = self
+                .list
+                .iter()
+                .filter_map(|w| self.encoder.encode(w))
+                .collect();
+            self.ready = split.join("/"); // the separator this call of the library expects
+            self.read_at = changed;
+        }
+        &self.ready
+    }
 }
 
 pub struct Utterance<'a> {

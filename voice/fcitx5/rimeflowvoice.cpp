@@ -8,6 +8,7 @@
 #include <fcitx-config/configuration.h>
 #include <fcitx-config/iniparser.h>
 #include <fcitx-utils/event.h>
+#include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/unixfd.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addoninstance.h>
@@ -41,7 +42,7 @@ FCITX_CONFIGURATION(
     Option<Key> trigger{this, "TriggerKey", "按住说话", Key(FcitxKey_Alt_R)};
     Option<std::string> core{this, "Core", "语音核心程序", RIMEFLOW_CORE};
     Option<std::string> model{this, "Model", "模型目录", RIMEFLOW_MODEL};
-    Option<std::string> terms{this, "Terms", "个人词表 terms.tsv，留空不用", ""};
+    Option<std::string> rime{this, "Rime", "Rime 用户目录，留空用 Fcitx5 的。词表是其中的 mixed-input/terms.tsv", ""};
     Option<std::string> recordings{this, "Recordings", "保存录音和识别结果的目录，留空不保存", ""};);
 
 constexpr char ConfigFile[] = "conf/rimeflowvoice.conf";
@@ -87,6 +88,19 @@ public:
 
 private:
     enum class State { Idle, Recording, Recognizing, Confirming, Failed };
+    static constexpr int Whole = -1, Dropped = -1;
+
+    struct Piece {
+        std::vector<std::string> options; // what was recognized, then replacements
+        int chosen = 0;
+
+        std::string text() const { return chosen == Dropped ? "" : options[chosen]; }
+        // Spaces and punctuation are passed over.
+        bool word() const {
+            const auto c = static_cast<unsigned char>(options[0][0]);
+            return options.size() > 1 || std::isalnum(c) || (c >= 0xe4 && c <= 0xe9);
+        }
+    };
 
     void key(KeyEvent &event) {
         auto *box = event.inputContext();
@@ -111,19 +125,69 @@ private:
             return;
         }
         if (event.key().check(FcitxKey_Escape)) {
-            cancel();
+            if (focus_ != Whole) { // first back to what was recognized, then out
+                for (auto &piece : pieces_) {
+                    piece.chosen = 0;
+                }
+                focus_ = Whole;
+                draw();
+            } else {
+                cancel();
+            }
+            return event.filterAndAccept();
+        }
+        if (state_ == State::Confirming && revise(event.key())) {
             return event.filterAndAccept();
         }
         if (state_ == State::Confirming &&
             (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
              event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
-            const auto text = text_;
-            send("accept");
+            const auto text = sentence();
+            send("accept", text);
             clear();
             box->commitString(text);
             return event.filterAndAccept();
         }
         cancel(); // the user went on typing; the key itself still does its normal work
+    }
+
+    // Left and right walk through the words, up and down or a number replace the current one,
+    // backspace drops it. Returns whether the key was meant for this.
+    bool revise(const Key &key) {
+        const bool left = key.check(FcitxKey_Left), right = key.check(FcitxKey_Right);
+        if (left || right) {
+            const int step = left ? -1 : 1, size = static_cast<int>(pieces_.size());
+            int next = focus_ == Whole ? (left ? size - 1 : 0) : focus_ + step;
+            while (next >= 0 && next < size && !pieces_[next].word()) {
+                next += step;
+            }
+            if (next >= 0 && next < size) {
+                focus_ = next;
+                draw();
+            }
+            return true; // moving the application's cursor now would only confuse
+        }
+        if (focus_ == Whole) {
+            return false;
+        }
+        auto &piece = pieces_[focus_];
+        const int size = static_cast<int>(piece.options.size());
+        const int digit = key.digit();
+        if (key.check(FcitxKey_Up)) {
+            piece.chosen = std::max(piece.chosen - 1, 0);
+        } else if (key.check(FcitxKey_Down)) {
+            piece.chosen = std::min(piece.chosen + 1, size - 1);
+        } else if (key.check(FcitxKey_BackSpace)) {
+            piece.chosen = piece.chosen == Dropped ? 0 : Dropped;
+        } else if (digit >= 1 && digit <= 9) {
+            if (digit <= size) {
+                piece.chosen = digit - 1;
+            }
+        } else {
+            return false;
+        }
+        draw();
+        return true;
     }
 
     static bool canListen(InputContext *box) {
@@ -158,7 +222,8 @@ private:
 
     void clear() {
         state_ = State::Idle;
-        text_.clear();
+        pieces_.clear();
+        focus_ = Whole;
         if (auto *box = box_.get()) {
             box->inputPanel().reset();
             box->updateUserInterface(UserInterfaceComponent::InputPanel);
@@ -191,6 +256,12 @@ private:
         const auto kind = line.substr(0, first);
         const auto id = line.substr(first + 1, second - first - 1);
         const std::string text(line.substr(second + 1));
+        if (kind == "choices") {
+            if (state_ == State::Confirming && id == std::to_string(id_) && focus_ == Whole) {
+                pieces_ = split(text);
+            }
+            return;
+        }
         const bool waiting = state_ == State::Recording || state_ == State::Recognizing;
         if (!waiting || !box_.get() || (id != std::to_string(id_) && id != "0")) {
             return;
@@ -210,14 +281,54 @@ private:
     }
 
     void confirm(const std::string &text) {
-        text_ = text;
         state_ = State::Confirming;
+        pieces_ = {Piece{{text}}}; // the words follow in a "choices" message
+        focus_ = Whole;
+        draw();
+    }
+
+    static std::vector<Piece> split(const std::string &fields) {
+        std::vector<Piece> pieces(1, Piece{{""}});
+        for (const char c : fields) {
+            if (c == '\t') {
+                pieces.push_back(Piece{{""}});
+            } else if (c == '\x1f') {
+                pieces.back().options.emplace_back();
+            } else {
+                pieces.back().options.back() += c;
+            }
+        }
+        return pieces;
+    }
+
+    std::string sentence(bool mark = false) const {
+        std::string all;
+        for (int i = 0; i < static_cast<int>(pieces_.size()); ++i) {
+            const bool here = mark && i == focus_;
+            all += (here ? "〔" : "") + pieces_[i].text() + (here ? "〕" : "");
+        }
+        return all;
+    }
+
+    // Either the whole sentence as the only candidate, or the sentence with the current word
+    // marked above that word's replacements.
+    void draw() {
         auto *box = box_.get();
         auto list = std::make_unique<CommonCandidateList>();
-        list->setPageSize(1);
-        list->append<DisplayOnlyCandidateWord>(Text(text));
-        list->setGlobalCursorIndex(0);
+        list->setPageSize(9);
+        list->setLayoutHint(CandidateLayoutHint::Vertical);
+        list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
         box->inputPanel().reset();
+        if (focus_ == Whole) {
+            list->append<DisplayOnlyCandidateWord>(Text(sentence()));
+            list->setGlobalCursorIndex(0);
+        } else {
+            for (const auto &option : pieces_[focus_].options) {
+                list->append<DisplayOnlyCandidateWord>(Text(option));
+            }
+            list->setGlobalCursorIndex(pieces_[focus_].chosen); // none when dropped
+            box->inputPanel().setAuxUp(Text(sentence(true)));
+        }
         box->inputPanel().setCandidateList(std::move(list));
         box->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
@@ -232,9 +343,9 @@ private:
             return false;
         }
         std::vector<std::string> args{*config_.core, "--model", *config_.model};
-        if (!config_.terms->empty()) {
-            args.insert(args.end(), {"--terms", *config_.terms});
-        }
+        const auto &paths = StandardPaths::global();
+        const auto rime = paths.userDirectory(StandardPathsType::PkgData) / "rime";
+        args.insert(args.end(), {"--rime", config_.rime->empty() ? rime.string() : *config_.rime});
         if (!config_.recordings->empty()) {
             args.insert(args.end(), {"--keep", *config_.recordings});
         }
@@ -290,11 +401,11 @@ private:
         }
     }
 
-    void send(const char *verb) {
+    void send(const char *verb, const std::string &text = "") {
         if (!socket_.isValid()) {
             return;
         }
-        const auto line = std::string(verb) + '\t' + std::to_string(id_) + '\n';
+        const auto line = std::string(verb) + '\t' + std::to_string(id_) + (text.empty() ? "" : '\t' + text) + '\n';
         // A dead core is noticed and reported by read().
         [[maybe_unused]] auto sent = ::send(socket_.fd(), line.data(), line.size(), MSG_NOSIGNAL);
     }
@@ -318,7 +429,8 @@ private:
     std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> watchers_;
     State state_ = State::Idle;
     TrackableObjectReference<InputContext> box_;
-    std::string text_;
+    std::vector<Piece> pieces_;
+    int focus_ = Whole;
     uint64_t id_ = 0; // tells this session's answers from those of an earlier one
     pid_t core_ = -1;
     UnixFD socket_;

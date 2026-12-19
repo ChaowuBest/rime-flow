@@ -1,7 +1,7 @@
 //! Keeps recordings as test material, only when the user asked for it with `--keep`.
 //!
-//! Each utterance becomes one WAV file and one line in `recordings.tsv`. The last column is left
-//! empty for what was really said. Nothing is written for speech that was cancelled before a
+//! Each utterance becomes one WAV file and one line in `recordings.tsv`. The last column is for
+//! what was really said: filled in if the user corrected the text, empty otherwise. Nothing is written for speech that was cancelled before a
 //! result appeared.
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
@@ -30,7 +30,7 @@ impl Keeper {
         *self.waiting.lock().unwrap() = Some((id, samples, text.to_owned()));
     }
 
-    pub fn settle(&self, id: u64, outcome: &str) -> io::Result<()> {
+    pub fn settle(&self, id: u64, outcome: &str, sent: &str) -> io::Result<()> {
         let waiting = self.waiting.lock().unwrap().take();
         let Some((_, samples, text)) = waiting.filter(|(offered, ..)| *offered == id) else {
             return Ok(());
@@ -44,8 +44,10 @@ impl Keeper {
         let mut audio = private(&self.directory.join(&name))?;
         audio.write_all(&wav(&samples))?;
         let mut list = private(&self.directory.join("recordings.tsv"))?;
+        // Text the user corrected is the best evidence of what was said.
+        let spoken = if sent == text { "" } else { sent };
         let seconds = samples.len() as f32 / 16_000.0;
-        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{text}\t\n");
+        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{text}\t{spoken}\n");
         let header = if list.metadata()?.len() == 0 {
             HEADER
         } else {
@@ -90,15 +92,15 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("keep-test-{}", std::process::id()));
         let keeper = Keeper::new(directory.clone());
         keeper.offer(7, vec![0.5, -1.0], "你好 hi");
-        keeper.settle(6, "accept").unwrap();
+        keeper.settle(6, "accept", "").unwrap();
         assert!(!directory.exists());
         keeper.offer(8, vec![0.5, -1.0], "你好 hi");
-        keeper.settle(8, "accept").unwrap();
-        keeper.settle(8, "reject").unwrap();
+        keeper.settle(8, "accept", "你好 high").unwrap();
+        keeper.settle(8, "reject", "").unwrap();
         let list = std::fs::read_to_string(directory.join("recordings.tsv")).unwrap();
         let line = list.strip_prefix(HEADER).unwrap();
         let (name, rest) = line.split_once('\t').unwrap();
-        assert_eq!(rest, "0.0\taccept\t你好 hi\t\n");
+        assert_eq!(rest, "0.0\taccept\t你好 hi\t你好 high\n");
         let audio = std::fs::read(directory.join(name)).unwrap();
         assert_eq!(audio[40..], [4, 0, 0, 0, 0, 0x40, 0, 0x80]);
         let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;

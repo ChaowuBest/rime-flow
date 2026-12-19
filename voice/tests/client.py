@@ -11,7 +11,8 @@ CAPS = 1 << 1 | 1 << 4 | 1 << 6 | 1 << 39      # preedit, formatted preedit, sur
 PASSWORD = CAPS | 1 << 3
 SHIFT, CTRL, ALT = 1, 4, 8
 KEYS = dict(talk=(0xffea, 108), esc=(0xff1b, 9), space=(0x20, 65), enter=(0xff0d, 36), one=(0x31, 10),
-            shift_l=(0xffe1, 50), shift_r=(0xffe2, 62), ctrl_l=(0xffe3, 37))
+            two=(0x32, 11), left=(0xff51, 113), right=(0xff53, 114), up=(0xff52, 111),
+            down=(0xff54, 116), backspace=(0xff08, 22), shift_l=(0xffe1, 50), shift_r=(0xffe2, 62), ctrl_l=(0xffe3, 37))
 KEYS.update({c: (ord(c), code) for row, first in (('qwertyuiop', 24), ('asdfghjkl', 38), ('zxcvbnm', 52))
              for code, c in enumerate(row, first)})
 

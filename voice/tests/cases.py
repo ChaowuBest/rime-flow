@@ -1,4 +1,4 @@
-"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|rime|speed"""
+"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|terms|revise|rime|speed"""
 import array, pathlib, sys, wave
 from client import *
 
@@ -141,6 +141,98 @@ def keep():
     again = subprocess.run(command + files, capture_output=True, text=True).stdout.splitlines()
     check('the files give the same text again', [line.split('\t')[2] for line in again] == [word, other], again=again)
     check('only the owner can read them', {oct(p.stat().st_mode & 0o77) for p in [kept, *kept.iterdir()]} == {'0o0'})
+
+
+RIME = pathlib.Path('/t/home/.local/share/fcitx5/rime')
+WORDS = 'name: test\n...\n' + ''.join(f'{word}\t{sound}\t{weight}\n' for word, sound, weight in (
+    ('开放', 'kāi fàng', 900), ('菜饭', 'cài fàn', 300), ('时间', 'shí jiān', 900), ('事件', 'shì jiàn', 800),
+    ('早上', 'zǎo shàng', 900), ('九点', 'jiǔ diǎn', 900), ('至', 'zhì', 900), ('下午', 'xià wǔ', 900), ('五点', 'wǔ diǎn', 900)))
+
+
+def terms():
+    path, box = RIME / 'mixed-input/terms.tsv', Box()
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def hear():
+        box.talk('zh')
+        text = box.answer()
+        box.tap('esc')
+        return text
+
+    path.write_text('')
+    plain = hear()
+    path.write_text('开饭时间\n')       # close to what is said, but never heard without the list
+    with_word = hear()
+    path.unlink()
+    check('a new word works in the next sentence', '开饭' not in plain and '开饭' in with_word, plain=plain, got=with_word)
+    check('and is gone once removed', '开饭' not in hear())
+
+
+def revise():
+    (RIME / 'dicts').mkdir(parents=True, exist_ok=True)
+    (RIME / 'dicts/test.dict.yaml').write_text(WORDS)
+    box = Box()
+
+    def ready():
+        box.talk('zh')
+        text = box.answer()
+        pump(seconds=.2)                 # the words follow the sentence
+        return text
+
+    ready()
+    box.tap('esc')
+    text = ready()
+    taken = box.tap('right')
+    pump(seconds=.1)
+    check('right marks the first word', taken and box.status.startswith('〔' + text[:2] + '〕') and len(box.candidates) == 2,
+          status=box.status, got=box.candidates)
+    box.tap('right')
+    pump(seconds=.1)
+    check('right again moves on', box.candidates == ['时间', '事件'], got=box.candidates)
+    box.tap('two')
+    pump(seconds=.1)
+    check('a number replaces the word', '〔事件〕' in box.status and not box.commits, status=box.status)
+    box.tap('up')
+    pump(seconds=.1)
+    back = '〔时间〕' in box.status
+    box.tap('down')
+    pump(seconds=.1)
+    check('up and down do too', back and '〔事件〕' in box.status)
+    box.tap('space')
+    pump(seconds=.3)
+    want = text.replace('时间', '事件')
+    check('space commits the corrected sentence once', box.commits == [want] and box.clean, got=box.commits)
+    rows = pathlib.Path('/t/kept/recordings.tsv').read_text().splitlines()
+    check('the correction is kept with the recording', rows[-1].split('\t')[2:] == ['accept', text, want], row=rows[-1])
+
+    text = ready()
+    box.tap('left')
+    pump(seconds=.1)
+    check('left starts from the last word', '〔五点〕' in box.status, status=box.status)
+    box.tap('backspace')
+    pump(seconds=.1)
+    check('backspace drops a word', '〔〕' in box.status, status=box.status)
+    box.tap('esc')
+    pump(seconds=.1)
+    check('esc returns to what was recognized', box.candidates == [text] and not box.status, got=box.candidates)
+    box.tap('enter')
+    pump(seconds=.3)
+    check('which can still be committed', box.commits[1:] == [text])
+    ready()
+    for _ in range(12):
+        box.tap('right')                 # past the end
+    box.tap('esc')
+    box.tap('esc')
+    pump(seconds=.3)
+    check('esc twice leaves nothing', len(box.commits) == 2 and box.clean)
+    ready()
+    other = Box(focus=False)
+    box.tap('right')
+    box.leave()
+    other.focus()
+    other.tap('space')
+    pump(seconds=.5)
+    check('moving away while choosing leaks nothing', len(box.commits) == 2 and not other.commits and other.clean)
 
 
 def focus(moves='switch close'):
