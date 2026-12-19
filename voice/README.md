@@ -1,6 +1,6 @@
 # 行云语音
 
-按住右 Alt 说话，松开出候选，确认才上屏。离线识别中英混说，目前只有 Linux 的 Fcitx5 版本。**这是第一版，只在隔离环境测过，还没有用真实麦克风试用。**
+按住右 Alt 说话，松开出候选，确认才上屏。离线识别中英混说，目前只有 Linux 的 Fcitx5 版本。**这是第一版，测试都在隔离环境完成，真实麦克风的效果还在试用。**
 
 | 操作 | 结果 |
 | --- | --- |
@@ -17,16 +17,19 @@
 需要 Rust、C++20 编译器、Fcitx5 和 PulseAudio 的开发文件（PipeWire 的兼容层也可以）。首次编译会从 sherpa-onnx 的发布页下载它的静态库。
 
 ```bash
-cd voice/fcitx5
-make core && make
-sudo make install
-cd .. && ./fetch_model.sh /tmp/voice-model
-sudo mkdir -p /usr/share/rime-flow && sudo cp -r /tmp/voice-model /usr/share/rime-flow/voice-model
+cd voice
+./fetch_model.sh ~/.local/share/rime-flow/voice-model
+make -C fcitx5 core
+make -C fcitx5 install
 ```
 
-然后重启 Fcitx5。触发键、模型目录和个人词表在 Fcitx5 配置的“附加组件 → 行云语音”里改。词表填行云已有的 `terms.tsv` 路径，中英文词都会用来提高命中，两个字母以内的英文和单个汉字会被忽略。词表改动后，重启 Fcitx5 或重新保存配置才生效。
+这会装进当前用户的 `~/.local`，不需要管理员权限。想给所有用户安装，用 root 运行 `make -C fcitx5 install PREFIX=/usr`，模型放到 `/usr/share/rime-flow/voice-model`。
 
-卸载用 `sudo make uninstall`，再删除 `/usr/share/rime-flow/voice-model`。不影响拼音输入。
+然后重启 Fcitx5。在 KDE Wayland 下它由 KWin 启动，不要用 `fcitx5 -r`，否则会失去与 KWin 的输入法连接。注销再登录，或在“系统设置 → 虚拟键盘”里先选“无”再选回 Fcitx 5。
+
+触发键、模型目录和个人词表在 Fcitx5 配置的“附加组件 → 行云语音”里改。词表填行云已有的 `terms.tsv` 路径，中英文词都会用来提高命中，两个字母以内的英文和单个汉字会被忽略。词表改动后，重启 Fcitx5 或重新保存配置才生效。
+
+卸载用 `make -C fcitx5 uninstall`，再删除模型目录并重启 Fcitx5。不影响拼音输入。
 
 ## 结构
 
