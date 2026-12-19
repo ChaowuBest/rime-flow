@@ -1,0 +1,111 @@
+//! Keeps recordings as test material, only when the user asked for it with `--keep`.
+//!
+//! Each utterance becomes one WAV file and one line in `recordings.tsv`. The last column is left
+//! empty for what was really said. Nothing is written for speech that was cancelled before a
+//! result appeared.
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const HEADER: &str = "file\tseconds\toutcome\trecognized\tspoken\n";
+
+pub struct Keeper {
+    directory: PathBuf,
+    /// The candidate on screen, until the user accepts or rejects it.
+    waiting: Mutex<Option<(u64, Vec<f32>, String)>>,
+}
+
+impl Keeper {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            waiting: Mutex::default(),
+        }
+    }
+
+    pub fn offer(&self, id: u64, samples: Vec<f32>, text: &str) {
+        *self.waiting.lock().unwrap() = Some((id, samples, text.to_owned()));
+    }
+
+    pub fn settle(&self, id: u64, outcome: &str) -> io::Result<()> {
+        let waiting = self.waiting.lock().unwrap().take();
+        let Some((_, samples, text)) = waiting.filter(|(offered, ..)| *offered == id) else {
+            return Ok(());
+        };
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.directory)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let name = format!("{}.wav", now.unwrap_or_default().as_millis());
+        let mut audio = private(&self.directory.join(&name))?;
+        audio.write_all(&wav(&samples))?;
+        let mut list = private(&self.directory.join("recordings.tsv"))?;
+        let seconds = samples.len() as f32 / 16_000.0;
+        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{text}\t\n");
+        let header = if list.metadata()?.len() == 0 {
+            HEADER
+        } else {
+            ""
+        };
+        list.write_all(format!("{header}{line}").as_bytes())
+    }
+}
+
+/// Opened for appending, readable by the owner only.
+fn private(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true).mode(0o600).open(path)
+}
+
+fn wav(samples: &[f32]) -> Vec<u8> {
+    let size = samples.len() as u32 * 2;
+    let mut out = Vec::with_capacity(44 + size as usize);
+    out.extend(b"RIFF");
+    out.extend((36 + size).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    out.extend(16u32.to_le_bytes());
+    out.extend([1, 0, 1, 0]); // PCM, one channel
+    out.extend(16_000u32.to_le_bytes());
+    out.extend(32_000u32.to_le_bytes());
+    out.extend([2, 0, 16, 0]); // two bytes per sample
+    out.extend(b"data");
+    out.extend(size.to_le_bytes());
+    for sample in samples {
+        out.extend(((sample * 32768.0) as i16).to_le_bytes());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn writes_only_the_settled_result() {
+        let directory = std::env::temp_dir().join(format!("keep-test-{}", std::process::id()));
+        let keeper = Keeper::new(directory.clone());
+        keeper.offer(7, vec![0.5, -1.0], "你好 hi");
+        keeper.settle(6, "accept").unwrap();
+        assert!(!directory.exists());
+        keeper.offer(8, vec![0.5, -1.0], "你好 hi");
+        keeper.settle(8, "accept").unwrap();
+        keeper.settle(8, "reject").unwrap();
+        let list = std::fs::read_to_string(directory.join("recordings.tsv")).unwrap();
+        let line = list.strip_prefix(HEADER).unwrap();
+        let (name, rest) = line.split_once('\t').unwrap();
+        assert_eq!(rest, "0.0\taccept\t你好 hi\t\n");
+        let audio = std::fs::read(directory.join(name)).unwrap();
+        assert_eq!(audio[40..], [4, 0, 0, 0, 0, 0x40, 0, 0x80]);
+        let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            (mode(&directory), mode(&directory.join(name))),
+            (0o700, 0o600)
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}

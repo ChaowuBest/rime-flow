@@ -5,6 +5,7 @@
 # env: MODEL  speech model directory        AUDIO  directory of public test recordings
 #      PREFIX  /usr, or /t/home/.local to test the per-user installation
 #      RIME   (optional) rime user directory to test next to    TERMS  (optional) terms.tsv
+#      KEEP   (optional) 1 to turn on keeping recordings, for cases.py keep
 set -euo pipefail; umask 077
 here=$(cd "$(dirname "$0")" && pwd); run=$(realpath -m "$1"); shift
 [ ! -e "$run" ] || { echo "already exists: $run" >&2; exit 2; }
@@ -14,6 +15,7 @@ mkdir -p "$run/stage/usr" "$run/stage$PREFIX/share/rime-flow/voice-model"
 [ "$PREFIX" = /usr ] || cp -r "$run/stage$PREFIX/." "$run/home/.local/"
 cp "$here"/fcitx5/{profile,config} "$run/home/.config/fcitx5/"
 [ -z "${TERMS:-}" ] || { cp "$TERMS" "$run/terms.tsv"; echo 'Terms=/t/terms.tsv' > "$run/home/.config/fcitx5/conf/rimeflowvoice.conf"; }
+[ -z "${KEEP:-}" ] || echo 'Recordings=/t/kept' >> "$run/home/.config/fcitx5/conf/rimeflowvoice.conf"
 [ -z "${RIME:-}" ] || cp -r --reflink=auto "$RIME" "$run/home/.local/share/fcitx5/rime"
 etc=(); for f in passwd group nsswitch.conf ld.so.cache ld.so.conf machine-id localtime locale.conf fonts dbus-1 ssl; do
   [ ! -e /etc/$f ] || etc+=(--ro-bind /etc/$f /etc/$f); done

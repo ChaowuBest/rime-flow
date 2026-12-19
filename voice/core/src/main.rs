@@ -1,6 +1,7 @@
 //! Protocol, one message per line, fields separated by tabs:
 //!
-//! in:  `start ID`, `stop ID` (key released), `cancel ID`
+//! in:  `start ID`, `stop ID` (key released), `cancel ID`,
+//!      `accept ID`, `reject ID` (what became of a `final`; only matters with `--keep`)
 //! out: `ready`, `recording ID`, `partial ID TEXT`, `final ID TEXT`,
 //!      `error ID REASON` (ID 0 is the process itself)
 //!
@@ -8,10 +9,12 @@
 //! microphone is open only between `start` and the end of that utterance.
 mod asr;
 mod bpe;
+mod keep;
 mod tail;
 mod terms;
 
 use asr::{Asr, Options};
+use keep::Keeper;
 use libpulse_binding::{def::BufferAttr, sample, stream::Direction};
 use libpulse_simple_binding::Simple;
 use std::io::{BufRead, Write};
@@ -95,16 +98,20 @@ fn record(id: u64, flags: &Flags, audio: &Sender<Vec<f32>>) -> Result<(), String
     Ok(())
 }
 
-fn recognize(asr: &Asr, session: &Session) {
+fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>) {
     let cancelled = || session.flags.cancelled.load(Relaxed);
     let mut utterance = asr.start();
     let mut shown = String::new();
+    let mut heard = Vec::new();
     while let Ok(mut samples) = session.audio.recv() {
         if cancelled() {
             return;
         }
         // Catch up in one step when audio piled up, for example while the model was loading.
         samples.extend(session.audio.try_iter().flatten());
+        if keeper.is_some() {
+            heard.extend_from_slice(&samples);
+        }
         if utterance.accept(&samples) {
             let text = utterance.text();
             if text != shown && !cancelled() {
@@ -114,19 +121,27 @@ fn recognize(asr: &Asr, session: &Session) {
         }
     }
     if let Some(text) = utterance.finish(cancelled).filter(|_| !cancelled()) {
+        // Before the answer goes out, because the user's choice may come back at once.
+        if let Some(keeper) = keeper.filter(|_| !text.is_empty()) {
+            keeper.offer(session.id, heard, &text);
+        }
         say("final", session.id, &text);
     }
 }
 
-fn serve(model: PathBuf, options: Options) {
+fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
     let (sessions, queue) = channel::<Session>();
+    let keeper = Arc::new(keeper);
+    let offers = keeper.clone();
     std::thread::spawn(move || {
         let asr = Asr::load(&model, &options).unwrap_or_else(|reason| {
             say("error", 0, &reason);
             std::process::exit(1)
         });
         say("ready", 0, "");
-        queue.iter().for_each(|session| recognize(&asr, &session));
+        queue
+            .iter()
+            .for_each(|session| recognize(&asr, &session, offers.as_ref().as_ref()));
     });
     let mut current: Option<(u64, Arc<Flags>)> = None;
     for line in std::io::stdin().lock().lines() {
@@ -166,6 +181,12 @@ fn serve(model: PathBuf, options: Options) {
                         &flags.cancelled
                     };
                     flag.store(true, Relaxed);
+                }
+            }
+            "accept" | "reject" => {
+                if let Some(keeper) = keeper.as_ref() {
+                    // A full disk must not take speech input down with it.
+                    let _ = keeper.settle(id, verb);
                 }
             }
             _ => {}
@@ -210,7 +231,7 @@ fn replay(
 }
 
 const USAGE: &str = "rime-flow-voice --model DIR [--terms terms.tsv] [--hotword-score N] \
-                     [--threads N] [--early MS] [--wav FILE...]";
+                     [--threads N] [--keep DIR] [--early MS] [--wav FILE...]";
 
 fn main() {
     let fail = |reason: String| -> ! {
@@ -218,6 +239,7 @@ fn main() {
         std::process::exit(2)
     };
     let (mut model, mut files, mut early) = (None, Vec::new(), 0);
+    let mut keeper = None;
     let mut options = Options {
         threads: 2,
         terms: Vec::new(),
@@ -244,6 +266,7 @@ fn main() {
                 options.terms =
                     std::fs::read(value).map_or_else(|_| Vec::new(), |t| terms::words(&t))
             }
+            "--keep" => keeper = Some(Keeper::new(PathBuf::from(value))),
             "--hotword-score" => options.hotword_score = number(),
             "--threads" => options.threads = number() as i32,
             "--early" => early = number() as usize,
@@ -254,7 +277,7 @@ fn main() {
         fail("--model is required".into())
     };
     if files.is_empty() {
-        serve(model, options);
+        serve(model, options, keeper);
     } else if let Err(reason) = replay(model, &options, &files, early) {
         fail(reason);
     }

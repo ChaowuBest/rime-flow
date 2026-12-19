@@ -10,7 +10,7 @@
 | Esc、切换窗口或输入框 | 取消，不留下任何文字 |
 | 继续打字 | 放弃候选，按键照常生效 |
 
-密码框不录音。正在打拼音时按触发键不起作用。音频和文字只在内存里，不联网，不写日志。
+密码框不录音。正在打拼音时按触发键不起作用。音频和文字只在内存里，不联网，不写日志，除非打开下面的“保存录音”。
 
 ## 安装
 
@@ -31,6 +31,12 @@ make -C fcitx5 install
 
 卸载用 `make -C fcitx5 uninstall`，再删除模型目录并重启 Fcitx5。不影响拼音输入。
 
+## 保存录音
+
+默认关闭。在配置的“保存录音和识别结果的目录”里填一个目录，之后每条出了候选的语音都会存成一个 16 kHz WAV，并在 `recordings.tsv` 里加一行：文件名、秒数、`accept`（上屏）或 `reject`（放弃）、识别结果，最后一列 `spoken` 留空，供你填实际说的话。出候选前就取消的不保存。文件只有本人可读，只存在本机，不会自动删除，每小时语音约 115 MB。
+
+上屏不等于识别正确，拿来当测试集之前要先核对并填好 `spoken`。
+
 ## 结构
 
 - `core/`：录音、流式识别、词表。独立进程，第一次使用时启动，之后常驻，约占 280 MiB 内存。协议见 `core/src/main.rs` 开头。
@@ -39,7 +45,7 @@ make -C fcitx5 install
 
 ```bash
 export MODEL=模型目录 AUDIO=录音目录
-tests/sandbox.sh 新目录 cases.py confirm        # 还有 focus、failure、rime（需设 RIME）、speed
+tests/sandbox.sh 新目录 cases.py confirm        # 还有 focus、failure、keep（需设 KEEP=1）、rime（需设 RIME）、speed
 NO_FCITX=1 tests/sandbox.sh 新目录 windows.py niri firefox
 ```
 

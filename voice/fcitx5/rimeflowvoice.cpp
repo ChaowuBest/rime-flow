@@ -41,7 +41,8 @@ FCITX_CONFIGURATION(
     Option<Key> trigger{this, "TriggerKey", "按住说话", Key(FcitxKey_Alt_R)};
     Option<std::string> core{this, "Core", "语音核心程序", RIMEFLOW_CORE};
     Option<std::string> model{this, "Model", "模型目录", RIMEFLOW_MODEL};
-    Option<std::string> terms{this, "Terms", "个人词表 terms.tsv，留空不用", ""};);
+    Option<std::string> terms{this, "Terms", "个人词表 terms.tsv，留空不用", ""};
+    Option<std::string> recordings{this, "Recordings", "保存录音和识别结果的目录，留空不保存", ""};);
 
 constexpr char ConfigFile[] = "conf/rimeflowvoice.conf";
 
@@ -117,7 +118,8 @@ private:
             (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
              event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
             const auto text = text_;
-            cancel();
+            send("accept");
+            clear();
             box->commitString(text);
             return event.filterAndAccept();
         }
@@ -148,7 +150,13 @@ private:
         }
         if (state_ == State::Recording || state_ == State::Recognizing) {
             send("cancel");
+        } else if (state_ == State::Confirming) {
+            send("reject");
         }
+        clear();
+    }
+
+    void clear() {
         state_ = State::Idle;
         text_.clear();
         if (auto *box = box_.get()) {
@@ -226,6 +234,9 @@ private:
         std::vector<std::string> args{*config_.core, "--model", *config_.model};
         if (!config_.terms->empty()) {
             args.insert(args.end(), {"--terms", *config_.terms});
+        }
+        if (!config_.recordings->empty()) {
+            args.insert(args.end(), {"--keep", *config_.recordings});
         }
         std::vector<char *> argv;
         for (auto &arg : args) {

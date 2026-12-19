@@ -1,5 +1,5 @@
-"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|rime|speed"""
-import array, sys, wave
+"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|rime|speed"""
+import array, pathlib, sys, wave
 from client import *
 
 failed = 0
@@ -103,6 +103,44 @@ def confirm():
     pump(seconds=1.5)
     check('a quick tap gives nothing', box.clean and len(box.commits) == count and not recording())
     works(box, 'next sentence after that')
+    check('no recording is kept unless asked for', not list(pathlib.Path('/t').rglob('*.wav')))
+
+
+def keep():
+    box = Box()
+    kept = pathlib.Path('/t/kept')
+
+    def rows():
+        lines = (kept / 'recordings.tsv').read_text().splitlines() if kept.exists() else ['']
+        return [line.split('\t') for line in lines[1:]]
+
+    def settled(count):
+        return pump(lambda: len(rows()) >= count, 2) and len(rows()) == count
+
+    box.talk('zh')
+    word = box.answer()
+    pump(seconds=.3)
+    check('nothing is written before the user decides', not rows())
+    box.tap('space')
+    check('confirmed speech is kept', settled(1) and rows()[0][2:] == ['accept', word, ''], rows=rows())
+    box.talk('en')
+    other = box.answer()
+    box.tap('esc')
+    check('dismissed speech is kept as such', settled(2) and rows()[1][2:] == ['reject', other, ''], rows=rows())
+    box.press()
+    pump(lambda: box.status, 5)
+    player = play('zh')
+    pump(seconds=1)
+    box.tap('esc')
+    box.release()
+    player.kill()
+    pump(seconds=1)
+    check('speech cancelled while recording is not kept', len(rows()) == 2 and len(list(kept.glob('*.wav'))) == 2)
+    command = ['/usr/lib/rime-flow/rime-flow-voice', '--model', '/usr/share/rime-flow/voice-model', '--wav']
+    files = [str(kept / row[0]) for row in rows()]
+    again = subprocess.run(command + files, capture_output=True, text=True).stdout.splitlines()
+    check('the files give the same text again', [line.split('\t')[2] for line in again] == [word, other], again=again)
+    check('only the owner can read them', {oct(p.stat().st_mode & 0o77) for p in [kept, *kept.iterdir()]} == {'0o0'})
 
 
 def focus(moves='switch close'):
