@@ -1,0 +1,15 @@
+[package]
+name = "rime-flow-voice"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Push-to-talk streaming speech core for Rime Flow. One child process per frontend, line protocol on stdio."
+
+[dependencies]
+libpulse-binding = "2"
+libpulse-simple-binding = "2"
+sherpa-onnx = "=2.0.4"
+
+# Kept apart from the Rime plugin's own workspace.
+[workspace]

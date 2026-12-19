@@ -1,0 +1,289 @@
+"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|rime|speed"""
+import array, sys, wave
+from client import *
+
+failed = 0
+
+
+def check(name, ok, **detail):
+    global failed
+    failed += not ok
+    print('ok  ' if ok else 'FAIL', name, '' if ok else detail, flush=True)
+
+
+def works(box, name):
+    """A complete sentence still goes through."""
+    count = len(box.commits)
+    box.talk('zh')
+    word = box.answer()
+    box.tap('space')
+    pump(seconds=.2)
+    check(name, word and box.commits[count:] == [word] and box.clean, commits=len(box.commits) - count)
+
+
+def confirm():
+    box = Box()
+    box.talk('zh')
+    word = box.answer()
+    check('one result is shown', len(box.candidates) == 1)
+    check('microphone is closed once the result is there', not recording())
+    pump(seconds=2)
+    check('it waits to be confirmed', box.candidates and not box.commits)
+    check('space is taken', box.tap('space'))
+    pump(seconds=.5)
+    check('space commits it once', box.commits == [word] and box.text == word and box.clean)
+    for key in ('enter', 'one'):
+        box.talk('zh')
+        word, count = box.answer(), len(box.commits)
+        taken = box.tap(key)
+        pump(seconds=.3)
+        check(f'{key} commits it once', taken and word and box.commits[count:] == [word])
+
+    count = len(box.commits)
+    box.talk('zh')
+    box.answer()
+    check('esc on the candidate', box.tap('esc') and pump(lambda: box.clean, 1) and len(box.commits) == count)
+    box.press()
+    pump(lambda: box.status, 5)
+    player = play('zh')
+    pump(seconds=1.5)
+    taken = box.tap('esc')
+    check('esc while recording closes the microphone', taken and pump(lambda: not recording(), 1))
+    box.release()
+    pump(seconds=1.5)
+    player.kill()
+    check('esc while recording leaves nothing', len(box.commits) == count and box.clean)
+    works(box, 'next sentence after that')
+    count = len(box.commits)
+    box.press()
+    pump(lambda: box.status, 5)
+    player = play('zh')
+    pump(lambda: player.poll() is not None, 20)
+    freeze()
+    box.release()
+    taken = box.tap('esc')
+    thaw()
+    pump(seconds=1.5)
+    check('esc while recognizing leaves nothing', taken and len(box.commits) == count and box.clean)
+    works(box, 'next sentence after that')
+
+    box.talk('zh')
+    box.answer()
+    count, before = len(box.commits), box.text
+    box.tap('a')
+    pump(seconds=.3)
+    check('typing on drops the candidate, keeps the key', len(box.commits) == count and box.text == before + 'a' and box.clean)
+    box.talk('zh')
+    first = box.answer()
+    box.talk('en')
+    pump(lambda: box.candidates and box.candidates[0] != first, 8)
+    second = box.answer()
+    box.tap('space')
+    pump(seconds=.3)
+    check('speaking again replaces the candidate', box.commits[count:] == [second] and second != first)
+
+    count = len(box.commits)
+    box.press()
+    pump(lambda: box.status, 5)
+    player = play('zh')
+    while player.poll() is None:
+        box.press()                      # auto-repeat of a held key
+        pump(seconds=.05)
+    box.release()
+    word = box.answer()
+    check('key repeat does not restart', word and letters(word) == letters(first))
+    box.tap('esc')
+    for wav in ('zero', 'noise', 'click'):
+        box.talk(wav)
+        pump(seconds=1)
+        check(f'{wav}: no text', not box.candidates and len(box.commits) == count, got=len(box.candidates))
+        box.tap('esc')
+    box.press()
+    box.release()
+    pump(seconds=1.5)
+    check('a quick tap gives nothing', box.clean and len(box.commits) == count and not recording())
+    works(box, 'next sentence after that')
+
+
+def focus(moves='switch close'):
+    works(Box(), 'first sentence')
+
+    def moment(stage, move):
+        a, b = Box(), Box(focus=False)
+        a.press()
+        assert pump(lambda: a.status, 8)
+        player = play('zh')
+        if stage == 'recording':
+            pump(seconds=1.5)
+        else:
+            pump(lambda: player.poll() is not None, 20)
+            if stage == 'recognizing':
+                freeze()
+            a.release()
+            if stage == 'candidate':
+                assert a.answer()
+        (a.leave if move == 'switch' else a.close)()
+        b.focus()
+        if stage == 'recognizing':
+            thaw()
+        taken = b.tap('space')
+        pump(seconds=1.2)
+        player.kill()
+        good = not a.commits and not b.commits and b.clean and not taken and not recording()
+        b.leave()
+        pump(seconds=.1)
+        return good
+
+    for stage, times in (('recording', 3), ('recognizing', 12), ('candidate', 3)):
+        for move in moves.split():
+            good = sum(moment(stage, move) for _ in range(times))
+            check(f'{move} while {stage}: nothing leaks', good == times, good=f'{good}/{times}')
+    secret = Box(caps=PASSWORD)
+    secret.press()
+    pump(seconds=1)
+    check('password box: microphone stays closed', not recording() and secret.clean)
+    secret.release()
+    secret.leave()
+    box = Box()
+    works(box, 'next sentence')
+    box.leave()
+    pump(seconds=.2)
+    box.focus()
+    works(box, 'same box after coming back')
+
+
+def failure():
+    box = Box()
+    check('no core before the first use', core() is None)
+
+    def kill():
+        os.kill(core(), signal.SIGKILL)
+
+    def once():
+        box.talk('zh')
+        text = box.answer()
+        box.tap('esc')
+        pump(seconds=.2)
+        return letters(text)
+
+    cold = [once()]                      # spoken while the model is still loading
+    warm = [once() for _ in range(5)]
+    for _ in range(4):
+        kill()
+        pump(seconds=.5)
+        cold.append(once())
+    # How the model hears the very first syllables varies; whether they are there does not.
+    whole = {(len(text), text[2:]) for text in warm}
+    check('nothing is lost while the model loads', {(len(text), text[2:]) for text in cold} <= whole, cold=cold, warm=warm)
+    kill()
+    pump(seconds=.5)
+    check('core dies while idle: no effect', box.clean and not box.commits)
+    works(box, 'core comes back')
+    count = len(box.commits)
+    box.press()
+    pump(lambda: box.status, 8)
+    player = play('zh')
+    pump(seconds=1)
+    kill()
+    check('core dies while recording: said so', pump(lambda: '退出' in box.status, 2))
+    box.release()
+    player.wait()
+    check('the message cannot be confirmed', not box.candidates and len(box.commits) == count)
+    box.tap('space')
+    pump(seconds=.3)
+    check('and goes away', box.clean and len(box.commits) == count)
+    works(box, 'core comes back')
+    count = len(box.commits)
+    box.press()
+    pump(lambda: box.status, 8)
+    player = play('zh')
+    player.wait()
+    freeze()
+    box.release()
+    kill()
+    pump(seconds=2)
+    check('core dies while recognizing: nothing is replayed', len(box.commits) == count and not box.candidates)
+    works(box, 'core comes back')
+    count = len(box.commits)
+    subprocess.run(['pactl', 'unload-module', 'module-null-sink'], check=True)
+    box.tap('esc')
+    box.press()
+    pump(seconds=1.5)
+    box.release()
+    pump(seconds=1)
+    check('no microphone: no text, input method alive', len(box.commits) == count and input_method())
+
+
+def rime():
+    box = Box()
+    if input_method() != 'rime':
+        box.tap('space', CTRL)
+        assert pump(lambda: input_method() == 'rime', 5)
+    for _ in range(60):                  # first deployment of the schema
+        box.type('n')
+        if pump(lambda: box.candidates, .5):
+            break
+    box.tap('esc')
+    works(box, 'speech with rime active')
+    box.type('nihao')
+    pump(seconds=.6)                     # candidates are redrawn after every letter
+    shown = list(box.candidates)
+    box.press()
+    pump(seconds=.8)
+    check('unfinished pinyin is left alone', box.candidates == shown and shown and not recording(), same=box.candidates == shown,
+          shown=len(shown), mic=recording(), status=box.status)
+    box.release()
+    count = len(box.commits)
+    box.tap('space')
+    pump(seconds=.3)
+    check('and can still be committed', box.commits[count:] == ['你好'], got=len(box.commits) - count)
+    count = len(box.commits)
+    box.type('bangwocheckyixia')
+    pump(seconds=.6)
+    box.tap('space')
+    pump(seconds=.4)
+    check('mixed typing', box.commits[count:] == ['帮我 check 一下'])
+    states = []
+    for key in ('shift_l', 'shift_l', 'shift_r', 'shift_r'):
+        box.key(key)
+        box.key(key, SHIFT, True)
+        pump(seconds=.25)
+        states.append(input_method())
+    check('shift keys still switch', states == ['keyboard-us', 'rime'] * 2, states=states)
+
+
+def speed():
+    """Release to candidate, in ms, as the application sees it. Run alone on an idle machine."""
+    def measure(name, wav, times, early=0.0):
+        took = []
+        for _ in range(times + 1):
+            box.seen.clear()
+            released = box.talk(wav, early=early)
+            assert box.answer(), 'no result'
+            took.append(next(at for at, _, count in box.seen if count and at > released) - released)
+            box.tap('esc')
+            pump(seconds=.3)
+        took = sorted(round(t * 1000) for t in took[1:])     # the first one only warms up
+        p95 = took[-(-95 * len(took) // 100) - 1]
+        print(f'{name}: n={len(took)} p50={took[len(took) // 2]} p95={p95} max={took[-1]}', flush=True)
+        return took, p95
+
+    box = Box()
+    short = [measure(wav, wav, 10)[0] for wav in ('zh', 'en', 'yue')]
+    every = sorted(sum(short, []))
+    p95 = every[-(-95 * len(every) // 100) - 1]
+    print(f'short sentences: n={len(every)} p50={every[len(every) // 2]} p95={p95} max={every[-1]}')
+    with wave.open('/a/zh.wav') as f:
+        samples = array.array('h', f.readframes(f.getnframes()))
+        loud = max(samples) * .05
+        end = max(i for i, v in enumerate(samples) if v > loud) / f.getframerate()
+    measure('let go on the last sound', 'zh', 10, early=end)
+    measure('long sentence', 'long', 5)
+    check('p95 within 100 ms', p95 <= 100, p95=p95)
+    rss = next(line.split()[1] for line in open(f'/proc/{core()}/status') if line.startswith('VmRSS'))
+    print(f'core memory: {int(rss) // 1024} MiB')
+
+
+wait_fcitx()
+globals()[sys.argv[1]](*sys.argv[2:])
+sys.exit(bool(failed))

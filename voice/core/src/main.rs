@@ -1,0 +1,261 @@
+//! Protocol, one message per line, fields separated by tabs:
+//!
+//! in:  `start ID`, `stop ID` (key released), `cancel ID`
+//! out: `ready`, `recording ID`, `partial ID TEXT`, `final ID TEXT`,
+//!      `error ID REASON` (ID 0 is the process itself)
+//!
+//! A cancelled ID gets no further `partial` or `final`. Closing stdin ends the process. The
+//! microphone is open only between `start` and the end of that utterance.
+mod asr;
+mod bpe;
+mod tail;
+mod terms;
+
+use asr::{Asr, Options};
+use libpulse_binding::{def::BufferAttr, sample, stream::Direction};
+use libpulse_simple_binding::Simple;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use tail::{Tail, FRAME};
+
+/// A key that never comes up must not record for ever.
+const MAX_SECONDS: usize = 300;
+
+fn say(kind: &str, id: u64, text: &str) {
+    let mut out = std::io::stdout().lock();
+    let sent = writeln!(out, "{kind}\t{id}\t{text}").and_then(|()| out.flush());
+    if sent.is_err() {
+        std::process::exit(0); // the frontend is gone
+    }
+}
+
+#[derive(Default)]
+struct Flags {
+    released: AtomicBool,
+    cancelled: AtomicBool,
+}
+
+struct Session {
+    id: u64,
+    flags: Arc<Flags>,
+    audio: Receiver<Vec<f32>>,
+}
+
+fn record(id: u64, flags: &Flags, audio: &Sender<Vec<f32>>) -> Result<(), String> {
+    let spec = sample::Spec {
+        format: sample::Format::S16le,
+        channels: 1,
+        rate: 16_000,
+    };
+    let bytes = (FRAME * 2) as u32;
+    let latency = BufferAttr {
+        maxlength: u32::MAX,
+        tlength: u32::MAX,
+        prebuf: u32::MAX,
+        minreq: u32::MAX,
+        fragsize: bytes,
+    };
+    let source = Simple::new(
+        None,
+        "Rime Flow",
+        Direction::Record,
+        None,
+        "speech input",
+        &spec,
+        None,
+        Some(&latency),
+    )
+    .map_err(|e| e.to_string().unwrap_or_else(|| "no microphone".into()))?;
+    let mut buffer = [0u8; FRAME * 2];
+    let mut tail = Tail::default();
+    for n in 0..MAX_SECONDS * 50 {
+        source
+            .read(&mut buffer)
+            .map_err(|e| e.to_string().unwrap_or_else(|| "recording failed".into()))?;
+        if flags.cancelled.load(Relaxed) {
+            return Ok(());
+        }
+        if n == 0 {
+            say("recording", id, "");
+        }
+        let frame: Vec<f32> = buffer
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
+            .collect();
+        tail.push(&frame);
+        if audio.send(frame).is_err() || (flags.released.load(Relaxed) && tail.finished()) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn recognize(asr: &Asr, session: &Session) {
+    let cancelled = || session.flags.cancelled.load(Relaxed);
+    let mut utterance = asr.start();
+    let mut shown = String::new();
+    while let Ok(mut samples) = session.audio.recv() {
+        if cancelled() {
+            return;
+        }
+        // Catch up in one step when audio piled up, for example while the model was loading.
+        samples.extend(session.audio.try_iter().flatten());
+        if utterance.accept(&samples) {
+            let text = utterance.text();
+            if text != shown && !cancelled() {
+                say("partial", session.id, &text);
+                shown = text;
+            }
+        }
+    }
+    if let Some(text) = utterance.finish(cancelled).filter(|_| !cancelled()) {
+        say("final", session.id, &text);
+    }
+}
+
+fn serve(model: PathBuf, options: Options) {
+    let (sessions, queue) = channel::<Session>();
+    std::thread::spawn(move || {
+        let asr = Asr::load(&model, &options).unwrap_or_else(|reason| {
+            say("error", 0, &reason);
+            std::process::exit(1)
+        });
+        say("ready", 0, "");
+        queue.iter().for_each(|session| recognize(&asr, &session));
+    });
+    let mut current: Option<(u64, Arc<Flags>)> = None;
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Some((verb, Ok(id))) = line.split_once('\t').map(|(v, id)| (v, id.parse())) else {
+            continue;
+        };
+        match verb {
+            "start" => {
+                if let Some((_, old)) = current.take() {
+                    old.cancelled.store(true, Relaxed);
+                }
+                let flags = Arc::new(Flags::default());
+                let (samples, audio) = channel();
+                current = Some((id, flags.clone()));
+                let session = Session {
+                    id,
+                    flags: flags.clone(),
+                    audio,
+                };
+                if sessions.send(session).is_err() {
+                    break;
+                }
+                std::thread::spawn(move || {
+                    if let Err(reason) = record(id, &flags, &samples) {
+                        if !flags.cancelled.swap(true, Relaxed) {
+                            say("error", id, &reason);
+                        }
+                    }
+                });
+            }
+            "stop" | "cancel" => {
+                if let Some((_, flags)) = current.as_ref().filter(|(now, _)| *now == id) {
+                    let flag = if verb == "stop" {
+                        &flags.released
+                    } else {
+                        &flags.cancelled
+                    };
+                    flag.store(true, Relaxed);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `--wav`: recognize files without a microphone, releasing the key `--early` ms before the end.
+/// Prints the milliseconds spent after the last sample, the wait added by the tail, and the text.
+fn replay(
+    model: PathBuf,
+    options: &Options,
+    files: &[PathBuf],
+    early: usize,
+) -> Result<(), String> {
+    let asr = Asr::load(&model, options)?;
+    for path in files {
+        let wave = sherpa_onnx::Wave::read(&path.to_string_lossy())
+            .filter(|w| w.sample_rate() == 16_000)
+            .ok_or_else(|| format!("{}: not a 16 kHz wav", path.display()))?;
+        let samples = wave.samples();
+        let release = samples.len().saturating_sub(early * 16);
+        let (mut utterance, mut tail, mut waited) = (asr.start(), Tail::default(), 0);
+        for n in 0.. {
+            let start = n * FRAME;
+            let mut frame = samples.get(start..).unwrap_or(&[]).to_vec();
+            frame.resize(FRAME, 0.0); // silence after the recording ends
+            tail.push(&frame);
+            utterance.accept(&frame);
+            if start + FRAME > release {
+                waited += 20;
+                if tail.finished() {
+                    break;
+                }
+            }
+        }
+        let clock = std::time::Instant::now();
+        let text = utterance.finish(|| false).unwrap_or_default();
+        println!("{}\t{waited}\t{text}", clock.elapsed().as_millis());
+    }
+    Ok(())
+}
+
+const USAGE: &str = "rime-flow-voice --model DIR [--terms terms.tsv] [--hotword-score N] \
+                     [--threads N] [--early MS] [--wav FILE...]";
+
+fn main() {
+    let fail = |reason: String| -> ! {
+        eprintln!("{reason}\n{USAGE}");
+        std::process::exit(2)
+    };
+    let (mut model, mut files, mut early) = (None, Vec::new(), 0);
+    let mut options = Options {
+        threads: 2,
+        terms: Vec::new(),
+        hotword_score: 1.5,
+    };
+    let mut args = std::env::args().skip(1);
+    while let Some(name) = args.next() {
+        if name == "--wav" {
+            files.extend(args.by_ref().map(PathBuf::from));
+            break;
+        }
+        let Some(value) = args.next() else {
+            fail(format!("{name} needs a value"))
+        };
+        let number = || {
+            value
+                .parse::<f32>()
+                .unwrap_or_else(|_| fail(format!("{name}: not a number")))
+        };
+        match name.as_str() {
+            "--model" => model = Some(PathBuf::from(value)),
+            // Optional, like the typed input's list: without it speech still works.
+            "--terms" => {
+                options.terms =
+                    std::fs::read(value).map_or_else(|_| Vec::new(), |t| terms::words(&t))
+            }
+            "--hotword-score" => options.hotword_score = number(),
+            "--threads" => options.threads = number() as i32,
+            "--early" => early = number() as usize,
+            _ => fail(format!("unknown option {name}")),
+        }
+    }
+    let Some(model) = model else {
+        fail("--model is required".into())
+    };
+    if files.is_empty() {
+        serve(model, options);
+    } else if let Err(reason) = replay(model, &options, &files, early) {
+        fail(reason);
+    }
+}

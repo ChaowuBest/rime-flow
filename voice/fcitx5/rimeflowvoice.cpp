@@ -1,0 +1,323 @@
+// Push-to-talk speech input for Rime Flow. SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Hold the key and speak, let go, and the sentence appears as a candidate. Only confirming it
+// puts text into the application. A session belongs to the input box it started in: once that
+// box loses focus the session is over, and whatever the core still sends is ignored.
+#include <cerrno>
+#include <csignal>
+#include <fcitx-config/configuration.h>
+#include <fcitx-config/iniparser.h>
+#include <fcitx-utils/event.h>
+#include <fcitx-utils/unixfd.h>
+#include <fcitx/addonfactory.h>
+#include <fcitx/addoninstance.h>
+#include <fcitx/addonmanager.h>
+#include <fcitx/candidatelist.h>
+#include <fcitx/event.h>
+#include <fcitx/inputcontext.h>
+#include <fcitx/inputpanel.h>
+#include <fcitx/instance.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <string_view>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+namespace {
+using namespace fcitx;
+
+#ifndef RIMEFLOW_CORE
+#define RIMEFLOW_CORE "/usr/lib/rime-flow/rime-flow-voice"
+#endif
+#ifndef RIMEFLOW_MODEL
+#define RIMEFLOW_MODEL "/usr/share/rime-flow/voice-model"
+#endif
+
+FCITX_CONFIGURATION(
+    VoiceConfig,
+    Option<Key> trigger{this, "TriggerKey", "按住说话", Key(FcitxKey_Alt_R)};
+    Option<std::string> core{this, "Core", "语音核心程序", RIMEFLOW_CORE};
+    Option<std::string> model{this, "Model", "模型目录", RIMEFLOW_MODEL};
+    Option<std::string> terms{this, "Terms", "个人词表 terms.tsv，留空不用", ""};);
+
+constexpr char ConfigFile[] = "conf/rimeflowvoice.conf";
+
+class Voice final : public AddonInstance {
+public:
+    explicit Voice(Instance *instance) : instance_(instance) {
+        readAsIni(config_, ConfigFile);
+        watchers_.push_back(instance_->watchEvent(
+            EventType::InputContextKeyEvent, EventWatcherPhase::PreInputMethod,
+            [this](Event &event) { key(static_cast<KeyEvent &>(event)); }));
+        for (auto type : {EventType::InputContextFocusOut, EventType::InputContextDestroyed}) {
+            watchers_.push_back(instance_->watchEvent(
+                type, EventWatcherPhase::PreInputMethod, [this](Event &event) {
+                    if (state_ != State::Idle &&
+                        static_cast<InputContextEvent &>(event).inputContext() == box_.get()) {
+                        if (event.type() == EventType::InputContextDestroyed) {
+                            box_.unwatch(); // half destroyed, so its panel must not be touched
+                        }
+                        cancel();
+                    }
+                }));
+        }
+    }
+
+    ~Voice() override {
+        cancel();
+        stopCore();
+    }
+
+    const Configuration *getConfig() const override { return &config_; }
+    void setConfig(const RawConfig &raw) override {
+        config_.load(raw, true);
+        safeSaveAsIni(config_, ConfigFile);
+        cancel();
+        stopCore(); // the next key press starts it with the new settings
+    }
+    void reloadConfig() override {
+        readAsIni(config_, ConfigFile);
+        cancel();
+        stopCore();
+    }
+
+private:
+    enum class State { Idle, Recording, Recognizing, Confirming, Failed };
+
+    void key(KeyEvent &event) {
+        auto *box = event.inputContext();
+        // Holding a modifier changes the reported state between press and release.
+        if (event.rawKey().sym() == config_.trigger->sym() && config_.trigger->sym() != FcitxKey_None) {
+            if (event.isRelease()) {
+                if (state_ == State::Recording) {
+                    send("stop");
+                    state_ = State::Recognizing;
+                }
+            } else if (state_ != State::Recording) { // key repeat while held changes nothing
+                cancel();
+                if (!canListen(box)) {
+                    return;
+                }
+                listen(box);
+            }
+            return event.filterAndAccept();
+        }
+        if (event.isRelease() || state_ == State::Idle || box_.get() != box ||
+            event.key().isModifier()) {
+            return;
+        }
+        if (event.key().check(FcitxKey_Escape)) {
+            cancel();
+            return event.filterAndAccept();
+        }
+        if (state_ == State::Confirming &&
+            (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
+             event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
+            const auto text = text_;
+            cancel();
+            box->commitString(text);
+            return event.filterAndAccept();
+        }
+        cancel(); // the user went on typing; the key itself still does its normal work
+    }
+
+    static bool canListen(InputContext *box) {
+        const auto flags = box->capabilityFlags();
+        return box->hasFocus() && !flags.test(CapabilityFlag::Password) &&
+               !flags.test(CapabilityFlag::Sensitive) && !flags.test(CapabilityFlag::Disable) &&
+               box->inputPanel().empty(); // never disturb unfinished pinyin
+    }
+
+    void listen(InputContext *box) {
+        box_ = box->watch();
+        state_ = State::Recording;
+        ++id_;
+        if (!startCore()) {
+            return fail("语音核心无法启动");
+        }
+        send("start");
+    }
+
+    // Ends the session without putting any text into the application.
+    void cancel() {
+        if (state_ == State::Idle) {
+            return;
+        }
+        if (state_ == State::Recording || state_ == State::Recognizing) {
+            send("cancel");
+        }
+        state_ = State::Idle;
+        text_.clear();
+        if (auto *box = box_.get()) {
+            box->inputPanel().reset();
+            box->updateUserInterface(UserInterfaceComponent::InputPanel);
+        }
+        box_.unwatch();
+    }
+
+    void show(const std::string &line) {
+        auto *box = box_.get();
+        box->inputPanel().reset();
+        box->inputPanel().setAuxUp(Text(line));
+        box->updateUserInterface(UserInterfaceComponent::InputPanel);
+    }
+
+    // The message stays until the next key press or focus change.
+    void fail(const std::string &reason) {
+        if (!box_.get()) {
+            return;
+        }
+        state_ = State::Failed;
+        show(reason);
+    }
+
+    void message(std::string_view line) {
+        const auto first = line.find('\t');
+        const auto second = line.find('\t', first + 1);
+        if (first == line.npos || second == line.npos) {
+            return;
+        }
+        const auto kind = line.substr(0, first);
+        const auto id = line.substr(first + 1, second - first - 1);
+        const std::string text(line.substr(second + 1));
+        const bool waiting = state_ == State::Recording || state_ == State::Recognizing;
+        if (!waiting || !box_.get() || (id != std::to_string(id_) && id != "0")) {
+            return;
+        }
+        if (kind == "recording") {
+            show("正在听…"); // only now is the microphone really open
+        } else if (kind == "partial") {
+            show(text);
+        } else if (kind == "error") {
+            fail("语音输入失败：" + text);
+        } else if (kind == "final") {
+            if (text.empty()) {
+                return cancel();
+            }
+            confirm(text);
+        }
+    }
+
+    void confirm(const std::string &text) {
+        text_ = text;
+        state_ = State::Confirming;
+        auto *box = box_.get();
+        auto list = std::make_unique<CommonCandidateList>();
+        list->setPageSize(1);
+        list->append<DisplayOnlyCandidateWord>(Text(text));
+        list->setGlobalCursorIndex(0);
+        box->inputPanel().reset();
+        box->inputPanel().setCandidateList(std::move(list));
+        box->updateUserInterface(UserInterfaceComponent::InputPanel);
+    }
+
+    bool startCore() {
+        if (core_ > 0) {
+            return true;
+        }
+        stopCore();
+        int pair[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
+            return false;
+        }
+        std::vector<std::string> args{*config_.core, "--model", *config_.model};
+        if (!config_.terms->empty()) {
+            args.insert(args.end(), {"--terms", *config_.terms});
+        }
+        std::vector<char *> argv;
+        for (auto &arg : args) {
+            argv.push_back(arg.data());
+        }
+        argv.push_back(nullptr);
+        posix_spawn_file_actions_t files;
+        posix_spawn_file_actions_init(&files);
+        posix_spawn_file_actions_adddup2(&files, pair[1], STDIN_FILENO);
+        posix_spawn_file_actions_adddup2(&files, pair[1], STDOUT_FILENO);
+        // Libraries write what they please there; nothing about speech may end up in a log.
+        posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+        const int error = posix_spawn(&core_, argv[0], &files, nullptr, argv.data(), environ);
+        posix_spawn_file_actions_destroy(&files);
+        close(pair[1]);
+        socket_.give(pair[0]);
+        if (error != 0) {
+            core_ = -1;
+            socket_.reset();
+            return false;
+        }
+        fcntl(pair[0], F_SETFL, O_NONBLOCK);
+        input_.clear();
+        reader_ = instance_->eventLoop().addIOEvent(
+            pair[0], {IOEventFlag::In, IOEventFlag::Hup, IOEventFlag::Err},
+            [this](EventSourceIO *, int, IOEventFlags) {
+                read();
+                return true;
+            });
+        return true;
+    }
+
+    void read() {
+        char buffer[4096];
+        ssize_t size;
+        while ((size = ::read(socket_.fd(), buffer, sizeof buffer)) > 0) {
+            input_.append(buffer, size);
+        }
+        const bool closed = size == 0 || (errno != EAGAIN && errno != EINTR);
+        for (size_t end; (end = input_.find('\n')) != input_.npos;) {
+            const auto line = input_.substr(0, end);
+            input_.erase(0, end + 1);
+            message(line);
+        }
+        if (closed) {
+            reader_->setEnabled(false); // freed by the next startCore(), not inside its own callback
+            killCore();
+            if (state_ == State::Recording || state_ == State::Recognizing) {
+                fail("语音核心已退出，再按一次会重新启动");
+            }
+        }
+    }
+
+    void send(const char *verb) {
+        if (!socket_.isValid()) {
+            return;
+        }
+        const auto line = std::string(verb) + '\t' + std::to_string(id_) + '\n';
+        // A dead core is noticed and reported by read().
+        [[maybe_unused]] auto sent = ::send(socket_.fd(), line.data(), line.size(), MSG_NOSIGNAL);
+    }
+
+    void stopCore() {
+        reader_.reset();
+        socket_.reset();
+        killCore();
+    }
+
+    void killCore() {
+        if (core_ > 0) {
+            kill(core_, SIGKILL); // it keeps no files, so there is nothing to save
+            waitpid(core_, nullptr, 0);
+            core_ = -1;
+        }
+    }
+
+    Instance *instance_;
+    VoiceConfig config_;
+    std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> watchers_;
+    State state_ = State::Idle;
+    TrackableObjectReference<InputContext> box_;
+    std::string text_;
+    uint64_t id_ = 0; // tells this session's answers from those of an earlier one
+    pid_t core_ = -1;
+    UnixFD socket_;
+    std::unique_ptr<EventSourceIO> reader_;
+    std::string input_;
+};
+
+class VoiceFactory : public AddonFactory {
+    AddonInstance *create(AddonManager *manager) override { return new Voice(manager->instance()); }
+};
+} // namespace
+
+FCITX_ADDON_FACTORY_V2(rimeflowvoice, VoiceFactory)

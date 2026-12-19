@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Fcitx5 for the window test
+Exec=/usr/bin/fcitx5 --disable=cloudpinyin,classicui,notificationitem,xcb,xim
+Type=Application
+X-KDE-Wayland-VirtualKeyboard=true
