@@ -17,4 +17,4 @@
 
 还需要试用来决定怎样兼顾按词和按字母移动、几次改选能覆盖旧习惯，以及不确定时缩写和全称谁排第一。
 
-[产品需求](product.md) · [架构与取舍](architecture.md) · [当前进度](wayfinder.md) · [方案对照](schema-comparison.md)
+[产品需求](product.md) · [架构与取舍](architecture.md) · [当前进度](wayfinder.md) · [方案对照](schema-comparison.md)。

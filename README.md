@@ -14,7 +14,7 @@ Offline, adaptive Chinese-English input for Rime.
 
 整句里只有一个词不对？按 **Ctrl+R** 定位，或开启[方向键按词移动](docs/r4-edit.md)。[跨词改选](docs/r5.md)和[近期学习](docs/r4-learn.md)可按需开启。
 
-[构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
+[当前进度](docs/wayfinder.md) · [构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
 
 ## 语音输入（实验版，仅 Linux Fcitx5）
 
