@@ -1,0 +1,952 @@
+# Rime dictionary
+---
+name: mixed_birds
+version: "1"
+sort: by_weight
+use_preset_vocabulary: false
+...
+𫛭	kuáng	20000
+𫛭	jué	20000
+鸻	héng	20000
+鸻	xíng	20000
+鸻	háng	20000
+鸻	xìng	20000
+鸻	hàng	20000
+鹀	wú	20000
+鹀	wū	20000
+鹨	liù	20000
+鹨	lù	20000
+鹬	yù	20000
+鹬	jué	20000
+鹬	xù	20000
+鸫	dōng	20000
+鹎	bēi	20000
+鹎	bǐ	20000
+鹎	bì	20000
+鹎	pí	20000
+鹎	bān	20000
+鹟	wēng	20000
+鹟	wěng	20000
+鹪鹩	jiāo liáo	30000
+鹪鹩	jiāo liào	30000
+鹪鹩	qiáo liáo	30000
+鹪鹩	qiáo liào	30000
+鸊鷉	pì tī	30000
+鸊鷉	pì sī	30000
+鸊鷉	pì dì	30000
+鸊鷉	pì tì	30000
+鸊鷉	pì tuí	30000
+鸊鷉	bì tī	30000
+鸊鷉	bì sī	30000
+鸊鷉	bì dì	30000
+鸊鷉	bì tì	30000
+鸊鷉	bì tuí	30000
+鸊鷉	mǐ tī	30000
+鸊鷉	mǐ sī	30000
+鹡鸰	jí líng	30000
+鹡鸰	jí lìng	30000
+鹡鸰	jí lǐng	30000
+鹡鸰	jí lián	30000
+鹡鸰	jǐ líng	30000
+鹡鸰	jǐ lìng	30000
+鹡鸰	jǐ lǐng	30000
+鹡鸰	jǐ lián	30000
+鹮	huán	20000
+鹮	qióng	20000
+鹳	guàn	20000
+鹳	huán	20000
+鹭	lù	20000
+鹭	luò	20000
+鹤	hè	20000
+鹤	hú	20000
+鹤	què	20000
+鸥	ōu	20000
+鸥	qū	20000
+燕	yàn	20000
+燕	yān	20000
+雀	què	20000
+雀	qiāo	20000
+雀	qiǎo	20000
+鹃	juān	20000
+鹃	yuàn	20000
+鹊	què	20000
+鹊	xī	20000
+鹊	cuò	20000
+鸦	yā	20000
+鸦	yá	20000
+鸦	yà	20000
+莺	yīng	20000
+鹛	méi	20000
+鹰	yīng	20000
+隼	sǔn	20000
+鸮	xiāo	20000
+鸮	hào	20000
+鸮	háo	20000
+枭	xiāo	20000
+鹞	yào	20000
+鹞	yáo	20000
+鹫	jiù	20000
+鹗	è	20000
+鹈	tí	20000
+鹈	dì	20000
+鹈	tì	20000
+鹈	tuí	20000
+鹕	hú	20000
+鸬	lú	20000
+鸱	chī	20000
+鸱	dī	20000
+鸱	dǐ	20000
+鸱	zhī	20000
+鸷	zhì	20000
+鸷	zhí	20000
+鸸	ér	20000
+鸸	néng	20000
+鸹	guā	20000
+鸺	xiū	20000
+鸺	xù	20000
+鸲	qú	20000
+鸲	jù	20000
+鸲	gōu	20000
+鸲	gòu	20000
+鹁	bó	20000
+鹁	bèi	20000
+鹂	lí	20000
+鹂	lì	20000
+鹄	gǔ	20000
+鹄	hú	20000
+鹄	gào	20000
+鹄	jū	20000
+鹄	gù	20000
+鹇	xián	20000
+鹉	wǔ	20000
+鹦	yīng	20000
+鹧	zhè	20000
+鹧	shù	20000
+鹧	zhù	20000
+鹧	zhē	20000
+鸪	gū	20000
+鸪	gǔ	20000
+鸪	gù	20000
+鸪	kū	20000
+鸵	tuó	20000
+鸵	tā	20000
+鸵	yí	20000
+鸶	sī	20000
+鹙	qiū	20000
+鹚	cí	20000
+鹚	zī	20000
+鹜	wù	20000
+鹜	móu	20000
+鹠	liú	20000
+鹠	liù	20000
+鹠	liǔ	20000
+鹢	yì	20000
+鹣	jiān	20000
+鹥	yī	20000
+鹥	yì	20000
+鹯	zhān	20000
+鹯	dǎn	20000
+鹯	dàn	20000
+鹯	chán	20000
+鹱	hù	20000
+鹱	huò	20000
+鹱	wò	20000
+鹲	méng	20000
+鹲	mēng	20000
+鹲	měng	20000
+鹴	shuāng	20000
+鹴	shuǎng	20000
+鸨	bǎo	20000
+鸨	bǐ	20000
+鸨	pìn	20000
+鸧	cāng	20000
+鸩	zhèn	20000
+鸩	yín	20000
+鸩	yóu	20000
+鸭	yā	20000
+鸭	jiǎ	20000
+鸯	yāng	20000
+鸯	yīng	20000
+鸰	líng	20000
+鸰	lìng	20000
+鸰	lǐng	20000
+鸰	lián	20000
+鸳	yuān	20000
+鸳	yuàn	20000
+鸳	wǎn	20000
+鸳	wān	20000
+鸴	xué	20000
+鸽	gē	20000
+鸽	hé	20000
+鸽	gě	20000
+鸾	luán	20000
+鸾	yì	20000
+鸿	hóng	20000
+鸿	jiāng	20000
+鹅	é	20000
+鹅	wǒ	20000
+鹆	yù	20000
+鹆	gǔ	20000
+鹆	lù	20000
+鹋	miáo	20000
+鹌	ān	20000
+鹌	yǎn	20000
+鹌	yān	20000
+鹍	kūn	20000
+鹍	hún	20000
+鹍	kùn	20000
+鹏	péng	20000
+鹐	qiān	20000
+鹐	xiàn	20000
+鹑	chún	20000
+鹑	xiǎng	20000
+鹒	gēng	20000
+鹔	sù	20000
+鹖	hé	20000
+鹖	è	20000
+鹖	hè	20000
+鹘	gǔ	20000
+鹘	hú	20000
+鹘	gū	20000
+鹘	gú	20000
+麻雀	má què	30000
+喜鹊	xǐ què	30000
+喜鹊	xǐ xī	30000
+喜鹊	xǐ cuò	30000
+喜鹊	xī què	30000
+喜鹊	xī xī	30000
+喜鹊	xī cuò	30000
+喜鹊	chì què	30000
+喜鹊	chì xī	30000
+喜鹊	chì cuò	30000
+乌鸦	wū yā	30000
+乌鸦	wū yá	30000
+乌鸦	wū yà	30000
+乌鸦	wù yā	30000
+乌鸦	wù yá	30000
+乌鸦	wù yà	30000
+燕子	yàn zi	30000
+大雁	dà yàn	30000
+鸿雁	hóng yàn	30000
+鸿雁	jiāng yàn	30000
+丹顶鹤	dān dǐng hè	30000
+丹顶鹤	dān dǐng hú	30000
+丹顶鹤	dān dǐng què	30000
+白鹭	bái lù	30000
+白鹭	bái luò	30000
+白鹭	bó lù	30000
+白鹭	bó luò	30000
+苍鹭	cāng lù	30000
+苍鹭	cāng luò	30000
+夜鹭	yè lù	30000
+夜鹭	yè luò	30000
+池鹭	chí lù	30000
+池鹭	chí luò	30000
+池鹭	tuó lù	30000
+池鹭	tuó luò	30000
+池鹭	chè lù	30000
+池鹭	chè luò	30000
+白鹤	bái hè	30000
+白鹤	bái hú	30000
+白鹤	bái què	30000
+白鹤	bó hè	30000
+白鹤	bó hú	30000
+白鹤	bó què	30000
+黑颈鹤	hēi jǐng hè	30000
+黑颈鹤	hēi jǐng hú	30000
+黑颈鹤	hēi jǐng què	30000
+黑颈鹤	hēi gěng hè	30000
+黑颈鹤	hēi gěng hú	30000
+黑颈鹤	hēi gěng què	30000
+白头鹤	bái tóu hè	30000
+白头鹤	bái tóu hú	30000
+白头鹤	bái tóu què	30000
+沙丘鹤	shā qiū hè	30000
+沙丘鹤	shā qiū hú	30000
+沙丘鹤	shā qiū què	30000
+蓑羽鹤	suō yǔ hè	30000
+蓑羽鹤	suō yǔ hú	30000
+蓑羽鹤	suō yǔ què	30000
+蓑羽鹤	suō hù hè	30000
+蓑羽鹤	suō hù hú	30000
+蓑羽鹤	suō hù què	30000
+蓑羽鹤	suī yǔ hè	30000
+蓑羽鹤	suī yǔ hú	30000
+蓑羽鹤	suī yǔ què	30000
+蓑羽鹤	suī hù hè	30000
+蓑羽鹤	suī hù hú	30000
+蓑羽鹤	suī hù què	30000
+灰鹤	huī hè	30000
+灰鹤	huī hú	30000
+灰鹤	huī què	30000
+鹈鹕	tí hú	30000
+鹈鹕	dì hú	30000
+鹈鹕	tì hú	30000
+鹈鹕	tuí hú	30000
+秃鹫	tū jiù	30000
+苍鹰	cāng yīng	30000
+雀鹰	què yīng	30000
+雀鹰	qiāo yīng	30000
+雀鹰	qiǎo yīng	30000
+松雀鹰	sōng què yīng	30000
+松雀鹰	sōng qiāo yīng	30000
+松雀鹰	sōng qiǎo yīng	30000
+红隼	hóng sǔn	30000
+红隼	gōng sǔn	30000
+游隼	yóu sǔn	30000
+游隼	liú sǔn	30000
+猎隼	liè sǔn	30000
+猎隼	xī sǔn	30000
+猎隼	què sǔn	30000
+燕隼	yàn sǔn	30000
+燕隼	yān sǔn	30000
+灰背隼	huī bèi sǔn	30000
+灰背隼	huī bēi sǔn	30000
+黄爪隼	huáng zhǎo sǔn	30000
+黄爪隼	huáng zhuǎ sǔn	30000
+猫头鹰	māo tóu yīng	30000
+长耳鸮	zhǎng ěr xiāo	30000
+长耳鸮	zhǎng ěr hào	30000
+长耳鸮	zhǎng ěr háo	30000
+长耳鸮	zhǎng réng xiāo	30000
+长耳鸮	zhǎng réng hào	30000
+长耳鸮	zhǎng réng háo	30000
+长耳鸮	cháng ěr xiāo	30000
+长耳鸮	cháng ěr hào	30000
+长耳鸮	cháng ěr háo	30000
+长耳鸮	cháng réng xiāo	30000
+长耳鸮	cháng réng hào	30000
+长耳鸮	cháng réng háo	30000
+短耳鸮	duǎn ěr xiāo	30000
+短耳鸮	duǎn ěr hào	30000
+短耳鸮	duǎn ěr háo	30000
+短耳鸮	duǎn réng xiāo	30000
+短耳鸮	duǎn réng hào	30000
+短耳鸮	duǎn réng háo	30000
+雕鸮	diāo xiāo	30000
+雕鸮	diāo hào	30000
+雕鸮	diāo háo	30000
+领角鸮	lǐng jiǎo xiāo	30000
+领角鸮	lǐng jiǎo hào	30000
+领角鸮	lǐng jiǎo háo	30000
+领角鸮	lǐng jué xiāo	30000
+领角鸮	lǐng jué hào	30000
+领角鸮	lǐng jué háo	30000
+领角鸮	lǐng lù xiāo	30000
+领角鸮	lǐng lù hào	30000
+领角鸮	lǐng lù háo	30000
+领角鸮	lǐng gǔ xiāo	30000
+领角鸮	lǐng gǔ hào	30000
+领角鸮	lǐng gǔ háo	30000
+红角鸮	hóng jiǎo xiāo	30000
+红角鸮	hóng jiǎo hào	30000
+红角鸮	hóng jiǎo háo	30000
+红角鸮	hóng jué xiāo	30000
+红角鸮	hóng jué hào	30000
+红角鸮	hóng jué háo	30000
+红角鸮	hóng lù xiāo	30000
+红角鸮	hóng lù hào	30000
+红角鸮	hóng lù háo	30000
+红角鸮	hóng gǔ xiāo	30000
+红角鸮	hóng gǔ hào	30000
+红角鸮	hóng gǔ háo	30000
+纵纹腹小鸮	zòng wén fù xiǎo xiāo	30000
+纵纹腹小鸮	zòng wén fù xiǎo hào	30000
+纵纹腹小鸮	zòng wén fù xiǎo háo	30000
+纵纹腹小鸮	zòng wèn fù xiǎo xiāo	30000
+纵纹腹小鸮	zòng wèn fù xiǎo hào	30000
+纵纹腹小鸮	zòng wèn fù xiǎo háo	30000
+斑头鸺鹠	bān tóu xiū liú	30000
+斑头鸺鹠	bān tóu xiū liù	30000
+斑头鸺鹠	bān tóu xiū liǔ	30000
+斑头鸺鹠	bān tóu xù liú	30000
+斑头鸺鹠	bān tóu xù liù	30000
+斑头鸺鹠	bān tóu xù liǔ	30000
+斑头鸺鹠	bān tou xiū liú	30000
+斑头鸺鹠	bān tou xiū liù	30000
+斑头鸺鹠	bān tou xiū liǔ	30000
+斑头鸺鹠	bān tou xù liú	30000
+斑头鸺鹠	bān tou xù liù	30000
+斑头鸺鹠	bān tou xù liǔ	30000
+领鸺鹠	lǐng xiū liú	30000
+领鸺鹠	lǐng xiū liù	30000
+领鸺鹠	lǐng xiū liǔ	30000
+领鸺鹠	lǐng xù liú	30000
+领鸺鹠	lǐng xù liù	30000
+领鸺鹠	lǐng xù liǔ	30000
+鹰鸮	yīng xiāo	30000
+鹰鸮	yīng hào	30000
+鹰鸮	yīng háo	30000
+褐鹰鸮	hè yīng xiāo	30000
+褐鹰鸮	hè yīng hào	30000
+褐鹰鸮	hè yīng háo	30000
+仓鸮	cāng xiāo	30000
+仓鸮	cāng hào	30000
+仓鸮	cāng háo	30000
+草鸮	cǎo xiāo	30000
+草鸮	cǎo hào	30000
+草鸮	cǎo háo	30000
+草鸮	zào xiāo	30000
+草鸮	zào hào	30000
+草鸮	zào háo	30000
+杜鹃	dù juān	30000
+杜鹃	dù yuàn	30000
+杜鹃	dǔ juān	30000
+杜鹃	dǔ yuàn	30000
+杜鹃	tú juān	30000
+杜鹃	tú yuàn	30000
+大杜鹃	dà dù juān	30000
+大杜鹃	dà dù yuàn	30000
+大杜鹃	dà dǔ juān	30000
+大杜鹃	dà dǔ yuàn	30000
+大杜鹃	dà tú juān	30000
+大杜鹃	dà tú yuàn	30000
+大杜鹃	dài dù juān	30000
+大杜鹃	dài dù yuàn	30000
+大杜鹃	dài dǔ juān	30000
+大杜鹃	dài dǔ yuàn	30000
+大杜鹃	dài tú juān	30000
+大杜鹃	dài tú yuàn	30000
+四声杜鹃	sì shēng dù juān	30000
+四声杜鹃	sì shēng dù yuàn	30000
+四声杜鹃	sì shēng dǔ juān	30000
+四声杜鹃	sì shēng dǔ yuàn	30000
+四声杜鹃	sì shēng tú juān	30000
+四声杜鹃	sì shēng tú yuàn	30000
+四声杜鹃	sì qìng dù juān	30000
+四声杜鹃	sì qìng dù yuàn	30000
+四声杜鹃	sì qìng dǔ juān	30000
+四声杜鹃	sì qìng dǔ yuàn	30000
+四声杜鹃	sì qìng tú juān	30000
+四声杜鹃	sì qìng tú yuàn	30000
+翠鸟	cuì niǎo	30000
+翠鸟	cuì diǎo	30000
+蓝翡翠	lán fěi cuì	30000
+蓝翡翠	la fěi cuì	30000
+啄木鸟	zhuó mù niǎo	30000
+啄木鸟	zhuó mù diǎo	30000
+啄木鸟	zhòu mù niǎo	30000
+啄木鸟	zhòu mù diǎo	30000
+戴胜	dài shèng	30000
+戴胜	dài xīng	30000
+戴胜	dài qìng	30000
+戴胜	dài shēng	30000
+蜂鸟	fēng niǎo	30000
+蜂鸟	fēng diǎo	30000
+鸵鸟	tuó niǎo	30000
+鸵鸟	tuó diǎo	30000
+鸵鸟	tā niǎo	30000
+鸵鸟	tā diǎo	30000
+鸵鸟	yí niǎo	30000
+鸵鸟	yí diǎo	30000
+企鹅	qǐ é	30000
+企鹅	qǐ wǒ	30000
+信天翁	xìn tiān wēng	30000
+海鸥	hǎi ōu	30000
+海鸥	hǎi qū	30000
+燕鸥	yàn ōu	30000
+燕鸥	yàn qū	30000
+燕鸥	yān ōu	30000
+燕鸥	yān qū	30000
+天鹅	tiān é	30000
+天鹅	tiān wǒ	30000
+疣鼻天鹅	yóu bí tiān é	30000
+疣鼻天鹅	yóu bí tiān wǒ	30000
+疣鼻天鹅	yòu bí tiān é	30000
+疣鼻天鹅	yòu bí tiān wǒ	30000
+小天鹅	xiǎo tiān é	30000
+小天鹅	xiǎo tiān wǒ	30000
+大天鹅	dà tiān é	30000
+大天鹅	dà tiān wǒ	30000
+大天鹅	dài tiān é	30000
+大天鹅	dài tiān wǒ	30000
+大天鹅	tài tiān é	30000
+大天鹅	tài tiān wǒ	30000
+鸳鸯	yuān yāng	30000
+鸳鸯	yuān yīng	30000
+鸳鸯	yuàn yāng	30000
+鸳鸯	yuàn yīng	30000
+鸳鸯	wǎn yāng	30000
+鸳鸯	wǎn yīng	30000
+鸳鸯	wān yāng	30000
+鸳鸯	wān yīng	30000
+绿头鸭	lǜ tóu yā	30000
+绿头鸭	lǜ tóu jiǎ	30000
+绿头鸭	lǜ tou yā	30000
+绿头鸭	lǜ tou jiǎ	30000
+绿头鸭	lù tóu yā	30000
+绿头鸭	lù tóu jiǎ	30000
+绿头鸭	lù tou yā	30000
+绿头鸭	lù tou jiǎ	30000
+斑头雁	bān tóu yàn	30000
+赤麻鸭	chì má yā	30000
+赤麻鸭	chì má jiǎ	30000
+赤麻鸭	chì mā yā	30000
+赤麻鸭	chì mā jiǎ	30000
+罗纹鸭	luó wén yā	30000
+罗纹鸭	luó wén jiǎ	30000
+绿翅鸭	lǜ chì yā	30000
+绿翅鸭	lǜ chì jiǎ	30000
+绿翅鸭	lù chì yā	30000
+绿翅鸭	lù chì jiǎ	30000
+凤头潜鸭	fèng tóu qián yā	30000
+凤头潜鸭	fèng tóu qián jiǎ	30000
+凤头潜鸭	fèng tou qián yā	30000
+凤头潜鸭	fèng tou qián jiǎ	30000
+青头潜鸭	qīng tóu qián yā	30000
+青头潜鸭	qīng tóu qián jiǎ	30000
+青头潜鸭	qīng tou qián yā	30000
+青头潜鸭	qīng tou qián jiǎ	30000
+青头潜鸭	jīng tóu qián yā	30000
+青头潜鸭	jīng tóu qián jiǎ	30000
+青头潜鸭	jīng tou qián yā	30000
+青头潜鸭	jīng tou qián jiǎ	30000
+白眉鸭	bái méi yā	30000
+白眉鸭	bái méi jiǎ	30000
+白眉鸭	bó méi yā	30000
+白眉鸭	bó méi jiǎ	30000
+琵嘴鸭	pí zuǐ yā	30000
+琵嘴鸭	pí zuǐ jiǎ	30000
+针尾鸭	zhēn wěi yā	30000
+针尾鸭	zhēn wěi jiǎ	30000
+针尾鸭	zhēn yǐ yā	30000
+针尾鸭	zhēn yǐ jiǎ	30000
+普通秋沙鸭	pǔ tōng qiū shā yā	30000
+普通秋沙鸭	pǔ tōng qiū shā jiǎ	30000
+普通秋沙鸭	pǔ tōng qiū shà yā	30000
+普通秋沙鸭	pǔ tōng qiū shà jiǎ	30000
+普通秋沙鸭	pǔ tōng qiū suō yā	30000
+普通秋沙鸭	pǔ tōng qiū suō jiǎ	30000
+普通秋沙鸭	pǔ tòng qiū shā yā	30000
+普通秋沙鸭	pǔ tòng qiū shā jiǎ	30000
+普通秋沙鸭	pǔ tòng qiū shà yā	30000
+普通秋沙鸭	pǔ tòng qiū shà jiǎ	30000
+普通秋沙鸭	pǔ tòng qiū suō yā	30000
+普通秋沙鸭	pǔ tòng qiū suō jiǎ	30000
+中华秋沙鸭	zhōng huá qiū shā yā	30000
+中华秋沙鸭	zhōng huá qiū shā jiǎ	30000
+中华秋沙鸭	zhōng huá qiū shà yā	30000
+中华秋沙鸭	zhōng huá qiū shà jiǎ	30000
+中华秋沙鸭	zhōng huá qiū suō yā	30000
+中华秋沙鸭	zhōng huá qiū suō jiǎ	30000
+红嘴鸥	hóng zuǐ ōu	30000
+红嘴鸥	hóng zuǐ qū	30000
+红嘴鸥	gōng zuǐ ōu	30000
+红嘴鸥	gōng zuǐ qū	30000
+黑尾鸥	hēi wěi ōu	30000
+黑尾鸥	hēi wěi qū	30000
+黑尾鸥	hēi yǐ ōu	30000
+黑尾鸥	hēi yǐ qū	30000
+银鸥	yín ōu	30000
+银鸥	yín qū	30000
+白尾海雕	bái wěi hǎi diāo	30000
+白尾海雕	bái yǐ hǎi diāo	30000
+白尾海雕	bó wěi hǎi diāo	30000
+白尾海雕	bó yǐ hǎi diāo	30000
+白腹海雕	bái fù hǎi diāo	30000
+白腹海雕	bó fù hǎi diāo	30000
+金雕	jīn diāo	30000
+金雕	jìn diāo	30000
+乌雕	wū diāo	30000
+乌雕	wù diāo	30000
+草原雕	cǎo yuán diāo	30000
+草原雕	zào yuán diāo	30000
+白肩雕	bái jiān diāo	30000
+白肩雕	bái xián diāo	30000
+白肩雕	bó jiān diāo	30000
+白肩雕	bó xián diāo	30000
+蛇雕	shé diāo	30000
+蛇雕	yí diāo	30000
+蛇雕	tuó diāo	30000
+蛇雕	chí diāo	30000
+凤头鹰	fèng tóu yīng	30000
+凤头鹰	fèng tou yīng	30000
+赤腹鹰	chì fù yīng	30000
+日本松雀鹰	rì běn sōng què yīng	30000
+日本松雀鹰	rì běn sōng qiāo yīng	30000
+日本松雀鹰	rì běn sōng qiǎo yīng	30000
+日本松雀鹰	rì bēn sōng què yīng	30000
+日本松雀鹰	rì bēn sōng qiāo yīng	30000
+日本松雀鹰	rì bēn sōng qiǎo yīng	30000
+白尾鹞	bái wěi yào	30000
+白尾鹞	bái wěi yáo	30000
+白尾鹞	bái yǐ yào	30000
+白尾鹞	bái yǐ yáo	30000
+白尾鹞	bó wěi yào	30000
+白尾鹞	bó wěi yáo	30000
+白尾鹞	bó yǐ yào	30000
+白尾鹞	bó yǐ yáo	30000
+鹊鹞	què yào	30000
+鹊鹞	què yáo	30000
+鹊鹞	xī yào	30000
+鹊鹞	xī yáo	30000
+鹊鹞	cuò yào	30000
+鹊鹞	cuò yáo	30000
+黑鸢	hēi yuān	30000
+白腹鹞	bái fù yào	30000
+白腹鹞	bái fù yáo	30000
+白腹鹞	bó fù yào	30000
+白腹鹞	bó fù yáo	30000
+黑耳鸢	hēi ěr yuān	30000
+黑耳鸢	hēi réng yuān	30000
+栗鸢	lì yuān	30000
+栗鸢	liè yuān	30000
+鸢	yuān	20000
+鸬鹚	lú cí	30000
+鸬鹚	lú zī	30000
+普通鸬鹚	pǔ tōng lú cí	30000
+普通鸬鹚	pǔ tōng lú zī	30000
+普通鸬鹚	pǔ tòng lú cí	30000
+普通鸬鹚	pǔ tòng lú zī	30000
+海鸬鹚	hǎi lú cí	30000
+海鸬鹚	hǎi lú zī	30000
+白鹈鹕	bái tí hú	30000
+白鹈鹕	bái dì hú	30000
+白鹈鹕	bái tì hú	30000
+白鹈鹕	bái tuí hú	30000
+白鹈鹕	bó tí hú	30000
+白鹈鹕	bó dì hú	30000
+白鹈鹕	bó tì hú	30000
+白鹈鹕	bó tuí hú	30000
+卷羽鹈鹕	juǎn yǔ tí hú	30000
+卷羽鹈鹕	juǎn yǔ dì hú	30000
+卷羽鹈鹕	juǎn yǔ tì hú	30000
+卷羽鹈鹕	juǎn yǔ tuí hú	30000
+卷羽鹈鹕	juǎn hù tí hú	30000
+卷羽鹈鹕	juǎn hù dì hú	30000
+卷羽鹈鹕	juǎn hù tì hú	30000
+卷羽鹈鹕	juǎn hù tuí hú	30000
+卷羽鹈鹕	juàn yǔ tí hú	30000
+卷羽鹈鹕	juàn yǔ dì hú	30000
+卷羽鹈鹕	juàn yǔ tì hú	30000
+卷羽鹈鹕	juàn yǔ tuí hú	30000
+斑嘴鹈鹕	bān zuǐ tí hú	30000
+斑嘴鹈鹕	bān zuǐ dì hú	30000
+斑嘴鹈鹕	bān zuǐ tì hú	30000
+斑嘴鹈鹕	bān zuǐ tuí hú	30000
+东方白鹳	dōng fāng bái guàn	30000
+东方白鹳	dōng fāng bái huán	30000
+东方白鹳	dōng fāng bó guàn	30000
+东方白鹳	dōng fāng bó huán	30000
+东方白鹳	dōng fáng bái guàn	30000
+东方白鹳	dōng fáng bái huán	30000
+东方白鹳	dōng fáng bó guàn	30000
+东方白鹳	dōng fáng bó huán	30000
+东方白鹳	dōng fǎng bái guàn	30000
+东方白鹳	dōng fǎng bái huán	30000
+东方白鹳	dōng fǎng bó guàn	30000
+东方白鹳	dōng fǎng bó huán	30000
+黑鹳	hēi guàn	30000
+黑鹳	hēi huán	30000
+白琵鹭	bái pí lù	30000
+白琵鹭	bái pí luò	30000
+白琵鹭	bó pí lù	30000
+白琵鹭	bó pí luò	30000
+黑脸琵鹭	hēi liǎn pí lù	30000
+黑脸琵鹭	hēi liǎn pí luò	30000
+朱鹮	zhū huán	30000
+朱鹮	zhū qióng	30000
+朱鹮	shū huán	30000
+朱鹮	shū qióng	30000
+彩鹮	cǎi huán	30000
+彩鹮	cǎi qióng	30000
+火烈鸟	huǒ liè niǎo	30000
+火烈鸟	huǒ liè diǎo	30000
+火烈鸟	huō liè niǎo	30000
+火烈鸟	huō liè diǎo	30000
+大红鹳	dà hóng guàn	30000
+大红鹳	dà hóng huán	30000
+非洲鸵鸟	fēi zhōu tuó niǎo	30000
+非洲鸵鸟	fēi zhōu tuó diǎo	30000
+非洲鸵鸟	fēi zhōu tā niǎo	30000
+非洲鸵鸟	fēi zhōu tā diǎo	30000
+非洲鸵鸟	fēi zhōu yí niǎo	30000
+非洲鸵鸟	fēi zhōu yí diǎo	30000
+非洲鸵鸟	fěi zhōu tuó niǎo	30000
+非洲鸵鸟	fěi zhōu tuó diǎo	30000
+非洲鸵鸟	fěi zhōu tā niǎo	30000
+非洲鸵鸟	fěi zhōu tā diǎo	30000
+非洲鸵鸟	fěi zhōu yí niǎo	30000
+非洲鸵鸟	fěi zhōu yí diǎo	30000
+鸸鹋	ér miáo	30000
+鸸鹋	néng miáo	30000
+鹤鸵	hè tuó	30000
+鹤鸵	hè tā	30000
+鹤鸵	hè yí	30000
+鹤鸵	hú tuó	30000
+鹤鸵	hú tā	30000
+鹤鸵	hú yí	30000
+鹤鸵	què tuó	30000
+鹤鸵	què tā	30000
+鹤鸵	què yí	30000
+几维鸟	jǐ wéi niǎo	30000
+几维鸟	jǐ wéi diǎo	30000
+几维鸟	jī wéi niǎo	30000
+几维鸟	jī wéi diǎo	30000
+鹦鹉	yīng wǔ	30000
+虎皮鹦鹉	hǔ pí yīng wǔ	30000
+虎皮鹦鹉	hù pí yīng wǔ	30000
+玄凤鹦鹉	xuán fèng yīng wǔ	30000
+玄凤鹦鹉	xuàn fèng yīng wǔ	30000
+牡丹鹦鹉	mǔ dān yīng wǔ	30000
+金刚鹦鹉	jīn gāng yīng wǔ	30000
+金刚鹦鹉	jìn gāng yīng wǔ	30000
+凤头鹦鹉	fèng tóu yīng wǔ	30000
+凤头鹦鹉	fèng tou yīng wǔ	30000
+原鸡	yuán jī	30000
+雉鸡	zhì jī	30000
+雉鸡	kǎi jī	30000
+雉鸡	yǐ jī	30000
+雉鸡	sì jī	30000
+环颈雉	huán jǐng zhì	30000
+环颈雉	huán jǐng kǎi	30000
+环颈雉	huán jǐng yǐ	30000
+环颈雉	huán jǐng sì	30000
+环颈雉	huán gěng zhì	30000
+环颈雉	huán gěng kǎi	30000
+环颈雉	huán gěng yǐ	30000
+环颈雉	huán gěng sì	30000
+红腹锦鸡	hóng fù jǐn jī	30000
+红腹锦鸡	gōng fù jǐn jī	30000
+白鹇	bái xián	30000
+白鹇	bó xián	30000
+蓝马鸡	lán mǎ jī	30000
+蓝马鸡	la mǎ jī	30000
+褐马鸡	hè mǎ jī	30000
+乌鸡	wū jī	30000
+乌鸡	wù jī	30000
+火鸡	huǒ jī	30000
+火鸡	huō jī	30000
+孔雀	kǒng què	30000
+绿孔雀	lǜ kǒng què	30000
+绿孔雀	lù kǒng què	30000
+蓝孔雀	lán kǒng què	30000
+蓝孔雀	la kǒng què	30000
+画眉	huà méi	30000
+八哥	bā gē	30000
+八哥	bá gē	30000
+鹩哥	liáo gē	30000
+鹩哥	liào gē	30000
+伯劳	bó láo	30000
+棕背伯劳	zōng bèi bó láo	30000
+棕背伯劳	zōng bēi bó láo	30000
+红尾伯劳	hóng wěi bó láo	30000
+红尾伯劳	hóng yǐ bó láo	30000
+红尾伯劳	gōng wěi bó láo	30000
+红尾伯劳	gōng yǐ bó láo	30000
+暗绿绣眼鸟	àn lǜ xiù yǎn niǎo	30000
+暗绿绣眼鸟	àn lǜ xiù yǎn diǎo	30000
+暗绿绣眼鸟	àn lǜ xiù wěn niǎo	30000
+暗绿绣眼鸟	àn lǜ xiù wěn diǎo	30000
+绣眼鸟	xiù yǎn niǎo	30000
+绣眼鸟	xiù yǎn diǎo	30000
+绣眼鸟	xiù wěn niǎo	30000
+绣眼鸟	xiù wěn diǎo	30000
+柳莺	liǔ yīng	30000
+黄眉柳莺	huáng méi liǔ yīng	30000
+黄腰柳莺	huáng yāo liǔ yīng	30000
+树麻雀	shù má què	30000
+山麻雀	shān má què	30000
+金翅雀	jīn chì què	30000
+金翅雀	jīn chì qiāo	30000
+金翅雀	jīn chì qiǎo	30000
+金翅雀	jìn chì què	30000
+金翅雀	jìn chì qiāo	30000
+金翅雀	jìn chì qiǎo	30000
+凤头百灵	fèng tóu bǎi líng	30000
+凤头百灵	fèng tóu bó líng	30000
+凤头百灵	fèng tóu mò líng	30000
+凤头百灵	fèng tou bǎi líng	30000
+凤头百灵	fèng tou bó líng	30000
+凤头百灵	fèng tou mò líng	30000
+云雀	yún què	30000
+百灵	bǎi líng	30000
+百灵	bó líng	30000
+百灵	mò líng	30000
+黄鹂	huáng lí	30000
+黄鹂	huáng lì	30000
+黑枕黄鹂	hēi zhěn huáng lí	30000
+黑枕黄鹂	hēi zhěn huáng lì	30000
+黑枕黄鹂	hēi chén huáng lí	30000
+黑枕黄鹂	hēi chén huáng lì	30000
+红胁蓝尾鸲	hóng xié lán wěi qú	30000
+红胁蓝尾鸲	hóng xié lán wěi jù	30000
+红胁蓝尾鸲	hóng xié lán wěi gōu	30000
+红胁蓝尾鸲	hóng xié lán wěi gòu	30000
+红胁蓝尾鸲	hóng xié lán yǐ qú	30000
+红胁蓝尾鸲	hóng xié lán yǐ jù	30000
+红胁蓝尾鸲	hóng xié lán yǐ gōu	30000
+红胁蓝尾鸲	hóng xié lán yǐ gòu	30000
+红胁蓝尾鸲	hóng xié la wěi qú	30000
+红胁蓝尾鸲	hóng xié la wěi jù	30000
+红胁蓝尾鸲	hóng xié la wěi gōu	30000
+红胁蓝尾鸲	hóng xié la wěi gòu	30000
+红尾水鸲	hóng wěi shuǐ qú	30000
+红尾水鸲	hóng wěi shuǐ jù	30000
+红尾水鸲	hóng wěi shuǐ gōu	30000
+红尾水鸲	hóng wěi shuǐ gòu	30000
+红尾水鸲	hóng yǐ shuǐ qú	30000
+红尾水鸲	hóng yǐ shuǐ jù	30000
+红尾水鸲	hóng yǐ shuǐ gōu	30000
+红尾水鸲	hóng yǐ shuǐ gòu	30000
+红尾水鸲	gōng wěi shuǐ qú	30000
+红尾水鸲	gōng wěi shuǐ jù	30000
+红尾水鸲	gōng wěi shuǐ gōu	30000
+红尾水鸲	gōng wěi shuǐ gòu	30000
+北红尾鸲	běi hóng wěi qú	30000
+北红尾鸲	běi hóng wěi jù	30000
+北红尾鸲	běi hóng wěi gōu	30000
+北红尾鸲	běi hóng wěi gòu	30000
+北红尾鸲	běi hóng yǐ qú	30000
+北红尾鸲	běi hóng yǐ jù	30000
+北红尾鸲	běi hóng yǐ gōu	30000
+北红尾鸲	běi hóng yǐ gòu	30000
+北红尾鸲	běi gōng wěi qú	30000
+北红尾鸲	běi gōng wěi jù	30000
+北红尾鸲	běi gōng wěi gōu	30000
+北红尾鸲	běi gōng wěi gòu	30000
+鹊鸲	què qú	30000
+鹊鸲	què jù	30000
+鹊鸲	què gōu	30000
+鹊鸲	què gòu	30000
+鹊鸲	xī qú	30000
+鹊鸲	xī jù	30000
+鹊鸲	xī gōu	30000
+鹊鸲	xī gòu	30000
+鹊鸲	cuò qú	30000
+鹊鸲	cuò jù	30000
+鹊鸲	cuò gōu	30000
+鹊鸲	cuò gòu	30000
+白鹡鸰	bái jí líng	30000
+白鹡鸰	bái jí lìng	30000
+白鹡鸰	bái jí lǐng	30000
+白鹡鸰	bái jí lián	30000
+白鹡鸰	bái jǐ líng	30000
+白鹡鸰	bái jǐ lìng	30000
+白鹡鸰	bái jǐ lǐng	30000
+白鹡鸰	bái jǐ lián	30000
+白鹡鸰	bó jí líng	30000
+白鹡鸰	bó jí lìng	30000
+白鹡鸰	bó jí lǐng	30000
+白鹡鸰	bó jí lián	30000
+黄鹡鸰	huáng jí líng	30000
+黄鹡鸰	huáng jí lìng	30000
+黄鹡鸰	huáng jí lǐng	30000
+黄鹡鸰	huáng jí lián	30000
+黄鹡鸰	huáng jǐ líng	30000
+黄鹡鸰	huáng jǐ lìng	30000
+黄鹡鸰	huáng jǐ lǐng	30000
+黄鹡鸰	huáng jǐ lián	30000
+灰鹡鸰	huī jí líng	30000
+灰鹡鸰	huī jí lìng	30000
+灰鹡鸰	huī jí lǐng	30000
+灰鹡鸰	huī jí lián	30000
+灰鹡鸰	huī jǐ líng	30000
+灰鹡鸰	huī jǐ lìng	30000
+灰鹡鸰	huī jǐ lǐng	30000
+灰鹡鸰	huī jǐ lián	30000
+红点颏	hóng diǎn kē	30000
+红点颏	hóng diǎn ké	30000
+红点颏	gōng diǎn kē	30000
+红点颏	gōng diǎn ké	30000
+蓝喉歌鸲	lán hóu gē qú	30000
+蓝喉歌鸲	lán hóu gē jù	30000
+蓝喉歌鸲	lán hóu gē gōu	30000
+蓝喉歌鸲	lán hóu gē gòu	30000
+蓝喉歌鸲	la hóu gē qú	30000
+蓝喉歌鸲	la hóu gē jù	30000
+蓝喉歌鸲	la hóu gē gōu	30000
+蓝喉歌鸲	la hóu gē gòu	30000
+白眉姬鹟	bái méi jī wēng	30000
+白眉姬鹟	bái méi jī wěng	30000
+白眉姬鹟	bái méi yí wēng	30000
+白眉姬鹟	bái méi yí wěng	30000
+白眉姬鹟	bó méi jī wēng	30000
+白眉姬鹟	bó méi jī wěng	30000
+白眉姬鹟	bó méi yí wēng	30000
+白眉姬鹟	bó méi yí wěng	30000
+黄眉姬鹟	huáng méi jī wēng	30000
+黄眉姬鹟	huáng méi jī wěng	30000
+黄眉姬鹟	huáng méi yí wēng	30000
+黄眉姬鹟	huáng méi yí wěng	30000
+北灰鹟	běi huī wēng	30000
+北灰鹟	běi huī wěng	30000
+北灰鹟	bèi huī wēng	30000
+北灰鹟	bèi huī wěng	30000
+乌鸫	wū dōng	30000
+乌鸫	wù dōng	30000
+灰背鸫	huī bèi dōng	30000
+灰背鸫	huī bēi dōng	30000
+斑鸫	bān dōng	30000
+红尾鸫	hóng wěi dōng	30000
+红尾鸫	hóng yǐ dōng	30000
+红尾鸫	gōng wěi dōng	30000
+红尾鸫	gōng yǐ dōng	30000
+虎斑地鸫	hǔ bān dì dōng	30000
+虎斑地鸫	hǔ bān de dōng	30000
+虎斑地鸫	hù bān dì dōng	30000
+虎斑地鸫	hù bān de dōng	30000
+紫啸鸫	zǐ xiào dōng	30000
+相思鸟	xiāng sī niǎo	30000
+红嘴相思鸟	hóng zuǐ xiāng sī niǎo	30000
+红嘴相思鸟	gōng zuǐ xiāng sī niǎo	30000
+银耳相思鸟	yín ěr xiāng sī niǎo	30000
+银耳相思鸟	yín réng xiāng sī niǎo	30000
+白头鹎	bái tóu bēi	30000
+白头鹎	bái tóu bǐ	30000
+白头鹎	bái tóu bì	30000
+白头鹎	bái tóu pí	30000
+白头鹎	bái tóu bān	30000
+红耳鹎	hóng ěr bēi	30000
+红耳鹎	hóng ěr bǐ	30000
+红耳鹎	hóng ěr bì	30000
+红耳鹎	hóng ěr pí	30000
+红耳鹎	hóng ěr bān	30000
+红耳鹎	hóng réng bēi	30000
+红耳鹎	hóng réng bǐ	30000
+红耳鹎	hóng réng bì	30000
+红耳鹎	hóng réng pí	30000
+红耳鹎	hóng réng bān	30000
+红耳鹎	gōng ěr bēi	30000
+红耳鹎	gōng ěr bǐ	30000
+黄臀鹎	huáng tún bēi	30000
+黄臀鹎	huáng tún bǐ	30000
+黄臀鹎	huáng tún bì	30000
+黄臀鹎	huáng tún pí	30000
+黄臀鹎	huáng tún bān	30000
+家燕	jiā yàn	30000
+金腰燕	jīn yāo yàn	30000
+金腰燕	jīn yāo yān	30000
+金腰燕	jìn yāo yàn	30000
+金腰燕	jìn yāo yān	30000
+雨燕	yǔ yàn	30000
+楼燕	lóu yàn	30000
+楼燕	lóu yān	30000
+夜鹰	yè yīng	30000
+普通夜鹰	pǔ tōng yè yīng	30000
+普通夜鹰	pǔ tòng yè yīng	30000
+大斑啄木鸟	dà bān zhuó mù niǎo	30000
+大斑啄木鸟	dà bān zhuó mù diǎo	30000
+大斑啄木鸟	dà bān zhòu mù niǎo	30000
+大斑啄木鸟	dà bān zhòu mù diǎo	30000
+大斑啄木鸟	dài bān zhuó mù niǎo	30000
+大斑啄木鸟	dài bān zhuó mù diǎo	30000
+大斑啄木鸟	dài bān zhòu mù niǎo	30000
+大斑啄木鸟	dài bān zhòu mù diǎo	30000
+大斑啄木鸟	tài bān zhuó mù niǎo	30000
+大斑啄木鸟	tài bān zhuó mù diǎo	30000
+大斑啄木鸟	tài bān zhòu mù niǎo	30000
+大斑啄木鸟	tài bān zhòu mù diǎo	30000
+灰头绿啄木鸟	huī tóu lǜ zhuó mù niǎo	30000
+灰头绿啄木鸟	huī tóu lǜ zhuó mù diǎo	30000
+灰头绿啄木鸟	huī tóu lǜ zhòu mù niǎo	30000
+灰头绿啄木鸟	huī tóu lǜ zhòu mù diǎo	30000
+灰头绿啄木鸟	huī tóu lù zhuó mù niǎo	30000
+灰头绿啄木鸟	huī tóu lù zhuó mù diǎo	30000
+灰头绿啄木鸟	huī tóu lù zhòu mù niǎo	30000
+灰头绿啄木鸟	huī tóu lù zhòu mù diǎo	30000
+灰头绿啄木鸟	huī tou lǜ zhuó mù niǎo	30000
+灰头绿啄木鸟	huī tou lǜ zhuó mù diǎo	30000
+灰头绿啄木鸟	huī tou lǜ zhòu mù niǎo	30000
+灰头绿啄木鸟	huī tou lǜ zhòu mù diǎo	30000
+蚁鴷	yǐ liè	30000
