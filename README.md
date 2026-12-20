@@ -4,7 +4,7 @@
 
 行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
-**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
+**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。release 签名的 APK 在 [Releases](https://github.com/Yongzhaooo/rime-flow/releases/latest) 下载。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
 
 ## 桌面端快速开始
 
@@ -25,6 +25,27 @@ python3 -B examples/check.py
 `tools/bootstrap.py` 下载并校验固定的万象 18.4.0 词典和 cspell software-terms 词表，生成 Git 忽略的 `private/english.tsv` 和 `private/pinyin.tsv`；可用 `--wanxiang-dir`、`--wanxiang-zip`、`--cspell-dir` 复用本地文件，`--with-grammar` 同时下载万象 LTS 语法模型。安装、升级、卸载、Windows 小狼毫和 Fcitx5 的细节见[构建与安装](docs/setup.md)。
 
 Windows 上可把 `python3` 换成 `py -3`，可执行文件为 `target/release/mixed-query.exe`。
+
+## 让 AI 助手安装
+
+把下面这段发给能操作终端的 AI 助手，它会按仓库文档在本机装好、部署并验证。桌面端需要一份万象 18.4.0 的用户目录；安装器只改 Rime 用户目录，不改系统文件。
+
+桌面端（Linux Fcitx5 或 Windows 小狼毫）：
+
+```text
+请阅读 https://github.com/Yongzhaooo/rime-flow 的 README.md 和 docs/setup.md，帮我在本机安装并启用「行云输入法」（Rime 混输插件）。
+先确认我的系统、已安装的 Rime 前端（Fcitx5 或小狼毫）和万象用户目录，备份要改动的配置；不要覆盖已有的个人词表、用户词典、自定义补丁和皮肤。
+按文档运行 tools/bootstrap.py、安装 Python 依赖、构建插件，用 tools/install.py install 安装，然后重新部署并验证：输入 bangwocheckyixia 后按空格应得到“帮我 check 一下”。
+装完告诉我改了哪些文件、备份位置和回滚命令。遇到失败先检查日志并说明原因，不要修改上游仓库，也不要推送。
+```
+
+Android（手机开启 USB 调试并连接电脑）：
+
+```text
+请阅读 https://github.com/Yongzhaooo/rime-flow 的 android/README.md，用 adb 帮我在手机上安装并配置「行云输入法」。
+先确认设备序列号、当前默认输入法和已有的 Rime 数据。按文档安装 Releases 里的 release 签名 APK，推送万象配置、混输插件和语音模型，授予录音和通知权限，并设为默认输入法。
+手机上已有个人词表、用户词典或自定义配置时，先备份并走升级流程，不要卸载或清空应用数据。装完列出应用版本、APK 的 SHA-256 和默认输入法状态，并告诉我要自己验证什么。
+```
 
 ## 实际例子
 
