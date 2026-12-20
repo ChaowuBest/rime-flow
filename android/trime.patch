@@ -496,18 +496,10 @@ index 7d26716..d56c99b 100644
          val padding = dp(fg.padding)
          image.padding = padding
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-index 92ea752..2ea0810 100644
+index 92ea752..08f5349 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-@@ -6,6 +6,7 @@
- package com.osfans.trime.ime.core
- 
- import android.annotation.SuppressLint
-+import android.graphics.Color
- import android.os.Build
- import android.view.ContextThemeWrapper
- import android.view.View
-@@ -18,6 +19,7 @@ import androidx.core.content.ContextCompat
+@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
  import androidx.core.view.ViewCompat
  import androidx.core.view.updateLayoutParams
  import androidx.lifecycle.lifecycleScope
@@ -515,7 +507,7 @@ index 92ea752..2ea0810 100644
  import com.osfans.trime.core.CompositionProto
  import com.osfans.trime.core.RimeMessage
  import com.osfans.trime.daemon.RimeSession
-@@ -29,6 +31,7 @@ import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
+@@ -29,6 +30,7 @@ import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
  import com.osfans.trime.ime.broadcast.InputBroadcastReceiver
  import com.osfans.trime.ime.broadcast.InputBroadcaster
  import com.osfans.trime.ime.candidates.compact.CompactCandidateDelegate
@@ -523,7 +515,7 @@ index 92ea752..2ea0810 100644
  import com.osfans.trime.ime.candidates.popup.PopupCandidatesMode
  import com.osfans.trime.ime.composition.PreeditDelegate
  import com.osfans.trime.ime.keyboard.CommonKeyboardActionListener
-@@ -36,6 +39,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
+@@ -36,6 +38,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
  import com.osfans.trime.ime.keyboard.KeyboardWindow
  import com.osfans.trime.ime.popup.PopupDelegate
  import com.osfans.trime.ime.symbol.LiquidWindow
@@ -531,7 +523,7 @@ index 92ea752..2ea0810 100644
  import com.osfans.trime.ime.window.BoardWindowManager
  import kotlinx.coroutines.Job
  import kotlinx.coroutines.launch
-@@ -46,11 +50,13 @@ import org.kodein.di.bindInstance
+@@ -46,11 +49,13 @@ import org.kodein.di.bindInstance
  import org.kodein.di.bindSingleton
  import org.kodein.di.instance
  import splitties.dimensions.dp
@@ -545,14 +537,16 @@ index 92ea752..2ea0810 100644
  import splitties.views.dsl.constraintlayout.constraintLayout
  import splitties.views.dsl.constraintlayout.endOfParent
  import splitties.views.dsl.constraintlayout.endToStartOf
-@@ -93,10 +99,43 @@ class InputView(
+@@ -93,10 +98,47 @@ class InputView(
              setOnClickListener(placeholderListener)
          }
  
 +    private val bottomImeSwitch =
 +        imageView {
 +            setImageResource(R.drawable.ic_baseline_keyboard_24)
-+            setColorFilter(Color.parseColor("#5f6368"))
++            scaleType = ImageView.ScaleType.FIT_CENTER
++            setPadding(dp(13), dp(13), dp(13), dp(13))
++            setColorFilter(scope.colors.keySymbolColor)
 +            contentDescription = "切换输入法"
 +            setOnClickListener { inputMethodManager.showInputMethodPicker() }
 +            setOnLongClickListener {
@@ -564,7 +558,9 @@ index 92ea752..2ea0810 100644
 +    private val bottomClipboard =
 +        imageView {
 +            setImageResource(R.drawable.ic_clipboard_24)
-+            setColorFilter(Color.parseColor("#5f6368"))
++            scaleType = ImageView.ScaleType.FIT_CENTER
++            setPadding(dp(13), dp(13), dp(13), dp(13))
++            setColorFilter(scope.colors.keySymbolColor)
 +            contentDescription = "剪贴板"
 +            setOnClickListener { windowManager.attachWindow(ClipboardWindow(di)) }
 +        }
@@ -574,17 +570,17 @@ index 92ea752..2ea0810 100644
 -            isFocusable = false
 -            setOnClickListener(placeholderListener)
 +        constraintLayout {
-+            setBackgroundColor(Color.WHITE)
++            setBackgroundColor(scope.colors.keyboardBackColor)
 +            add(
 +                bottomImeSwitch,
-+                lParams(dp(44), dp(44)) {
++                lParams(dp(46), dp(46)) {
 +                    startOfParent()
 +                    centerVertically()
 +                },
 +            )
 +            add(
 +                bottomClipboard,
-+                lParams(dp(44), dp(44)) {
++                lParams(dp(46), dp(46)) {
 +                    endOfParent()
 +                    centerVertically()
 +                },
@@ -592,7 +588,7 @@ index 92ea752..2ea0810 100644
          }
  
      private val updateWindowViewHeightJob: Job
-@@ -115,6 +154,7 @@ class InputView(
+@@ -115,6 +157,7 @@ class InputView(
          bindSingleton { CommonKeyboardActionListener(di) }
          bindSingleton { BoardWindowManager(di) }
          bindSingleton { InputBarDelegate(di) }
@@ -600,7 +596,7 @@ index 92ea752..2ea0810 100644
          bindSingleton { CompactCandidateDelegate(di) }
          bindSingleton { KeyboardWindow(di) }
          bindSingleton { LiquidWindow(di) }
-@@ -126,6 +166,7 @@ class InputView(
+@@ -126,6 +169,7 @@ class InputView(
      private val preedit: PreeditDelegate by instance()
      private val windowManager: BoardWindowManager by instance()
      private val inputBar: InputBarDelegate by instance()
@@ -608,7 +604,17 @@ index 92ea752..2ea0810 100644
      private val keyboardWindow: KeyboardWindow by instance()
      private val liquidWindow: LiquidWindow by instance()
  
-@@ -203,6 +244,13 @@ class InputView(
+@@ -168,6 +212,9 @@ class InputView(
+     /** Restyles colors after a scheme switch without rebuilding the view tree. */
+     fun refreshColors() {
+         keyboardBackground.imageDrawable = scope.drawable("keyboard_background")
++        bottomPaddingSpace.setBackgroundColor(scope.colors.keyboardBackColor)
++        bottomImeSwitch.setColorFilter(scope.colors.keySymbolColor)
++        bottomClipboard.setColorFilter(scope.colors.keySymbolColor)
+         popup.refreshColors()
+         keyboardWindow.refreshColors()
+         inputBar.refreshColors()
+@@ -203,6 +250,13 @@ class InputView(
                          centerHorizontally()
                      },
                  )
@@ -622,16 +628,16 @@ index 92ea752..2ea0810 100644
                  add(
                      leftPaddingSpace,
                      lParams {
-@@ -273,7 +321,7 @@ class InputView(
+@@ -273,7 +327,7 @@ class InputView(
  
      private fun updateKeyboardSize() {
          bottomPaddingSpace.updateLayoutParams {
 -            height = keyboardBottomPaddingPx
-+            height = maxOf(keyboardBottomPaddingPx, dp(40))
++            height = maxOf(keyboardBottomPaddingPx, dp(38))
          }
          val sidePadding = keyboardSidePaddingPx
          val unset = LayoutParams.UNSET
-@@ -376,11 +424,14 @@ class InputView(
+@@ -376,11 +430,14 @@ class InputView(
      @RequiresApi(Build.VERSION_CODES.R)
      fun handleInlineSuggestions(response: InlineSuggestionsResponse): Boolean = inputBar.handleInlineSuggestions(response)
  
