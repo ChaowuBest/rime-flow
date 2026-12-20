@@ -10,6 +10,7 @@
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx-utils/unixfd.h>
+#include <fcitx-utils/utf8.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addoninstance.h>
 #include <fcitx/addonmanager.h>
@@ -89,6 +90,7 @@ public:
 private:
     enum class State { Idle, Recording, Recognizing, Confirming, Failed };
     static constexpr int Whole = -1, Dropped = -1;
+    static constexpr size_t MaxEditableLength = 20; // Unicode code points in the original final
 
     struct Piece {
         std::vector<std::string> options; // what was recognized, then replacements
@@ -101,6 +103,8 @@ private:
             return options.size() > 1 || std::isalnum(c) || (c >= 0xe4 && c <= 0xe9);
         }
     };
+
+    bool editable() const { return state_ == State::Confirming && finalLength_ <= MaxEditableLength; }
 
     void key(KeyEvent &event) {
         auto *box = event.inputContext();
@@ -136,12 +140,12 @@ private:
             }
             return event.filterAndAccept();
         }
-        if (state_ == State::Confirming && revise(event.key())) {
+        if (editable() && revise(event.key())) {
             return event.filterAndAccept();
         }
         if (state_ == State::Confirming &&
             (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
-             event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
+             event.key().check(FcitxKey_KP_Enter) || (editable() && event.key().check(FcitxKey_1)))) {
             const auto text = sentence();
             send("accept", text);
             clear();
@@ -186,7 +190,7 @@ private:
         } else {
             return false;
         }
-        draw();
+        draw(false); // same options, only the selection changed
         return true;
     }
 
@@ -223,6 +227,7 @@ private:
     void clear() {
         state_ = State::Idle;
         pieces_.clear();
+        finalLength_ = 0;
         focus_ = Whole;
         if (auto *box = box_.get()) {
             box->inputPanel().reset();
@@ -255,10 +260,9 @@ private:
         }
         const auto kind = line.substr(0, first);
         const auto id = line.substr(first + 1, second - first - 1);
-        const std::string text(line.substr(second + 1));
         if (kind == "choices") {
-            if (state_ == State::Confirming && id == std::to_string(id_) && focus_ == Whole) {
-                pieces_ = split(text);
+            if (editable() && id == std::to_string(id_) && focus_ == Whole) {
+                pieces_ = split(line.substr(second + 1));
             }
             return;
         }
@@ -266,6 +270,7 @@ private:
         if (!waiting || !box_.get() || (id != std::to_string(id_) && id != "0")) {
             return;
         }
+        const std::string text(line.substr(second + 1));
         if (kind == "recording") {
             show("正在听…"); // only now is the microphone really open
         } else if (kind == "partial") {
@@ -282,12 +287,13 @@ private:
 
     void confirm(const std::string &text) {
         state_ = State::Confirming;
+        finalLength_ = utf8::length(text);
         pieces_ = {Piece{{text}}}; // the words follow in a "choices" message
         focus_ = Whole;
         draw();
     }
 
-    static std::vector<Piece> split(const std::string &fields) {
+    static std::vector<Piece> split(std::string_view fields) {
         std::vector<Piece> pieces(1, Piece{{""}});
         for (const char c : fields) {
             if (c == '\t') {
@@ -312,24 +318,33 @@ private:
 
     // Either the whole sentence as the only candidate, or the sentence with the current word
     // marked above that word's replacements.
-    void draw() {
+    void draw(bool optionsChanged = true) {
         auto *box = box_.get();
-        auto list = std::make_unique<CommonCandidateList>();
-        list->setPageSize(9);
-        list->setLayoutHint(CandidateLayoutHint::Vertical);
-        list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
-        box->inputPanel().reset();
-        if (focus_ == Whole) {
-            list->append<DisplayOnlyCandidateWord>(Text(sentence()));
-            list->setGlobalCursorIndex(0);
-        } else {
-            for (const auto &option : pieces_[focus_].options) {
-                list->append<DisplayOnlyCandidateWord>(Text(option));
+        auto &panel = box->inputPanel();
+        auto *list = dynamic_cast<CommonCandidateList *>(panel.candidateList().get());
+        if (!list) {
+            auto menu = std::make_unique<CommonCandidateList>();
+            list = menu.get();
+            list->setPageSize(9);
+            list->setLayoutHint(CandidateLayoutHint::Vertical);
+            if (editable()) {
+                list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
             }
-            list->setGlobalCursorIndex(pieces_[focus_].chosen); // none when dropped
-            box->inputPanel().setAuxUp(Text(sentence(true)));
+            panel.setCandidateList(std::move(menu));
+            optionsChanged = true;
         }
-        box->inputPanel().setCandidateList(std::move(list));
+        if (optionsChanged) {
+            list->clear();
+            if (focus_ == Whole) {
+                list->append<DisplayOnlyCandidateWord>(Text(sentence()));
+            } else {
+                for (const auto &option : pieces_[focus_].options) {
+                    list->append<DisplayOnlyCandidateWord>(Text(option));
+                }
+            }
+        }
+        list->setGlobalCursorIndex(focus_ == Whole ? 0 : pieces_[focus_].chosen);
+        panel.setAuxUp(focus_ == Whole ? Text() : Text(sentence(true)));
         box->updateUserInterface(UserInterfaceComponent::InputPanel);
     }
 
@@ -430,6 +445,7 @@ private:
     State state_ = State::Idle;
     TrackableObjectReference<InputContext> box_;
     std::vector<Piece> pieces_;
+    size_t finalLength_ = 0;
     int focus_ = Whole;
     uint64_t id_ = 0; // tells this session's answers from those of an earlier one
     pid_t core_ = -1;

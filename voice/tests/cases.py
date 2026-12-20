@@ -1,4 +1,4 @@
-"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|terms|revise|rime|speed"""
+"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|terms|revise|panel|rime|speed"""
 import array, pathlib, sys, wave
 from client import *
 
@@ -166,6 +166,85 @@ def terms():
     path.unlink()
     check('a new word works in the next sentence', '开饭' not in plain and '开饭' in with_word, plain=plain, got=with_word)
     check('and is gone once removed', '开饭' not in hear())
+
+
+def panel():
+    """Use exact final/choices pairs, independent of the model, dictionary and microphone."""
+    assert pathlib.Path.home() == pathlib.Path('/t/home'), 'run through sandbox.sh'
+    core = pathlib.Path('/t/panel-core')
+    core.write_text(r'''#!/usr/bin/python3
+import sys
+for line in sys.stdin:
+    verb, session, *_ = line.rstrip('\n').split('\t')
+    if verb == 'start':
+        print(f'recording\t{session}\t', flush=True)
+    elif verb == 'stop':
+        with open('/t/result') as result:
+            print(result.read().format(session), flush=True)
+''')
+    core.chmod(0o700)
+    pathlib.Path('/t/home/.config/fcitx5/conf/rimeflowvoice.conf').write_text(f'Core={core}\n')
+    controller = dbus.Interface(bus.get_object('org.fcitx.Fcitx5', '/controller'), 'org.fcitx.Fcitx.Controller1')
+    controller.ReloadAddonConfig('rimeflowvoice')
+    box = Box()
+
+    def ready(length):
+        tail = '中' * (length - 5) + '𠀀'
+        text = '开放时间' + tail
+        choices = '开放\x1f开饭\t时间\x1f事件\t' + tail
+        pathlib.Path('/t/result').write_text(f'final\t{{0}}\t{text}\nchoices\t{{0}}\t{choices}')
+        box.press()
+        assert pump(lambda: box.status == '正在听…'), box.status or 'recording did not start'
+        box.release()
+        assert box.answer() == text and box.candidates == [text] and not box.status
+        box.seen.clear()
+        return text
+
+    for key in ('left', 'right', 'up', 'down', 'one', 'two', 'backspace', 'a', 'esc', 'space', 'enter'):
+        text = ready(21)
+        before, count = box.text, len(box.commits)
+        taken = box.tap(key)
+        commit = key in ('space', 'enter')
+        typed = {'one': '1', 'two': '2', 'a': 'a'}.get(key, '')
+        settled = pump(lambda: box.clean and box.commits[count:] == ([text] if commit else []))
+        check(f'21: {key}', settled and taken == (commit or key == 'esc') and
+              box.text == before + (text if commit else typed) and not any(n for _, _, n in box.seen),
+              taken=taken, commits=len(box.commits) - count, panel=box.seen)
+
+    text = ready(20)
+    count = len(box.commits)
+
+    def edit(key, marked, candidates):
+        taken = box.tap(key)
+        check(f'20: {key} {marked}', taken and pump(lambda: box.status == marked and box.candidates == candidates)
+              and len(box.commits) == count)
+
+    first, second = ['开放', '开饭'], ['时间', '事件']
+    edit('right', '〔开放〕' + text[2:], first)
+    edit('right', '开放〔时间〕' + text[4:], second)
+    edit('two', '开放〔事件〕' + text[4:], second)
+    edit('up', '开放〔时间〕' + text[4:], second)
+    edit('down', '开放〔事件〕' + text[4:], second)
+    edit('left', '〔开放〕事件' + text[4:], first)
+    edit('backspace', '〔〕事件' + text[4:], first)
+    edit('backspace', '〔开放〕事件' + text[4:], first)
+    edit('esc', '', [text])
+    check('no empty panel update during revision or restore', bool(box.seen) and all(n for _, _, n in box.seen))
+    check('20: one still commits the original', box.tap('one') and pump(lambda: box.clean and box.commits[count:] == [text]))
+
+    ready(20)
+    count = len(box.commits)
+    edit('right', '〔开放〕' + text[2:], first)
+    edit('two', '〔开饭〕' + text[2:], first)
+    check('20: space commits the correction', box.tap('space') and
+          pump(lambda: box.clean and box.commits[count:] == ['开饭' + text[2:]]))
+
+    ready(20)
+    count = len(box.commits)
+    edit('right', '〔开放〕' + text[2:], first)
+    box.leave()
+    box.focus()
+    check('focus loss closes the menu and cancels revision', not box.tap('space') and box.clean and len(box.commits) == count)
 
 
 def revise():
