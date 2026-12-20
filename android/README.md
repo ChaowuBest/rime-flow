@@ -11,7 +11,7 @@ The keyboard provides:
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
 - a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
   for clipboard, saved phrases and voice;
-- long-pressing the bottom-left 123 or symbols key opens the Android input-method picker;
+- a bottom bar places the keyboard/input-method switcher at the left and the clipboard panel at the right;
 - voice input with the offline Rust engine (`voice/android`, backed by the reusable `voice/core`
   session API) and X-ASR model: tapping the
   microphone starts listening until you tap 结束 or pause for 0.8 seconds. Tap the space bar

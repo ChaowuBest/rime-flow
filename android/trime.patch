@@ -47,7 +47,7 @@ index 4d110b9..133d372 100644
              android:name=".ime.core.TrimeInputMethodService"
              android:directBootAware="true"
 diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
-index 3fbd93e..e1ddcb5 100644
+index 3fbd93e..53c4f64 100644
 --- a/app/src/main/assets/shared/trime.yaml
 +++ b/app/src/main/assets/shared/trime.yaml
 @@ -16,7 +16,7 @@ style:
@@ -241,7 +241,7 @@ index 3fbd93e..e1ddcb5 100644
    # rime狀態
    Mode_switch: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 中文, 西文 ]}
    Zenkaku_Hankaku: {toggle: full_shape, send: SWITCH_CHARSET, states: [ 半角, 全角 ]}
-@@ -919,16 +924,22 @@ preset_keys:
+@@ -919,16 +924,21 @@ preset_keys:
    Charset_switch: {toggle: extended_charset, send: SWITCH_CHARSET, states: [ 常用, 增廣 ]}
    Punct_switch: {toggle: ascii_punct, send: SWITCH_CHARSET, states: [ 。，, ．， ]}
    #切换键盘
@@ -258,7 +258,6 @@ index 3fbd93e..e1ddcb5 100644
 +  Flow_delete: {label: 'ic@backspace-outline', repeatable: true, send: BackSpace, functional: true}
 +  Flow_space: {label: 长按说话, send: space}
 +  Flow_lang: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 英, 中 ], functional: true}
-+  Flow_ime_switch: {label: 切换输入法, send: LANGUAGE_SWITCH}
    liquid_keyboard_switch: { label: 更多, send: FUNCTION, command: liquid_keyboard, option: "更多" }
    liquid_keyboard_exit: {label: 返回, send: FUNCTION, command: liquid_keyboard, option: "-1"}  #退出liquidkeyboard
    liquid_keyboard_emoji: { label: 🙂, send: FUNCTION, command: liquid_keyboard, option: "emoji" }
@@ -267,7 +266,7 @@ index 3fbd93e..e1ddcb5 100644
    set_color_ink: { label: 切换到ink配色, send: FUNCTION, command: set_color_scheme, option: "ink" }
    set_theme_ink: { label: 切换到ink主题, send: FUNCTION, command: set_theme, option: "ink" } #空参数为刷新主题
    # trime設定
-@@ -974,60 +985,51 @@ preset_keys:
+@@ -974,60 +984,51 @@ preset_keys:
  
  preset_keyboards:
    default:
@@ -360,8 +359,8 @@ index 3fbd93e..e1ddcb5 100644
 +      - {click: 'n', long_click: ";"}
 +      - {click: 'm', long_click: "/"}
 +      - {click: Flow_delete, width: 15, key_text_size: 22}
-+      - {click: Keyboard_number, long_click: Flow_ime_switch, width: 12, key_text_size: 16, key_back_color: '0xd2dce2'}
-+      - {click: Keyboard_symbols, long_click: Flow_ime_switch, width: 11, key_text_size: 16, key_back_color: '0xd2dce2'}
++      - {click: Keyboard_number, width: 12, key_text_size: 16, key_back_color: '0xd2dce2'}
++      - {click: Keyboard_symbols, width: 11, key_text_size: 16, key_back_color: '0xd2dce2'}
 +      - {click: ',', label: '，', width: 9, key_text_size: 18}
 +      - {click: Flow_space, width: 36, key_text_size: 14, key_text_color: '0x51656e', hilited_key_back_color: '0xbde4de'}
 +      - {click: '.', label: '。', width: 9, key_text_size: 18}
@@ -370,7 +369,7 @@ index 3fbd93e..e1ddcb5 100644
    mini:
      name: 精简键盘
      author: "tumuyan"
-@@ -1272,7 +1274,7 @@ preset_keyboards:
+@@ -1272,7 +1273,7 @@ preset_keyboards:
      - {click: BackSpace, swipe_right: Delete, swipe_left: Escape, width: 15}
      - {click: Return, long_click: CommitComment, width: 15}
    number:
@@ -379,7 +378,7 @@ index 3fbd93e..e1ddcb5 100644
      author: "osfans <waxaca@163.com>"
      width: 20
      height: 44
-@@ -1298,12 +1300,12 @@ preset_keyboards:
+@@ -1298,12 +1299,12 @@ preset_keyboards:
      - {click: '.'}
      - {click: ','}
      - {click: '='}
@@ -397,7 +396,7 @@ index 3fbd93e..e1ddcb5 100644
      author: "天真可愛的滿滿"
      ascii_mode: 1
      width: 10
-@@ -1346,16 +1348,16 @@ preset_keyboards:
+@@ -1346,16 +1347,16 @@ preset_keyboards:
      - {click: '〉', long_click: '》', ascii: '>'}
      - {click: '“', ascii: '"', long_click: '‘'}
      - {click: '”', ascii: "'", long_click: '’'}
@@ -423,7 +422,7 @@ index 3fbd93e..e1ddcb5 100644
    bopomofo:
      name: 註音鍵盤
      author: "皛筱晓小笨鱼"
-@@ -1724,3 +1726,19 @@ preset_keyboards:
+@@ -1724,3 +1725,19 @@ preset_keyboards:
      - {click: space, width: 25}
      - {click: "'", long_click: "?"}
      - {click: Return, long_click: CommitComment, width: 25.5}
@@ -497,10 +496,34 @@ index 7d26716..d56c99b 100644
          val padding = dp(fg.padding)
          image.padding = padding
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-index 92ea752..210f98c 100644
+index 92ea752..2ea0810 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-@@ -36,6 +36,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
+@@ -6,6 +6,7 @@
+ package com.osfans.trime.ime.core
+ 
+ import android.annotation.SuppressLint
++import android.graphics.Color
+ import android.os.Build
+ import android.view.ContextThemeWrapper
+ import android.view.View
+@@ -18,6 +19,7 @@ import androidx.core.content.ContextCompat
+ import androidx.core.view.ViewCompat
+ import androidx.core.view.updateLayoutParams
+ import androidx.lifecycle.lifecycleScope
++import com.osfans.trime.R
+ import com.osfans.trime.core.CompositionProto
+ import com.osfans.trime.core.RimeMessage
+ import com.osfans.trime.daemon.RimeSession
+@@ -29,6 +31,7 @@ import com.osfans.trime.ime.broadcast.EnterKeyDisplayDelegate
+ import com.osfans.trime.ime.broadcast.InputBroadcastReceiver
+ import com.osfans.trime.ime.broadcast.InputBroadcaster
+ import com.osfans.trime.ime.candidates.compact.CompactCandidateDelegate
++import com.osfans.trime.ime.clipboard.ClipboardWindow
+ import com.osfans.trime.ime.candidates.popup.PopupCandidatesMode
+ import com.osfans.trime.ime.composition.PreeditDelegate
+ import com.osfans.trime.ime.keyboard.CommonKeyboardActionListener
+@@ -36,6 +39,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
  import com.osfans.trime.ime.keyboard.KeyboardWindow
  import com.osfans.trime.ime.popup.PopupDelegate
  import com.osfans.trime.ime.symbol.LiquidWindow
@@ -508,7 +531,68 @@ index 92ea752..210f98c 100644
  import com.osfans.trime.ime.window.BoardWindowManager
  import kotlinx.coroutines.Job
  import kotlinx.coroutines.launch
-@@ -115,6 +116,7 @@ class InputView(
+@@ -46,11 +50,13 @@ import org.kodein.di.bindInstance
+ import org.kodein.di.bindSingleton
+ import org.kodein.di.instance
+ import splitties.dimensions.dp
++import splitties.systemservices.inputMethodManager
+ import splitties.views.dsl.constraintlayout.above
+ import splitties.views.dsl.constraintlayout.below
+ import splitties.views.dsl.constraintlayout.bottomOfParent
+ import splitties.views.dsl.constraintlayout.centerHorizontally
+ import splitties.views.dsl.constraintlayout.centerInParent
++import splitties.views.dsl.constraintlayout.centerVertically
+ import splitties.views.dsl.constraintlayout.constraintLayout
+ import splitties.views.dsl.constraintlayout.endOfParent
+ import splitties.views.dsl.constraintlayout.endToStartOf
+@@ -93,10 +99,43 @@ class InputView(
+             setOnClickListener(placeholderListener)
+         }
+ 
++    private val bottomImeSwitch =
++        imageView {
++            setImageResource(R.drawable.ic_baseline_keyboard_24)
++            setColorFilter(Color.parseColor("#5f6368"))
++            contentDescription = "切换输入法"
++            setOnClickListener { inputMethodManager.showInputMethodPicker() }
++            setOnLongClickListener {
++                inputMethodManager.showInputMethodPicker()
++                true
++            }
++        }
++
++    private val bottomClipboard =
++        imageView {
++            setImageResource(R.drawable.ic_clipboard_24)
++            setColorFilter(Color.parseColor("#5f6368"))
++            contentDescription = "剪贴板"
++            setOnClickListener { windowManager.attachWindow(ClipboardWindow(di)) }
++        }
++
+     private val bottomPaddingSpace =
+-        view(::View) {
+-            isFocusable = false
+-            setOnClickListener(placeholderListener)
++        constraintLayout {
++            setBackgroundColor(Color.WHITE)
++            add(
++                bottomImeSwitch,
++                lParams(dp(44), dp(44)) {
++                    startOfParent()
++                    centerVertically()
++                },
++            )
++            add(
++                bottomClipboard,
++                lParams(dp(44), dp(44)) {
++                    endOfParent()
++                    centerVertically()
++                },
++            )
+         }
+ 
+     private val updateWindowViewHeightJob: Job
+@@ -115,6 +154,7 @@ class InputView(
          bindSingleton { CommonKeyboardActionListener(di) }
          bindSingleton { BoardWindowManager(di) }
          bindSingleton { InputBarDelegate(di) }
@@ -516,7 +600,7 @@ index 92ea752..210f98c 100644
          bindSingleton { CompactCandidateDelegate(di) }
          bindSingleton { KeyboardWindow(di) }
          bindSingleton { LiquidWindow(di) }
-@@ -126,6 +128,7 @@ class InputView(
+@@ -126,6 +166,7 @@ class InputView(
      private val preedit: PreeditDelegate by instance()
      private val windowManager: BoardWindowManager by instance()
      private val inputBar: InputBarDelegate by instance()
@@ -524,7 +608,7 @@ index 92ea752..210f98c 100644
      private val keyboardWindow: KeyboardWindow by instance()
      private val liquidWindow: LiquidWindow by instance()
  
-@@ -203,6 +206,13 @@ class InputView(
+@@ -203,6 +244,13 @@ class InputView(
                          centerHorizontally()
                      },
                  )
@@ -538,7 +622,16 @@ index 92ea752..210f98c 100644
                  add(
                      leftPaddingSpace,
                      lParams {
-@@ -376,11 +386,14 @@ class InputView(
+@@ -273,7 +321,7 @@ class InputView(
+ 
+     private fun updateKeyboardSize() {
+         bottomPaddingSpace.updateLayoutParams {
+-            height = keyboardBottomPaddingPx
++            height = maxOf(keyboardBottomPaddingPx, dp(40))
+         }
+         val sidePadding = keyboardSidePaddingPx
+         val unset = LayoutParams.UNSET
+@@ -376,11 +424,14 @@ class InputView(
      @RequiresApi(Build.VERSION_CODES.R)
      fun handleInlineSuggestions(response: InlineSuggestionsResponse): Boolean = inputBar.handleInlineSuggestions(response)
  
