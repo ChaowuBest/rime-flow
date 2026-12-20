@@ -87,5 +87,5 @@ cp "$APK_SOURCE" "$APK_DEST"
 if [[ -x $SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/apksigner ]]; then
   "$SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$APK_DEST"
 fi
-sha256sum "$APK_DEST" | tee "$APK_DEST.sha256"
+(cd "$OUT_DIR" && sha256sum "$(basename "$APK_DEST")") | tee "$APK_DEST.sha256"
 printf 'APK=%s\n' "$APK_DEST"
