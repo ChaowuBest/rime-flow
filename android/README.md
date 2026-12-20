@@ -1,8 +1,10 @@
 # Rime Flow for Android
 
 Rime Flow uses Trime as its Android frontend. The current source is [trime.patch](trime.patch)
-against Trime v3.3.13. The [maintenance plan](../docs/architecture.md#android-前端维护) calls for
-an independent fork with upstream history. Until that migration, rebuild from the patch.
+against Trime v3.3.13. Run [`build-trime.sh`](build-trime.sh) to recreate the exact downstream
+checkout; the lock file records the upstream commit and patch hash. The [maintenance plan](../docs/architecture.md#android-前端维护)
+calls for an independent fork with upstream history. Until that migration, the patch is the
+durable source of the downstream changes.
 
 The keyboard provides:
 
@@ -16,7 +18,9 @@ The keyboard provides:
   directly; 取消 discards it. Leaving the editor cancels the recording.
 
 The APK does not include Wanxiang dictionaries or the X-ASR model. First-time setup requires
-prepared data. A public starter vocabulary is planned, not installed by default.
+prepared data. `android/starter/public-starter.dict.yaml` is a small public starter dictionary;
+pass it explicitly to the first-install or upgrade script when desired. Personal files are never
+part of the APK or starter dictionary.
 
 ## Build
 
@@ -30,11 +34,9 @@ links it internally so Android's linker namespace cannot hide the host's Lua sym
 cargo build --locked --release --target aarch64-linux-android
 (cd voice/android && cargo build --locked --release --target aarch64-linux-android)
 
-# clone Trime v3.3.13, initialise submodules and apply the patch
-git clone --depth 1 --branch v3.3.13 https://github.com/osfans/trime.git
-cd trime
-git submodule update --init --recursive
-git apply /path/to/rime-mixed-input/android/trime.patch
+# recreate the exact Trime checkout and apply the downstream patch
+android/build-trime.sh --source-dir .work/android/trime-src
+cd .work/android/trime-src
 
 # copy arm64 libraries into app/src/main/jniLibs/arm64-v8a
 #   librime_mixed_input.so
@@ -49,6 +51,24 @@ The release build is signed with the local debug keystore by the patch, keeps R8
 off so the JNI class names are stable, and defaults to app-specific storage so the pushed data is
 used without an external-folder picker. The resulting APK is
 `app/build/outputs/apk/release/*.apk`.
+
+## User-customizable skins
+
+Trime themes are ordinary user-owned YAML files. Put a file named `<id>.trime.yaml` in the
+app-specific Rime directory, for example:
+
+```text
+/sdcard/Android/data/com.osfans.trime/files/rime/my-skin.trime.yaml
+```
+
+The theme picker lists user themes before bundled themes. A user file with the same id overrides
+the bundled theme. The YAML can define the keyboard rows, key widths, colors, toolbar, candidate
+area and background using the normal Trime theme schema. Select it from Trime's theme settings;
+no Kotlin or APK change is required. Invalid YAML falls back to the deployed/default theme and
+is reported through the theme diagnostics instead of breaking the keyboard.
+
+Keep custom themes separate from `public-starter.dict.yaml` and personal Rime dictionaries.
+APK upgrades do not replace user theme files.
 
 ## Update an existing installation
 
@@ -82,8 +102,18 @@ The voice model is the six X-ASR files at `<app files>/voice-model/` (encoder/de
 granted with adb.
 
 ```bash
-android/setup-device.sh <apk> <rime-dir> <model-dir>
+android/setup-device.sh <apk> <rime-dir> <model-dir> [starter-dict]
 ```
+
+For an existing installation, use the non-destructive upgrade path instead:
+
+```bash
+android/upgrade-device.sh <apk> <rime-dir> <model-dir> [starter-dict]
+```
+
+The first-install script refuses populated Rime/model directories. `--allow-existing` is an
+explicit overlay mode and still never deletes files. The upgrade script never performs a
+recursive delete and preserves personal terms, user databases, custom themes and models.
 
 A debug build uses the `.debug` suffix and separate storage. The setup script targets the
 release package only.
@@ -98,3 +128,7 @@ release package only.
   This does not measure microphone accuracy or haptic feedback on other phones.
 - Wanxiang files are not packaged into the APK. The setup script copies them from a local
   Wanxiang installation.
+- The current patch-based source layout is transitional; the lock/bootstrap script is the
+  reproducible path until the downstream Trime Fork exists.
+- Keyboard and voice haptics use Trime's vibration preference and Android view/global settings;
+  different device vendors still need a real-device vibration regression.

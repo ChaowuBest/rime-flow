@@ -460,6 +460,21 @@ index 6d8937c..2800ab1 100644
          val externalRimeTreeUri = string(EXTERNAL_RIME_TREE_URI, "")
          val periodicBackgroundSync = bool(PERIODIC_BACKGROUND_SYNC, false)
          val periodicBackgroundSyncInterval = int(PERIODIC_BACKGROUND_SYNC_INTERVAL, 30)
+diff --git a/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt b/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
+index bed9824..8602846 100644
+--- a/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
++++ b/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
+@@ -26,7 +26,9 @@ object ThemeManager {
+     fun getAllThemes(): List<ThemeItem> {
+         val sharedThemes = ThemeFilesManager.listThemes(DataManager.sharedDataDir)
+         val userThemes = ThemeFilesManager.listThemes(DataManager.userDataDir)
+-        return sharedThemes + userThemes
++        // User sources override a bundled theme with the same id, matching the
++        // loader's lookup order and keeping the picker free of duplicate entries.
++        return (userThemes + sharedThemes).distinctBy { it.configId }
+     }
+
+     private lateinit var _activeTheme: Theme
 diff --git a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt b/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
 index a01ab52..3abf6e5 100644
 --- a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
@@ -683,6 +698,84 @@ index d767a0e..cbb0a08 100644
      private fun cancelJobs() {
          longPressJob?.cancel()
          repeatJob?.cancel()
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
+index 2bba9a2..a9a6121 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
+@@ -12,7 +12,6 @@ import android.media.SoundPool
+ import android.os.Build
+ import android.os.Handler
+ import android.os.Looper
+-import android.os.VibrationEffect
+ import android.speech.tts.TextToSpeech
+ import android.util.SparseIntArray
+ import android.view.HapticFeedbackConstants
+@@ -23,7 +22,6 @@ import androidx.core.util.containsValue
+ import com.osfans.trime.data.prefs.AppPrefs
+ import com.osfans.trime.data.soundeffect.SoundEffectManager
+ import splitties.systemservices.audioManager
+-import splitties.systemservices.vibrator
+ import timber.log.Timber
+ import java.util.concurrent.ConcurrentHashMap
+
+@@ -170,13 +168,7 @@ object InputFeedbackManager {
+         cacheSoundId()
+     }
+
+-    private val hasAmplitudeControl =
+-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) &&
+-            vibrator.hasAmplitudeControl()
+-
+     private val vibrateOnKeyPress by keyboardPrefs.vibrateOnKeyPress
+-    private val vibrationDuration by keyboardPrefs.vibrationDuration
+-    private val vibrationAmplitude by keyboardPrefs.vibrationAmplitude
+
+     /**
+      * Makes a key press vibration if the user has this feature enabled in the preferences.
+@@ -185,31 +177,16 @@ object InputFeedbackManager {
+         view: View,
+         longPress: Boolean = false,
+     ) {
+-        if (!vibrateOnKeyPress) return
+-        val duration: Long = vibrationDuration.toLong()
++        if (!HapticFeedbackPolicy.isEnabled(vibrateOnKeyPress)) return
+         val hfc =
+             if (longPress) {
+                 HapticFeedbackConstants.LONG_PRESS
+             } else {
+                 HapticFeedbackConstants.KEYBOARD_TAP
+             }
+-
+-        if (duration != 0L) { // use vibrator
+-            if (hasAmplitudeControl && vibrationAmplitude != 0) {
+-                vibrator.vibrate(VibrationEffect.createOneShot(duration, vibrationAmplitude))
+-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-                val ve = VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE)
+-                vibrator.vibrate(ve)
+-            } else {
+-                @Suppress("DEPRECATION")
+-                vibrator.vibrate(duration)
+-            }
+-        } else {
+-            @Suppress("DEPRECATION")
+-            val flags =
+-                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+-            view.performHapticFeedback(hfc, flags)
+-        }
++        // Let Android apply the view and global haptic settings. Direct vibrator calls
++        // would bypass those settings and can produce feedback twice.
++        view.performHapticFeedback(hfc)
+     }
+
+     private fun querySoundIndex(keyCode: Int): Int {
+@@ -328,3 +305,7 @@ object InputFeedbackManager {
+         effectHash = null
+     }
+ }
++
++internal object HapticFeedbackPolicy {
++    fun isEnabled(userVibrationEnabled: Boolean): Boolean = userVibrationEnabled
++}
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 index 8ec02b3..f3af2e3 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
@@ -774,10 +867,10 @@ index cc741ef..62c0234 100644
      /**
 diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
 new file mode 100644
-index 0000000..f726efa
+index 0000000..355b7ad
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,309 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -797,7 +890,6 @@ index 0000000..f726efa
 +import android.os.SystemClock
 +import android.text.TextUtils
 +import android.view.Gravity
-+import android.view.HapticFeedbackConstants
 +import android.view.View
 +import android.widget.Chronometer
 +import android.widget.LinearLayout
@@ -808,6 +900,7 @@ index 0000000..f726efa
 +import com.osfans.trime.TrimeApplication
 +import com.osfans.trime.core.data.UserDataManager
 +import com.osfans.trime.ime.core.TrimeInputMethodService
++import com.osfans.trime.ime.keyboard.InputFeedbackManager
 +import com.osfans.trime.util.toast
 +import com.osfans.trime.voice.NativeVoice
 +import com.osfans.trime.voice.VoicePermissionActivity
@@ -1064,7 +1157,9 @@ index 0000000..f726efa
 +        action.isVisible = true
 +        action.text = if (hold) "松开结束" else "结束"
 +        action.isEnabled = !hold
-+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
++        // Route voice-state feedback through the same user preference and Android
++        // global/view settings as key feedback; do not vibrate independently.
++        InputFeedbackManager.keyPressVibrate(this, longPress = true)
 +    }
 +
 +    fun preview(text: String) {
@@ -1252,3 +1347,57 @@ index d627780..0eb8038 100644
 
                      val qwerty0 = theme.presetKeyboards.getValue("qwerty0")
                      qwerty0.labelTransform shouldBe TextKeyboard.LabelTransform.UPPERCASE
+diff --git a/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt b/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
+index 373cef5..159da88 100644
+--- a/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
++++ b/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
+@@ -183,6 +183,29 @@ class ThemeLoaderTest :
+
+             fun sourceFile(name: String, yaml: String): File = File(root, name).apply { writeText(yaml) }
+
++            Then("a user theme source is discovered before the bundled source") {
++                val bundled = File.createTempFile("bundled-themes", "").apply {
++                    delete()
++                    mkdirs()
++                    deleteOnExit()
++                }
++                bundled.resolve("custom.trime.yaml").writeText("name: bundled\n")
++                sourceFile("custom.trime.yaml", "name: user\nstyle: {}\npreset_color_schemes: {default: {}}\n")
++                val userSource = ThemeLoader.findSourceFile("custom.trime", listOf(root, bundled))
++                userSource?.readText()?.contains("name: user") shouldBe true
++                val loaded = ThemeLoader.loadFromSource("custom.trime", userSource, ThemeLoader.SourceLoader { null })
++                (loaded as? ThemeLoader.ThemeLoadResult.Success)?.theme?.name shouldBe "user"
++            }
++
++            Then("a malformed user theme is rejected so the active theme can fall back") {
++                val malformed = sourceFile("broken.trime.yaml", "name: [\n")
++                ThemeLoader.loadFromSource("broken.trime", malformed, ThemeLoader.SourceLoader { null }) shouldBe null
++                // A valid deployed/bundled theme remains independently loadable.
++                val fallback = sourceFile("fallback.trime.yaml", "name: fallback\nstyle: {}\npreset_color_schemes: {default: {}}\n")
++                (ThemeLoader.loadFromSource("fallback.trime", fallback, ThemeLoader.SourceLoader { null })
++                    as? ThemeLoader.ThemeLoadResult.Success)?.theme?.name shouldBe "fallback"
++            }
++
+             Then("a resource is looked up in the given roots, in order") {
+                 sourceFile("theme.yaml", "name: from_source\n")
+                 ThemeLoader.findSourceFile("theme", listOf(root))?.readText() shouldBe "name: from_source\n"
+diff --git a/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
+new file mode 100644
+index 0000000..e9e74f7
+--- /dev/null
++++ b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
+@@ -0,0 +1,14 @@
++package com.osfans.trime.ime.keyboard
++
++import io.kotest.core.spec.style.FunSpec
++import io.kotest.matchers.shouldBe
++
++class HapticFeedbackPolicyTest : FunSpec({
++    test("disabled preference suppresses all feedback including voice state") {
++        HapticFeedbackPolicy.isEnabled(false) shouldBe false
++    }
++
++    test("enabled preference allows the shared feedback path") {
++        HapticFeedbackPolicy.isEnabled(true) shouldBe true
++    }
++})

@@ -5,6 +5,8 @@
 *.dat
 *.userdb*
 *.dict.yaml
+!/android/starter/
+!/android/starter/*.dict.yaml
 *.tsv
 *.csv
 !/examples/inputs.tsv
