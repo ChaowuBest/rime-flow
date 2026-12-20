@@ -20,6 +20,7 @@ class InstallTest(unittest.TestCase):
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'lua/mine.lua': 'mine',
                         self.user / 'wanxiang.userdb/1.log': 'records', project / 'lua/mixed_split.lua': 'lua',
                         project / 'lua/mixed_hooks.lua': 'hooks', project / 'lua/mixed_recent.lua': 'recent',
+                        project / 'lua/mixed_revise_menu.lua': 'menu',
                         project / 'target/release' / tool.NATIVE: 'dll', project / 'private/english.tsv': 'e',
                         project / 'private/pinyin.tsv': 'p', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -47,6 +48,8 @@ class InstallTest(unittest.TestCase):
                 before = self.files()
                 self.quiet(tool.install, self.user, self.terms)
                 during = self.files()
+                self.assertEqual(during['lua/mixed_revise_menu.lua'], b'menu')
+                self.assertNotIn(b'revise_fast_menu', during[tool.CUSTOM])
                 self.assertIn('translator/packs/@next: mixed_terms', during[tool.CUSTOM].decode())
                 self.assertIn('云翎\tyún líng', during['mixed_terms.dict.yaml'].decode())
                 self.assertTrue(all(during[n] == data for n, data in before.items() if n != tool.CUSTOM))
@@ -98,6 +101,32 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(after, {**first, 'lua/mixed_split.lua': b'newer'})
         self.quiet(tool.uninstall, self.user)
         self.assertEqual((self.user / tool.CUSTOM).read_bytes().decode(), BUSY)
+
+    def test_upgrade_adds_and_updates_revision_menu(self):
+        name = 'lua/mixed_revise_menu.lua'
+        before = self.files()
+        old = tool.plan(None)
+        del old[name]
+        with mock.patch.object(tool, 'plan', return_value=old):
+            self.quiet(tool.install, self.user)
+        for version in (b'menu', b'menu v2'):
+            (tool.PROJECT / name).write_bytes(version)
+            self.quiet(tool.install, self.user)
+            self.assertEqual((self.user / name).read_bytes(), version)
+            self.assertEqual(tool.read_manifest(self.user)[name], {tool.digest(tool.PROJECT / name)})
+        self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
+        self.assertEqual(self.files(), before)
+
+    def test_legacy_upgrade_keeps_unmanaged_revision_menu(self):
+        name = 'lua/mixed_revise_menu.lua'
+        (self.user / tool.CUSTOM).write_text(tool.add_block('', tool.LINES), encoding='utf-8')
+        (self.user / name).write_bytes(b'mine')
+        before = self.files()
+        with self.assertRaisesRegex(SystemExit, name):
+            self.quiet(tool.install, self.user)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
+        self.assertEqual((self.user / name).read_bytes(), b'mine')
 
     def test_later_edits_survive_uninstall(self):
         (self.user / tool.CUSTOM).write_bytes(BUSY.encode())

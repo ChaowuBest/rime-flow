@@ -1073,12 +1073,20 @@ local function describe(st)
     return table.concat(out, '\n')
 end
 
+-- Optional (R8-B): lua/mixed_revise_menu.lua rebuilds the menu in place when only the
+-- revision state changed, instead of asking the host to read the whole input again.
+local has_fast, fast = pcall(require, 'mixed_revise_menu')
+if not has_fast or type(fast) ~= 'table' then fast = nil end
+
 local function refresh(env, st)
     if st.focus then st.list, st.code = choices(env, st) end
     st.busy = true
     local ctx = env.engine.context
     ctx:set_property(VIEW, describe(st))
-    ctx:refresh_non_confirmed_composition()
+    if not (env.fast_menu and fast.rebuild(ctx, st)) then
+        ctx:refresh_non_confirmed_composition()
+        if env.fast_menu then fast.composed(ctx, st) end
+    end
     st.busy = false
 end
 
@@ -1345,6 +1353,7 @@ function M.P.init(env)
     env.cut_early = config:get_bool('mixed_input/revise_cut_early') == true
     -- Plain arrows move by word over the sentence instead of by letter over its pinyin.
     env.arrows = config:get_string('mixed_input/revise_arrows') == 'word'
+    env.fast_menu = fast ~= nil and config:get_bool('mixed_input/revise_fast_menu') == true
     local repair = config:get_string('mixed_input/revise_repair')
     env.repair = repair == 'true' or repair == 'span,case,tail'
     env.select_keys = config:get_string('menu/alternative_select_keys') or '1234567890'
@@ -1570,6 +1579,8 @@ local function revision_menu(st, seg)
         yield(cand)
     end
 end
+
+if fast then fast.rows = revision_menu end
 
 -- Set by the translator when the host's reading of the whole input is needed. The host has
 -- already made that sentence for the same key, so the filter reads it from the candidates

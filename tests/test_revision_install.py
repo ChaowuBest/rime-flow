@@ -27,6 +27,7 @@ class Base(unittest.TestCase):
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', self.user / 'wanxiang.userdb/1.log': 'records',
                         self.project / 'lua/mixed_split.lua': 'lua', self.project / 'private/english.tsv': 'e',
                         self.project / 'lua/mixed_hooks.lua': 'hooks', self.project / 'lua/mixed_recent.lua': 'recent',
+                        self.project / 'lua/mixed_revise_menu.lua': 'menu',
                         self.project / 'target/release' / tool.NATIVE: 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
                         self.root / 'terms.tsv': '云翎\tyunling\t2\n'}.items():
@@ -117,11 +118,12 @@ class OwnershipTest(Base):
         self.install()
         self.put(self.user / 'mixed-input/terms.tsv', '云翎\tyunling\t2\n我加的\twojiade\t1\n')
         self.put(self.user / 'mixed_terms.dict.yaml', '# edited\n')
+        self.put(self.user / 'lua/mixed_revise_menu.lua', '-- edited\n')
         code, said = self.run_quiet(tool.uninstall, self.user)
         self.assertEqual(code, 0)
         left = {n: d for n, d in self.files().items() if n not in before}
-        self.assertEqual(sorted(left), ['build/mixed_terms.table.bin', 'mixed-input/terms.tsv',
-                                        'mixed_terms.dict.yaml'])
+        self.assertEqual(sorted(left), ['build/mixed_terms.table.bin', 'lua/mixed_revise_menu.lua',
+                                        'mixed-input/terms.tsv', 'mixed_terms.dict.yaml'])
         self.assertIn('我加的', left['mixed-input/terms.tsv'].decode())
         self.assertIn('mixed-input/terms.tsv', said)
         self.assertNotIn(tool.BEGIN, (self.user / tool.CUSTOM).read_text(encoding='utf-8')

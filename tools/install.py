@@ -47,6 +47,7 @@ def plan(terms):
         'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
         'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
+        'lua/mixed_revise_menu.lua': PROJECT / 'lua/mixed_revise_menu.lua',
         f'mixed-input/{NATIVE}': PROJECT / 'target/release' / NATIVE,
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',
@@ -220,7 +221,8 @@ def install(user, terms=None):
     # Legacy installs have no manifest. Keep personal files until explicitly migrated.
     for name in [*files, *([dictionary] if pack else [])]:
         path = user / name
-        if path.is_file() and (owned or name in ('mixed-input/terms.tsv', dictionary, 'lua/mixed_hooks.lua')):
+        if path.is_file() and (owned or name in ('mixed-input/terms.tsv', dictionary, 'lua/mixed_hooks.lua',
+                                                'lua/mixed_revise_menu.lua')):
             if digest(path) not in owned.get(name, ()):
                 raise SystemExit(f'Unmanaged or edited {name}, no files changed')
     if pack and (user / TABLE).exists() and dictionary not in owned:
