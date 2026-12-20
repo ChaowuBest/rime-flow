@@ -52,10 +52,141 @@ index 4d110b9..133d372 100644
              android:name=".ime.core.TrimeInputMethodService"
              android:directBootAware="true"
 diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
-index 3fbd93e..61e22a9 100644
+index 3fbd93e..3e2df61 100644
 --- a/app/src/main/assets/shared/trime.yaml
 +++ b/app/src/main/assets/shared/trime.yaml
-@@ -929,6 +929,7 @@ preset_keys:
+@@ -24,23 +24,23 @@ style:
+   comment_vertical_bias: 0.0 #编码提示垂直偏移位置（仅 overlay 模式使用，需要间隙空间足够，范围 0.0~1.0，0.0=top，0.5=center，1.0=bottom）
+   comment_text_size: 10 #編碼提示字號
+   hanb_font: hanb.ttf #擴充字型
+-  horizontal_gap: 1 #鍵水平間距
+-  keyboard_padding: 0 #竖屏模式下，屏幕左右两侧与键盘的距离（曲面屏减少误触）
++  horizontal_gap: 4 #鍵水平間距
++  keyboard_padding: 3 #竖屏模式下，屏幕左右两侧与键盘的距离（曲面屏减少误触）
+   keyboard_padding_left: 0 #竖屏屏模式下，左手键盘布局，屏幕左侧与键盘的距离
+   keyboard_padding_right: 40 #竖屏屏模式下，左手键盘布局，屏幕右侧与键盘的距离
+   keyboard_padding_bottom: 0 #竖屏模式下，屏幕下边缘与键盘的距离（避免误触发全面屏手势）
+   keyboard_padding_land: 40 #横屏模式下，屏幕左右两侧与键盘的距离（避免横屏按键过度拉伸变形）
+   keyboard_padding_land_bottom: 0 #横屏模式下，屏幕下侧与键盘的距离
+   key_font: symbol.ttf #鍵盤字型
+-  key_height: 44 #鍵高
+-  key_long_text_size: 14 #長標籤字號
++  key_height: 46 #鍵高
++  key_long_text_size: 16 #長標籤字號
+   key_text_size: 22 #鍵字號
+   key_width: 10.0 #鍵寬，佔螢幕寬的百分比
+   label_text_size: 22 #標籤字號
+   label_font: label.ttf #編標籤字型
+   latin_font: latin.ttf #西文字型
+-  keyboard_height: 250 #锁定键盘高度，避免切换时键盘高度变化而造成闪烁
+-  keyboard_height_land: 200 #锁定横屏下键盘高度，避免切换时键盘高度变化而造成闪烁
++  keyboard_height: 260 #锁定键盘高度，避免切换时键盘高度变化而造成闪烁
++  keyboard_height_land: 210 #锁定横屏下键盘高度，避免切换时键盘高度变化而造成闪烁
+   preview_font: latin.ttf #按鍵提示字型
+   preview_height: 60 #按鍵提示高度
+   preview_offset: -12 #按鍵提示縱向偏移
+@@ -48,10 +48,11 @@ style:
+   reset_ascii_mode_on_focus_change: false #焦点变更弹起输入法软键盘时，重置 ascii_mode
+   round_corner: 8 #按鍵圓角半徑
+   shadow_radius: 0.0 #按鍵陰影半徑
++  key_border: 0 #按鍵邊框
+   symbol_font: symbol.ttf #符號字型
+   symbol_text_size: 10 #符號字號
+   text_font: latin.ttf #編碼字型
+-  vertical_gap: 1 #鍵盤行距
++  vertical_gap: 4 #鍵盤行距
+   #background_folder: #背景图保存在background目录下的哪个子目录
+   enter_label_mode: 0  #是否使用App提供的ActionLabel内容作为Enter键的文本（由于多数App没有适配ActionLable，实际影响不大）。0不使用，1只使用actionlabel，2优先使用，3当其他方式没有获得label时才读取actionlabel
+   enter_labels:  # 定义Enter键的文本
+@@ -139,40 +140,44 @@ fallback_colors:
+ 
+ preset_color_schemes:
+   default:
+-    name: 預設／default #方案名稱
+-    author: osfans #作者資訊
+-    back_color: 0xe4e7e9 #候選區背景
+-    border_color: 0xc1c7ca #邊框
+-    candidate_separator_color: 0xc1c7ca #候選分割背景
+-    candidate_text_color: 0x5a676e #候選文字
+-    comment_text_color: 0x7b868c #提示
+-    hilited_back_color: 0xccd3d7da #標明編碼背景
+-    hilited_candidate_back_color: 0xd3d7da #標明候選背景
+-    hilited_candidate_text_color: 0x000000 #標明候選文字
+-    hilited_comment_text_color: 0x000000 #標明提示
+-    hilited_key_back_color: 0xd3d7da #標明按鍵背景
+-    hilited_key_symbol_color: 0x000000 #標明按鍵符號
+-    hilited_key_text_color: 0x000000 #標明按鍵文字
+-    hilited_off_key_back_color: 0xd3d7da #標明按鍵關閉狀態背景
+-    hilited_off_key_text_color: 0x000000 #標明按鍵關閉狀態文字
+-    hilited_on_key_back_color: 0xd3d7da #標明按鍵打開狀態背景
+-    hilited_on_key_text_color: 0x000000 #標明按鍵打開狀態文字
+-    hilited_text_color: 0x23948e #標明編碼
+-    key_back_color: 0xeceff1 #按鍵背景
+-    #key_border_color: 0xeceff1 #按鍵邊框
+-    key_symbol_color: 0x5f6b73 #按鍵符號
+-    key_text_color: 0x37474f #按鍵文字
+-    keyboard_back_color: 0xffffff #鍵盤背景
+-    label_color: 0x000000 #標籤
+-    off_key_back_color: 0xd3d7da #按鍵關閉狀態背景
+-    off_key_text_color: 0x000000 #按鍵關閉狀態文字
+-    on_key_back_color: 0x23948e #按鍵打開狀態背景
+-    on_key_text_color: 0x37474f #按鍵打開狀態文字
+-    preview_back_color: 0x55bfbfbf #按鍵提示背景
+-    preview_text_color: 0x23948e #按鍵提示文字
+-    shadow_color: 0x000000 #按鍵文字陰影
+-    text_color: 0x5a676e #編碼
+-    text_back_color: 0xcce4e7e9 #編碼區背景
++    name: 讯飞白
++    author: Rime Flow
++    back_color: 0xffffff
++    border_color: 0xe5e5e5
++    candidate_separator_color: 0xe5e5e5
++    candidate_text_color: 0x1f1f1f
++    comment_text_color: 0x8a8a8a
++    hilited_back_color: 0xeaf7f5
++    hilited_candidate_back_color: 0xeaf7f5
++    hilited_candidate_text_color: 0x168f7d
++    hilited_comment_text_color: 0x168f7d
++    hilited_key_back_color: 0xe8e8e8
++    hilited_key_symbol_color: 0x444444
++    hilited_key_text_color: 0x111111
++    hilited_off_key_back_color: 0x3c9c8d
++    hilited_off_key_text_color: 0xffffff
++    hilited_on_key_back_color: 0x3c9c8d
++    hilited_on_key_text_color: 0xffffff
++    hilited_text_color: 0x168f7d
++    key_back_color: 0xffffff
++    key_border_color: 0xffffff
++    key_symbol_color: 0x8a8a8a
++    key_text_color: 0x222222
++    keyboard_back_color: 0xf1f2f4
++    label_color: 0x222222
++    off_key_back_color: 0x4dae9d
++    off_key_text_color: 0xffffff
++    on_key_back_color: 0x4dae9d
++    on_key_text_color: 0xffffff
++    preview_back_color: 0x4dae9d
++    preview_text_color: 0xffffff
++    shadow_color: 0xd8d8d8
++    text_color: 0x1f1f1f
++    text_back_color: 0xffffff
++    candidate_background: 0xffffff
++    candidate_border_color: 0xe5e5e5
++    keyboard_background: 0xf1f2f4
++    root_background: 0xffffff
+ 
+   aqua:
+     name: 碧水／Aqua
+@@ -925,10 +930,16 @@ preset_keys:
+   Keyboard_letter: {label: 字母, send: Eisu_toggle, select: default}
+   Keyboard_default: {label: 返回, send: Eisu_toggle, select: .default}
+   Keyboard_switch: {label: 鍵盤, send: Eisu_toggle, select: .next}
++  Iflytek_symbols: {label: 符, send: Eisu_toggle, select: symbols}
++  Iflytek_number: {label: 123, send: Eisu_toggle, select: number}
++  Iflytek_letters: {label: A, send: Eisu_toggle, select: .default}
++  Iflytek_lang: {label: 英, toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 英, 中 ]}
++  Iflytek_done: {label: 完成, send: Return}
+   liquid_keyboard_switch: { label: 更多, send: FUNCTION, command: liquid_keyboard, option: "更多" }
    liquid_keyboard_exit: {label: 返回, send: FUNCTION, command: liquid_keyboard, option: "-1"}  #退出liquidkeyboard
    liquid_keyboard_emoji: { label: 🙂, send: FUNCTION, command: liquid_keyboard, option: "emoji" }
    clipboard_window: { label: "剪贴", send: FUNCTION, command: "clipboard_window", option: '0' } #0剪贴板，1收藏夹
@@ -63,7 +194,7 @@ index 3fbd93e..61e22a9 100644
    set_color_ink: { label: 切换到ink配色, send: FUNCTION, command: set_color_scheme, option: "ink" }
    set_theme_ink: { label: 切换到ink主题, send: FUNCTION, command: set_theme, option: "ink" } #空参数为刷新主题
    # trime設定
-@@ -974,34 +975,25 @@ preset_keys:
+@@ -974,60 +985,50 @@ preset_keys:
  
  preset_keyboards:
    default:
@@ -73,8 +204,9 @@ index 3fbd93e..61e22a9 100644
 +    author: "Rime Flow"
      ascii_mode: 0
      width: 10
-     height: 44
+-    height: 44
 -    lock: true #切換程序時記憶鍵盤
++    height: 46
 +    lock: true
      keys:
 -      - {click: '1', long_click: '!'}
@@ -98,6 +230,32 @@ index 3fbd93e..61e22a9 100644
 -      - {click: 'o', long_click: '{'}
 -      - {click: 'p', long_click: '}'}
 -      - {click: 'a', long_click: select_all }
+-      - {click: 's', long_click: Home}
+-      - {click: 'd', long_click: End}
+-      - {click: 'f', long_click: Page_Up}
+-      - {click: 'g', long_click: Page_Down}
+-      - {click: 'h', long_click: Left}
+-      - {click: 'j', long_click: Down}
+-      - {click: 'k', long_click: Up}
+-      - {click: 'l', long_click: Right}
+-      - {click: ';', long_click: ':'}
+-      - {click: 'z', long_click: '`'}
+-      - {click: 'x', long_click: cut}
+-      - {click: 'c', long_click: copy}
+-      - {click: 'v', long_click: paste}
+-      - {click: 'b', long_click: '~'}
+-      - {click: 'n', long_click: Insert}
+-      - {click: 'm', long_click: Delete}
+-      - {click: ',', long_click: '<'}
+-      - {click: '.', long_click: '>'}
+-      - {click: '/', long_click: '?'}
+-      - {click: Shift_L}
+-      - {click: Keyboard_symbols, long_click: Keyboard_number}
+-      - {click: Mode_switch, long_click: Menu}
+-      - {click: space, width: 30}
+-      - {click: "'", long_click: '"'}
+-      - {click: BackSpace, width: 15}
+-      - {click: Return, composing: Return1, long_click: CommitComment, width: 15}
 +      - {click: 'q', long_click: '1'}
 +      - {click: 'w', long_click: '2'}
 +      - {click: 'e', long_click: '3'}
@@ -109,56 +267,55 @@ index 3fbd93e..61e22a9 100644
 +      - {click: 'o', long_click: '9'}
 +      - {click: 'p', long_click: '0'}
 +      - {width: 5}
-+      - {click: 'a', long_click: select_all}
-       - {click: 's', long_click: Home}
-       - {click: 'd', long_click: End}
-       - {click: 'f', long_click: Page_Up}
-@@ -1010,7 +1002,8 @@ preset_keyboards:
-       - {click: 'j', long_click: Down}
-       - {click: 'k', long_click: Up}
-       - {click: 'l', long_click: Right}
--      - {click: ';', long_click: ':'}
++      - {click: 'a', long_click: "~"}
++      - {click: 's', long_click: "!"}
++      - {click: 'd', long_click: "@"}
++      - {click: 'f', long_click: "#"}
++      - {click: 'g', long_click: "%"}
++      - {click: 'h', long_click: "'"}
++      - {click: 'j', long_click: "&"}
++      - {click: 'k', long_click: "*"}
++      - {click: 'l', long_click: "?"}
 +      - {width: 5}
-+      - {click: Shift_L, width: 15}
-       - {click: 'z', long_click: '`'}
-       - {click: 'x', long_click: cut}
-       - {click: 'c', long_click: copy}
-@@ -1018,16 +1011,13 @@ preset_keyboards:
-       - {click: 'b', long_click: '~'}
-       - {click: 'n', long_click: Insert}
-       - {click: 'm', long_click: Delete}
-+      - {click: BackSpace, width: 15}
-+      - {click: Mode_switch, long_click: Menu, width: 15}
-+      - {click: Keyboard_symbols, long_click: Keyboard_number, width: 15}
-       - {click: ',', long_click: '<'}
-+      - {click: space, long_click: VOICE_ASSIST, width: 30}
-       - {click: '.', long_click: '>'}
--      - {click: '/', long_click: '?'}
--      - {click: Shift_L}
--      - {click: Keyboard_symbols, long_click: Keyboard_number}
--      - {click: Mode_switch, long_click: Menu}
--      - {click: space, width: 30}
--      - {click: "'", long_click: '"'}
--      - {click: BackSpace, width: 15}
--      - {click: Return, composing: Return1, long_click: CommitComment, width: 15}
-+      - {click: Return, composing: Return1, long_click: CommitComment, width: 20}
++      - {click: Shift_L, label: "⇧", width: 15, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: 'z', long_click: "("}
++      - {click: 'x', long_click: ")"}
++      - {click: 'c', long_click: "-"}
++      - {click: 'v', long_click: "_"}
++      - {click: 'b', long_click: ":"}
++      - {click: 'n', long_click: ";"}
++      - {click: 'm', long_click: "/"}
++      - {click: BackSpace, label: "⌫", width: 15, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: Iflytek_symbols, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: Iflytek_number, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: Iflytek_letters, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: space, label: "空格", width: 26}
++      - {click: '.', label: "。", long_click: ",", width: 10}
++      - {click: Iflytek_lang, width: 11, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
++      - {click: Iflytek_done, width: 14, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
    mini:
      name: 精简键盘
      author: "tumuyan"
-@@ -1724,3 +1714,13 @@ preset_keyboards:
+@@ -1724,3 +1725,19 @@ preset_keyboards:
      - {click: space, width: 25}
      - {click: "'", long_click: "?"}
      - {click: Return, long_click: CommitComment, width: 25.5}
 +
 +tool_bar:
-+  button_spacing: 4
++  button_spacing: 6
 +  buttons:
 +    - action: clipboard_window
-+      foreground: {style: "剪贴", normal: candidate_text_color, font_size: 16, padding: 8}
++      size: [78, 36]
++      background: {type: RECTANGLE, corner_radius: 18, normal: '0x00', highlight: '0xe6f5f2'}
++      foreground: {style: "剪贴", normal: '0x4dae9d', highlight: '0x168f7d', font_size: 15, padding: 6}
 +    - action: phrase_window
-+      foreground: {style: "短语", normal: candidate_text_color, font_size: 16, padding: 8}
++      size: [78, 36]
++      background: {type: RECTANGLE, corner_radius: 18, normal: '0x00', highlight: '0xe6f5f2'}
++      foreground: {style: "短语", normal: '0x4dae9d', highlight: '0x168f7d', font_size: 15, padding: 6}
 +    - action: VOICE_ASSIST
-+      foreground: {style: "语音", normal: candidate_text_color, font_size: 16, padding: 8}
++      size: [78, 36]
++      background: {type: RECTANGLE, corner_radius: 18, normal: '0x00', highlight: '0xe6f5f2'}
++      foreground: {style: "语音", normal: '0x4dae9d', highlight: '0x168f7d', font_size: 15, padding: 6}
 diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 index 6d8937c..2800ab1 100644
 --- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
@@ -172,6 +329,227 @@ index 6d8937c..2800ab1 100644
          val externalRimeTreeUri = string(EXTERNAL_RIME_TREE_URI, "")
          val periodicBackgroundSync = bool(PERIODIC_BACKGROUND_SYNC, false)
          val periodicBackgroundSyncInterval = int(PERIODIC_BACKGROUND_SYNC_INTERVAL, 30)
+diff --git a/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt b/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
+index ca2fcce..18c2323 100644
+--- a/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
++++ b/app/src/main/java/com/osfans/trime/ime/bar/InputBarDelegate.kt
+@@ -8,6 +8,7 @@ package com.osfans.trime.ime.bar
+ import android.os.Build
+ import android.util.Size
+ import android.view.ContextThemeWrapper
++import android.view.KeyEvent
+ import android.view.View
+ import android.view.ViewGroup
+ import android.view.inputmethod.EditorInfo
+@@ -39,6 +40,7 @@ import com.osfans.trime.ime.keyboard.CommonKeyboardActionListener
+ import com.osfans.trime.ime.keyboard.KeyBehavior
+ import com.osfans.trime.ime.keyboard.KeyboardWindow
+ import com.osfans.trime.ime.switches.SwitchOptionWindow
++import com.osfans.trime.ime.voice.VoiceHoldController
+ import com.osfans.trime.ime.window.BoardWindow
+ import com.osfans.trime.ime.window.BoardWindowManager
+ import com.osfans.trime.ui.main.ClipEditActivity
+@@ -70,6 +72,7 @@ class InputBarDelegate(override val di: DI) :
+     private val commonKeyboardActionListener: CommonKeyboardActionListener by instance()
+     private val candidate: CompactCandidateDelegate by instance()
+     private val rime: RimeSession by instance()
++    private val voiceHold: VoiceHoldController by instance()
+ 
+     val themedHeight = theme.style.run { candidateViewHeight + commentHeight }
+ 
+@@ -131,16 +134,30 @@ class InputBarDelegate(override val di: DI) :
+     }
+ 
+     private val alwaysUi: AlwaysUi by lazy {
+-        AlwaysUi(context, scope) { action ->
+-            // A touch that started on the toolbar can finish after candidates replace it.
+-            // ViewAnimator keeps that touch target even when its child becomes GONE.
+-            if (barStateMachine.currentState != QuickBarStateMachine.State.Always) return@AlwaysUi
+-            if (action.isNotEmpty()) {
+-                commonKeyboardActionListener.listener.onAction(theme.resolveAction(action))
+-            } else {
+-                windowManager.attachWindow(SwitchOptionWindow(di))
+-            }
+-        }.apply {
++        AlwaysUi(
++            context,
++            scope,
++            onButtonClick = { action ->
++                // A touch that started on the toolbar can finish after candidates replace it.
++                // ViewAnimator keeps that touch target even when its child becomes GONE.
++                if (barStateMachine.currentState != QuickBarStateMachine.State.Always) return@AlwaysUi
++                if (action.isNotEmpty()) {
++                    commonKeyboardActionListener.listener.onAction(theme.resolveAction(action))
++                } else {
++                    windowManager.attachWindow(SwitchOptionWindow(di))
++                }
++            },
++            onButtonPress = { action ->
++                if (theme.resolveAction(action).code == KeyEvent.KEYCODE_VOICE_ASSIST) {
++                    voiceHold.onPress()
++                }
++            },
++            onButtonRelease = { action ->
++                if (theme.resolveAction(action).code == KeyEvent.KEYCODE_VOICE_ASSIST) {
++                    voiceHold.onRelease()
++                }
++            },
++        ).apply {
+             hideKeyboardButton.apply {
+                 setOnClickListener { service.requestHideSelf(0) }
+                 onSwipe = swipeDownHideKeyboardCallback
+diff --git a/app/src/main/java/com/osfans/trime/ime/bar/ui/AlwaysUi.kt b/app/src/main/java/com/osfans/trime/ime/bar/ui/AlwaysUi.kt
+index 319e436..a889060 100644
+--- a/app/src/main/java/com/osfans/trime/ime/bar/ui/AlwaysUi.kt
++++ b/app/src/main/java/com/osfans/trime/ime/bar/ui/AlwaysUi.kt
+@@ -6,6 +6,7 @@
+ package com.osfans.trime.ime.bar.ui
+ 
+ import android.content.Context
++import android.view.KeyEvent
+ import android.widget.ViewAnimator
+ import androidx.annotation.DrawableRes
+ import androidx.constraintlayout.widget.ConstraintLayout
+@@ -32,6 +33,8 @@ class AlwaysUi(
+     override val ctx: Context,
+     private val scope: ThemeScope,
+     private val onButtonClick: ((String) -> Unit)? = null,
++    private val onButtonPress: ((String) -> Unit)? = null,
++    private val onButtonRelease: ((String) -> Unit)? = null,
+ ) : Ui {
+     private val theme: Theme get() = scope.theme
+ 
+@@ -44,27 +47,39 @@ class AlwaysUi(
+     var currentState = State.Toolbar
+         private set
+ 
+-    private fun toolButton(
+-        buttonConfig: ToolBar.Button?,
+-        @DrawableRes icon: Int = 0,
+-    ): ToolButton = if (buttonConfig != null) {
+-        ToolButton(ctx, buttonConfig, scope).apply {
+-            setOnClickListener { onButtonClick?.invoke(buttonConfig.action) }
+-            val longPressAction = buttonConfig.longPressAction
++    private fun configureButton(button: ToolButton, config: ToolBar.Button) {
++        val isVoice = theme.resolveAction(config.action).code == KeyEvent.KEYCODE_VOICE_ASSIST
++        if (isVoice) {
++            button.setOnClickListener(null)
++            button.onPress = { onButtonPress?.invoke(config.action) }
++            button.onRelease = { _, _ -> onButtonRelease?.invoke(config.action) }
++            button.onCancel = { onButtonRelease?.invoke(config.action) }
++        } else {
++            button.setOnClickListener { onButtonClick?.invoke(config.action) }
++            val longPressAction = config.longPressAction
+             if (longPressAction.isNotEmpty()) {
+-                setOnLongClickListener {
++                button.setOnLongClickListener {
+                     onButtonClick?.invoke(longPressAction)
+                     true
+                 }
+             }
+         }
++    }
++
++    private fun toolButton(
++        buttonConfig: ToolBar.Button?,
++        @DrawableRes icon: Int = 0,
++    ): ToolButton = if (buttonConfig != null) {
++        ToolButton(ctx, buttonConfig, scope).apply {
++            configureButton(this, buttonConfig)
++        }
+     } else {
+         ToolButton(ctx, icon, scope).apply {
+             setOnClickListener { onButtonClick?.invoke("") }
+         }
+     }
+ 
+-    val buttonsUi = ButtonsBarUi(ctx, scope, onButtonClick)
++    val buttonsUi = ButtonsBarUi(ctx, scope, onButtonClick, onButtonPress, onButtonRelease)
+ 
+     val clipboardUi = ClipboardSuggestionUi(ctx, scope)
+ 
+diff --git a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt b/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
+index a01ab52..c5116a3 100644
+--- a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
++++ b/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
+@@ -6,6 +6,7 @@
+ package com.osfans.trime.ime.bar.ui
+ 
+ import android.content.Context
++import android.view.KeyEvent
+ import androidx.annotation.DrawableRes
+ import androidx.core.view.children
+ import com.google.android.flexbox.AlignItems
+@@ -23,6 +24,8 @@ class ButtonsBarUi(
+     override val ctx: Context,
+     private val scope: ThemeScope,
+     private val onButtonClick: ((String) -> Unit)? = null,
++    private val onButtonPress: ((String) -> Unit)? = null,
++    private val onButtonRelease: ((String) -> Unit)? = null,
+ ) : Ui {
+     private val theme: Theme get() = scope.theme
+ 
+@@ -36,20 +39,32 @@ class ButtonsBarUi(
+ 
+     private val defaultButtonSize = theme.style.run { candidateViewHeight + commentHeight }
+ 
+-    private fun toolButton(
+-        buttonConfig: ToolBar.Button?,
+-        @DrawableRes icon: Int = 0,
+-    ): ToolButton = if (buttonConfig != null) {
+-        ToolButton(ctx, buttonConfig, scope).apply {
+-            setOnClickListener { onButtonClick?.invoke(buttonConfig.action) }
+-            val longPressAction = buttonConfig.longPressAction
++    private fun configureButton(button: ToolButton, config: ToolBar.Button) {
++        val isVoice = theme.resolveAction(config.action).code == KeyEvent.KEYCODE_VOICE_ASSIST
++        if (isVoice) {
++            button.setOnClickListener(null)
++            button.onPress = { onButtonPress?.invoke(config.action) }
++            button.onRelease = { _, _ -> onButtonRelease?.invoke(config.action) }
++            button.onCancel = { onButtonRelease?.invoke(config.action) }
++        } else {
++            button.setOnClickListener { onButtonClick?.invoke(config.action) }
++            val longPressAction = config.longPressAction
+             if (longPressAction.isNotEmpty()) {
+-                setOnLongClickListener {
++                button.setOnLongClickListener {
+                     onButtonClick?.invoke(longPressAction)
+                     true
+                 }
+             }
+         }
++    }
++
++    private fun toolButton(
++        buttonConfig: ToolBar.Button?,
++        @DrawableRes icon: Int = 0,
++    ): ToolButton = if (buttonConfig != null) {
++        ToolButton(ctx, buttonConfig, scope).apply {
++            configureButton(this, buttonConfig)
++        }
+     } else {
+         ToolButton(ctx, icon, scope).apply {
+             setOnClickListener { onButtonClick?.invoke("") }
+diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
+index 92ea752..b8d4d3b 100644
+--- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
++++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
+@@ -36,6 +36,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
+ import com.osfans.trime.ime.keyboard.KeyboardWindow
+ import com.osfans.trime.ime.popup.PopupDelegate
+ import com.osfans.trime.ime.symbol.LiquidWindow
++import com.osfans.trime.ime.voice.VoiceHoldController
+ import com.osfans.trime.ime.window.BoardWindowManager
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.launch
+@@ -115,6 +116,7 @@ class InputView(
+         bindSingleton { CommonKeyboardActionListener(di) }
+         bindSingleton { BoardWindowManager(di) }
+         bindSingleton { InputBarDelegate(di) }
++        bindSingleton { VoiceHoldController(di) }
+         bindSingleton { CompactCandidateDelegate(di) }
+         bindSingleton { KeyboardWindow(di) }
+         bindSingleton { LiquidWindow(di) }
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 index d2e71bf..da718ae 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
@@ -213,6 +591,201 @@ index 3c9271c..82e4e72 100644
                          else -> handleDefaultKeyAction(action)
                      }
                  }
+diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
+new file mode 100644
+index 0000000..b71dfc2
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
+@@ -0,0 +1,189 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package com.osfans.trime.ime.voice
++
++import android.Manifest
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.media.AudioFormat
++import android.media.AudioRecord
++import android.media.MediaRecorder
++import androidx.core.content.ContextCompat
++import androidx.lifecycle.lifecycleScope
++import com.osfans.trime.TrimeApplication
++import com.osfans.trime.core.data.UserDataManager
++import com.osfans.trime.ime.core.TrimeInputMethodService
++import com.osfans.trime.util.toast
++import com.osfans.trime.voice.NativeVoice
++import com.osfans.trime.voice.VoicePermissionActivity
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import org.kodein.di.DI
++import org.kodein.di.DIAware
++import org.kodein.di.instance
++import java.io.File
++import kotlin.math.max
++
++/**
++ * Hold-to-talk voice input driven by the toolbar voice button.
++ *
++ * Pressing starts recording immediately; releasing finishes the utterance and commits the
++ * recognized sentence without opening a second panel.
++ */
++class VoiceHoldController(override val di: DI) : DIAware {
++    private val service: TrimeInputMethodService by instance()
++
++    @Volatile private var ready = false
++    @Volatile private var starting = false
++    @Volatile private var holding = false
++    @Volatile private var recording = false
++    @Volatile private var releaseRequested = false
++    @Volatile private var cancelled = false
++    @Volatile private var audioRecord: AudioRecord? = null
++    private var worker: Thread? = null
++
++    fun onPress() {
++        if (holding) return
++        holding = true
++        if (!hasPermission()) {
++            holding = false
++            return
++        }
++        if (!ready) {
++            if (!starting) service.toast("语音模型正在准备…")
++            initEngine()
++            return
++        }
++        startRecording()
++    }
++
++    fun onRelease() {
++        holding = false
++        if (!recording) return
++        releaseRequested = true
++        NativeVoice.release(1L)
++        service.toast("正在识别…")
++    }
++
++    fun onCancel() {
++        holding = false
++        cancelled = true
++        releaseRequested = true
++        try {
++            audioRecord?.stop()
++        } catch (_: Exception) {
++        }
++        runCatching { NativeVoice.cancel(1L) }
++        recording = false
++    }
++
++    private fun hasPermission(): Boolean {
++        if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
++            return true
++        }
++        service.toast("需要麦克风权限，授权后返回键盘再按住语音")
++        service.startActivity(
++            Intent(service, VoicePermissionActivity::class.java).apply {
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            },
++        )
++        return false
++    }
++
++    private fun initEngine() {
++        if (ready || starting) return
++        starting = true
++        Thread {
++            val app = TrimeApplication.getInstance()
++            val modelDir = File(app.externalFilesDir, "voice-model")
++            val error = runCatching {
++                NativeVoice.engineInit(
++                    modelDir.absolutePath,
++                    UserDataManager.userDataDir.absolutePath,
++                    2,
++                    2.0f,
++                )
++            }.getOrElse { it.message ?: it.toString() }
++            service.lifecycleScope.launch(Dispatchers.Main) {
++                starting = false
++                if (error == null) {
++                    ready = true
++                    if (holding) startRecording()
++                } else {
++                    service.toast("语音模型未就绪：$error")
++                }
++            }
++        }.start()
++    }
++
++    private fun startRecording() {
++        if (recording || !holding) return
++        cancelled = false
++        releaseRequested = false
++        recording = true
++        if (!NativeVoice.start(1L)) {
++            recording = false
++            service.toast("无法启动语音引擎")
++            return
++        }
++        service.toast("正在听…")
++        worker = Thread {
++            readAudio()
++        }.also { it.start() }
++    }
++
++    private fun readAudio() {
++        val minBuffer = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
++        val bufferBytes = max(minBuffer, 320 * 2 * 8)
++        val recorder = AudioRecord(
++            MediaRecorder.AudioSource.VOICE_RECOGNITION,
++            16_000,
++            AudioFormat.CHANNEL_IN_MONO,
++            AudioFormat.ENCODING_PCM_16BIT,
++            bufferBytes,
++        )
++        audioRecord = recorder
++        val buffer = ShortArray(320)
++        var afterRelease = 0
++        try {
++            recorder.startRecording()
++            while (recording) {
++                val read = recorder.read(buffer, 0, buffer.size)
++                if (read <= 0) break
++                if (releaseRequested) afterRelease++
++                NativeVoice.accept(1L, buffer)
++                if (releaseRequested && (NativeVoice.afterRelease(1L) || afterRelease > 30)) break
++            }
++        } catch (e: Exception) {
++            service.lifecycleScope.launch(Dispatchers.Main) {
++                service.toast("录音失败：${e.message ?: e}")
++            }
++        } finally {
++            audioRecord = null
++            try {
++                recorder.stop()
++            } catch (_: Exception) {
++            }
++            try {
++                recorder.release()
++            } catch (_: Exception) {
++            }
++            recording = false
++        }
++        if (cancelled) {
++            NativeVoice.cancel(1L)
++            return
++        }
++        val payload = NativeVoice.finish(1L)
++        val result = payload?.split('\u001e')?.firstOrNull().orEmpty()
++        service.lifecycleScope.launch(Dispatchers.Main) {
++            if (result.isEmpty()) {
++                service.toast("没有识别到内容")
++            } else {
++                service.commitText(result)
++            }
++        }
++    }
++}
 diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceWindow.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceWindow.kt
 new file mode 100644
 index 0000000..2b3d350
