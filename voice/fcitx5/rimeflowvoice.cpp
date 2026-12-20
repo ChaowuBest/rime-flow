@@ -124,8 +124,15 @@ private:
             }
             return event.filterAndAccept();
         }
-        if (event.isRelease() || state_ == State::Idle || box_.get() != box ||
-            event.key().isModifier()) {
+        if (event.isRelease()) {
+            // Consume the release of a key handled while confirming. Letting it fall through
+            // makes the host input method redraw its empty panel and the candidate window flash.
+            if (state_ == State::Confirming && box_.get() == box && !event.key().isModifier()) {
+                return event.filterAndAccept();
+            }
+            return;
+        }
+        if (state_ == State::Idle || box_.get() != box || event.key().isModifier()) {
             return;
         }
         if (event.key().check(FcitxKey_Escape)) {
