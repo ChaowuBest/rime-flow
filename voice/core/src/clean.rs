@@ -89,10 +89,16 @@ fn clear_pause(chars: &[char], start: usize, end: usize, repeated: bool) -> bool
     let starts_pause = before.is_none_or(|c| {
         c.is_whitespace() || SENTENCE_END.contains(&c) || SOFT_SEPARATOR.contains(&c)
     });
+    // The recognizer often writes "呃你觉得" without a separator. "呃" is almost always a
+    // hesitation there; only the word "呃逆" keeps it.
+    let direct_pause = chars[start] == '呃'
+        && starts_pause
+        && after.is_some_and(|c| c != '逆' && !c.is_whitespace() && !is_punctuation(c));
     repeated && next_is_separated
         || !repeated
             && starts_pause
-            && after.is_some_and(|c| c.is_whitespace() || SOFT_SEPARATOR.contains(&c))
+            && (after.is_some_and(|c| c.is_whitespace() || SOFT_SEPARATOR.contains(&c))
+                || direct_pause)
 }
 
 /// A short clause right after "嗯，" (e.g. "我知道了") can be an answer rather than a pause.
@@ -158,6 +164,11 @@ mod tests {
             text("嗯， 我想要这个吧， 呃， 你觉得呢"),
             "我想要这个吧，你觉得呢"
         );
+        assert_eq!(
+            text("嗯， 我想要这个吧， 呃你觉得呢？"),
+            "我想要这个吧，你觉得呢？"
+        );
+        assert_eq!(text("呃你觉得呢"), "你觉得呢");
         assert_eq!(text("嗯嗯 继续"), "继续");
     }
 

@@ -333,7 +333,7 @@ private:
             auto menu = std::make_unique<CommonCandidateList>();
             list = menu.get();
             list->setPageSize(9);
-            list->setLayoutHint(CandidateLayoutHint::Vertical);
+            list->setLayoutHint(CandidateLayoutHint::Horizontal);
             list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
             panel.setCandidateList(std::move(menu));
             optionsChanged = true;

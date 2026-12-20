@@ -25,6 +25,11 @@
   "script": "Down Down Control+r b #pick-other:吧/把 Escape space"
  },
  {
+  "id": "repeat_initial_cycles",
+  "keys": "yongpythonbangwoceshiyixaiba",
+  "script": "Control+r b b Escape"
+ },
+ {
   "id": "prefix_then_cancel",
   "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
   "script": "#pick:用 #pick:python Control+r b #pick-other:吧/把 Escape space"

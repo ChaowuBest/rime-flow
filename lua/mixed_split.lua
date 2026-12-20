@@ -1289,10 +1289,17 @@ local function split_at_syllable(env, st, k, offset)
     return i, j
 end
 
-local function find_letter(env, st, prefix)
-    local k = R.find(st, prefix, 1)
-    if k then return k, 0 end
-    for i, p in ipairs(st.pieces) do
+local function find_letter(env, st, prefix, from)
+    local n = #st.pieces
+    from = from or 1
+    for step = 0, n - 1 do
+        local i = (from - 1 + step) % n + 1
+        local p = st.pieces[i]
+        if st.input:sub(p.a + 1, p.a + #prefix) == prefix then return i, 0 end
+    end
+    for step = 0, n - 1 do
+        local i = (from - 1 + step) % n + 1
+        local p = st.pieces[i]
         if not p.raw and not ascii(p.text) and p.code:find('^[a-z]+$') then
             local host = reading_list(env, st, p.code, 1)[1]
             if host then
@@ -1545,10 +1552,17 @@ function M.P.func(key, env)
     if letter(key) then
         local letter_char = string.char(key.keycode)
         local prefix = st.search .. letter_char
-        local k, off = find_letter(env, st, prefix)
-        if not k and st.search ~= '' then
+        local from = 1
+        if st.search == letter_char and st.focus then
+            -- Pressing the same initial again walks to the next matching word; e.g. `b`
+            -- alternates between "帮我" and "吧".
             prefix = letter_char
-            k, off = find_letter(env, st, prefix)
+            from = st.focus.j % #st.pieces + 1
+        end
+        local k, off = find_letter(env, st, prefix, from)
+        if not k and st.search ~= '' and not (st.search == letter_char and st.focus) then
+            prefix = letter_char
+            k, off = find_letter(env, st, prefix, 1)
         end
         if k then
             local i, j = k, k
