@@ -653,26 +653,44 @@ index 92ea752..08f5349 100644
          broadcaster.clear()
          super.onDetachedFromWindow()
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-index d2e71bf..71603d9 100644
+index d2e71bf..fbda731 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-@@ -200,6 +200,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -14,6 +14,8 @@ import android.graphics.RectF
+ import android.inputmethodservice.InputMethodService
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.os.SystemClock
+ import android.text.InputType
+ import android.view.InputDevice
+@@ -200,6 +202,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
                  ThemeManager.init(resources.configuration)
                  ThemeManager.addOnChangedListener(onThemeChangeListener)
                  ColorManager.addOnChangedListener(onColorChangeListener)
 +                // A first show can arrive while dictionaries are still deploying, before
 +                // ThemeManager has attached a theme. Rebuild the deferred input view now.
-+                if (inputView == null) {
++                if (inputView == null && getCurrentInputEditorInfo() != null) {
 +                    ColorManager.currentScope()?.let { scope ->
-+                        window.window?.decorView?.post {
-+                            if (inputView == null) replaceInputViews(scope)
++                        Handler(Looper.getMainLooper()).post {
++                            if (inputView == null && getCurrentInputEditorInfo() != null) replaceInputViews(scope)
 +                        }
 +                    }
 +                }
              }
          }
          InputFeedbackManager.init(this)
-@@ -538,6 +547,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -327,7 +338,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+         navBarManager.evaluate(window.window!!, inputDeviceManager.useVirtualKeyboard, scope.colors)
+         replaceInputView(scope)
+         replaceCandidateView(scope)
+-        inputView?.updateEnterKeyLabel(currentInputEditorInfo)
++        getCurrentInputEditorInfo()?.let { inputView?.updateEnterKeyLabel(it) }
+     }
+ 
+     override fun onDestroy() {
+@@ -538,6 +549,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
      ) {
          composingText = ""
          Timber.d("onStartInput: restarting=$restarting")
@@ -680,7 +698,7 @@ index d2e71bf..71603d9 100644
          val isNullType = attribute.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL
          postRimeJob {
              if (restarting) {
-@@ -591,6 +601,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+@@ -591,6 +603,7 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
  
      override fun onFinishInputView(finishingInput: Boolean) {
          Timber.d("onFinishInputView: finishingInput=$finishingInput")
