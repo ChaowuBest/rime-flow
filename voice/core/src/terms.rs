@@ -45,9 +45,17 @@ fn usable(word: &str) -> bool {
             .all(|c| is_han(c) || c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || c == ' ')
 }
 
-/// Whether a retained term can be represented in sherpa-onnx's inline hotword syntax.
-pub fn hotword_compatible(word: &str) -> bool {
-    !word.chars().any(|c| matches!(c, ':' | '#' | '@' | '/'))
+/// Convert a retained term to sherpa-onnx's inline hotword spelling.
+///
+/// `/` separates phrases in sherpa's inline syntax, so an engineering path is sent as the
+/// equivalent spoken phrase (`path/to` becomes `path to`). The original spelling remains in the
+/// list used by replacements. The other reserved markers cannot be represented safely here.
+pub fn hotword_text(word: &str) -> Option<String> {
+    if word.chars().any(|c| matches!(c, ':' | '#' | '@')) {
+        None
+    } else {
+        Some(word.replace('/', " "))
+    }
 }
 
 #[cfg(test)]
@@ -64,9 +72,9 @@ mod tests {
     fn keeps_case_and_engineering_symbols_for_voice() {
         let got = words("C++\nC#\n.NET\npath/to\nfoo-bar\nGo\n我\n".as_bytes());
         assert_eq!(got, [".NET", "C#", "C++", "foo-bar", "path/to"]);
-        assert!(hotword_compatible("C++"));
-        assert!(!hotword_compatible("C#"));
-        assert!(!hotword_compatible("path/to"));
+        assert_eq!(hotword_text("C++").as_deref(), Some("C++"));
+        assert_eq!(hotword_text("C#"), None);
+        assert_eq!(hotword_text("path/to").as_deref(), Some("path to"));
     }
 
     #[test]
