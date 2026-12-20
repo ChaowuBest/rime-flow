@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 76d686e5..9a1ae6ce 100644
+index 76d686e..9a1ae6c 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -49,8 +49,8 @@ android {
@@ -23,7 +23,7 @@ index 76d686e5..9a1ae6ce 100644
              resValue("string", "trime_app_name", "@string/app_name_release")
          }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 4d110b99..133d3727 100644
+index 4d110b9..133d372 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
@@ -47,7 +47,7 @@ index 4d110b99..133d3727 100644
              android:name=".ime.core.TrimeInputMethodService"
              android:directBootAware="true"
 diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
-index 3fbd93ea..53c4f648 100644
+index 3fbd93e..a70ec2b 100644
 --- a/app/src/main/assets/shared/trime.yaml
 +++ b/app/src/main/assets/shared/trime.yaml
 @@ -16,7 +16,7 @@ style:
@@ -241,7 +241,7 @@ index 3fbd93ea..53c4f648 100644
    # rime狀態
    Mode_switch: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 中文, 西文 ]}
    Zenkaku_Hankaku: {toggle: full_shape, send: SWITCH_CHARSET, states: [ 半角, 全角 ]}
-@@ -919,16 +924,21 @@ preset_keys:
+@@ -919,16 +924,29 @@ preset_keys:
    Charset_switch: {toggle: extended_charset, send: SWITCH_CHARSET, states: [ 常用, 增廣 ]}
    Punct_switch: {toggle: ascii_punct, send: SWITCH_CHARSET, states: [ 。，, ．， ]}
    #切换键盘
@@ -258,6 +258,14 @@ index 3fbd93ea..53c4f648 100644
 +  Flow_delete: {label: 'ic@backspace-outline', repeatable: true, send: BackSpace, functional: true}
 +  Flow_space: {label: 长按说话, send: space}
 +  Flow_lang: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 英, 中 ], functional: true}
++  Keyboard_stroke: {label: 笔画, send: Eisu_toggle, select: stroke_lookup}
++  Stroke_h: {label: 横, text: "`h"}
++  Stroke_s: {label: 竖, text: "`s"}
++  Stroke_p: {label: 撇, text: "`p"}
++  Stroke_n: {label: 点/捺, text: "`n"}
++  Stroke_z: {label: 折, text: "`z"}
++  Stroke_clear: {label: 清空, send: Escape}
++  Stroke_back: {label: 返回, send: Eisu_toggle, select: .last}
    liquid_keyboard_switch: { label: 更多, send: FUNCTION, command: liquid_keyboard, option: "更多" }
    liquid_keyboard_exit: {label: 返回, send: FUNCTION, command: liquid_keyboard, option: "-1"}  #退出liquidkeyboard
    liquid_keyboard_emoji: { label: 🙂, send: FUNCTION, command: liquid_keyboard, option: "emoji" }
@@ -266,7 +274,7 @@ index 3fbd93ea..53c4f648 100644
    set_color_ink: { label: 切换到ink配色, send: FUNCTION, command: set_color_scheme, option: "ink" }
    set_theme_ink: { label: 切换到ink主题, send: FUNCTION, command: set_theme, option: "ink" } #空参数为刷新主题
    # trime設定
-@@ -974,60 +984,51 @@ preset_keys:
+@@ -974,60 +992,68 @@ preset_keys:
  
  preset_keyboards:
    default:
@@ -366,10 +374,27 @@ index 3fbd93ea..53c4f648 100644
 +      - {click: '.', label: '。', width: 9, key_text_size: 18}
 +      - {click: Flow_lang, width: 11, key_text_size: 16}
 +      - {click: Return, width: 12, key_text_size: 15, key_back_color: '0x08776c', key_text_color: '0xffffff', hilited_key_back_color: '0x095e57', hilited_key_text_color: '0xffffff'}
++  stroke_lookup:
++    name: 笔画键盘
++    author: "Rime Flow"
++    ascii_mode: 0
++    width: 10
++    height: 54
++    keyboard_height: 216
++    lock: true
++    keys:
++      - {click: Stroke_h, width: 20, key_text_size: 24}
++      - {click: Stroke_s, width: 20, key_text_size: 24}
++      - {click: Stroke_p, width: 20, key_text_size: 24}
++      - {click: Stroke_n, width: 20, key_text_size: 22}
++      - {click: Stroke_z, width: 20, key_text_size: 24}
++      - {click: Stroke_clear, width: 25, key_text_size: 18}
++      - {click: Flow_delete, width: 25}
++      - {click: Stroke_back, width: 50, key_text_size: 18}
    mini:
      name: 精简键盘
      author: "tumuyan"
-@@ -1272,7 +1273,7 @@ preset_keyboards:
+@@ -1272,7 +1298,7 @@ preset_keyboards:
      - {click: BackSpace, swipe_right: Delete, swipe_left: Escape, width: 15}
      - {click: Return, long_click: CommitComment, width: 15}
    number:
@@ -378,7 +403,7 @@ index 3fbd93ea..53c4f648 100644
      author: "osfans <waxaca@163.com>"
      width: 20
      height: 44
-@@ -1298,12 +1299,12 @@ preset_keyboards:
+@@ -1298,12 +1324,12 @@ preset_keyboards:
      - {click: '.'}
      - {click: ','}
      - {click: '='}
@@ -396,7 +421,7 @@ index 3fbd93ea..53c4f648 100644
      author: "天真可愛的滿滿"
      ascii_mode: 1
      width: 10
-@@ -1346,16 +1347,16 @@ preset_keyboards:
+@@ -1346,16 +1372,16 @@ preset_keyboards:
      - {click: '〉', long_click: '》', ascii: '>'}
      - {click: '“', ascii: '"', long_click: '‘'}
      - {click: '”', ascii: "'", long_click: '’'}
@@ -422,7 +447,7 @@ index 3fbd93ea..53c4f648 100644
    bopomofo:
      name: 註音鍵盤
      author: "皛筱晓小笨鱼"
-@@ -1724,3 +1725,19 @@ preset_keyboards:
+@@ -1724,3 +1750,23 @@ preset_keyboards:
      - {click: space, width: 25}
      - {click: "'", long_click: "?"}
      - {click: Return, long_click: CommitComment, width: 25.5}
@@ -434,6 +459,10 @@ index 3fbd93ea..53c4f648 100644
 +      size: [56, 48]
 +      background: {type: RECTANGLE, corner_radius: 18, vertical_inset: 6, horizontal_inset: 5, normal: '0x08776c', highlight: '0x095e57'}
 +      foreground: {style: 'ic@microphone', normal: '0xffffff', highlight: '0xffffff', font_size: 22, padding: 0}
++    - action: Keyboard_stroke
++      size: [48, 48]
++      background: {normal: '0x00', highlight: '0xd2dce2'}
++      foreground: {style: '笔画', normal: '0x354e59', highlight: '0x006f65', font_size: 15}
 +    - action: clipboard_window
 +      size: [48, 48]
 +      background: {normal: '0x00', highlight: '0xd2dce2'}
@@ -442,22 +471,8 @@ index 3fbd93ea..53c4f648 100644
 +      size: [48, 48]
 +      background: {normal: '0x00', highlight: '0xd2dce2'}
 +      foreground: {style: 'ic@message-text-outline', normal: '0x354e59', highlight: '0x006f65', font_size: 22}
-diff --git a/app/src/main/java/com/osfans/trime/TrimeApplication.kt b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
-index 4709ea74..55e7ce6c 100644
---- a/app/src/main/java/com/osfans/trime/TrimeApplication.kt
-+++ b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
-@@ -100,7 +100,8 @@ class TrimeApplication : Application() {
-         val ctx = directBootAwareContext
- 
-         if (!BuildConfig.DEBUG) {
--            Thread.setDefaultUncaughtExceptionHandler { _, e ->
-+            Thread.setDefaultUncaughtExceptionHandler { thread, e ->
-+                Log.e("TrimeCrash", "Uncaught exception on ${thread.name}", e)
-                 val crashTime = System.currentTimeMillis()
-                 val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
-                 val lastCrashTimePrefKey = "last_crash_time"
 diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
-index 6d8937ca..2800ab1e 100644
+index 6d8937c..2800ab1 100644
 --- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 @@ -375,7 +375,7 @@ class AppPrefs(
@@ -470,7 +485,7 @@ index 6d8937ca..2800ab1e 100644
          val periodicBackgroundSync = bool(PERIODIC_BACKGROUND_SYNC, false)
          val periodicBackgroundSyncInterval = int(PERIODIC_BACKGROUND_SYNC_INTERVAL, 30)
 diff --git a/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt b/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
-index bed9824d..86028465 100644
+index bed9824..8602846 100644
 --- a/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
 +++ b/app/src/main/java/com/osfans/trime/data/theme/ThemeManager.kt
 @@ -26,7 +26,9 @@ object ThemeManager {
@@ -485,7 +500,7 @@ index bed9824d..86028465 100644
  
      private lateinit var _activeTheme: Theme
 diff --git a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt b/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
-index a01ab529..3abf6e5b 100644
+index a01ab52..3abf6e5 100644
 --- a/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/bar/ui/ButtonsBarUi.kt
 @@ -28,7 +28,7 @@ class ButtonsBarUi(
@@ -498,7 +513,7 @@ index a01ab529..3abf6e5b 100644
      }
  
 diff --git a/app/src/main/java/com/osfans/trime/ime/bar/ui/ToolButton.kt b/app/src/main/java/com/osfans/trime/ime/bar/ui/ToolButton.kt
-index 7d26716d..d56c99bd 100644
+index 7d26716..d56c99b 100644
 --- a/app/src/main/java/com/osfans/trime/ime/bar/ui/ToolButton.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/bar/ui/ToolButton.kt
 @@ -97,6 +97,7 @@ class ToolButton(context: Context, private val scope: ThemeScope) : GestureFrame
@@ -510,7 +525,7 @@ index 7d26716d..d56c99bd 100644
          val padding = dp(fg.padding)
          image.padding = padding
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
-index 92ea7521..210f98c0 100644
+index 92ea752..210f98c 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/InputView.kt
 @@ -36,6 +36,7 @@ import com.osfans.trime.ime.keyboard.KeyboardPrefs.isLandscapeMode
@@ -567,7 +582,7 @@ index 92ea7521..210f98c0 100644
          broadcaster.clear()
          super.onDetachedFromWindow()
 diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
-index d2e71bfe..0242944a 100644
+index d2e71bf..71603d9 100644
 --- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
 @@ -200,6 +200,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
@@ -578,7 +593,7 @@ index d2e71bfe..0242944a 100644
 +                // ThemeManager has attached a theme. Rebuild the deferred input view now.
 +                if (inputView == null) {
 +                    ColorManager.currentScope()?.let { scope ->
-+                        window?.window?.decorView?.post {
++                        window.window?.decorView?.post {
 +                            if (inputView == null) replaceInputViews(scope)
 +                        }
 +                    }
@@ -603,7 +618,7 @@ index d2e71bfe..0242944a 100644
          inputView?.dismissCandidateActionMenu()
          candidatesView?.dismissCandidateActionMenu()
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
-index 3c9271c9..6525d308 100644
+index 3c9271c..6525d30 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
 @@ -27,12 +27,12 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
@@ -675,7 +690,7 @@ index 3c9271c9..6525d308 100644
                  val shouldHookShiftKey = when {
                      prefs.keyboard.hookShiftSpace.getValue() && action.code == KeyEvent.KEYCODE_SPACE -> true
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
-index d767a0e8..cbb0a089 100644
+index d767a0e..cbb0a08 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/GestureFrame.kt
 @@ -64,6 +64,7 @@ open class GestureFrame(context: Context) : FrameLayout(context) {
@@ -708,7 +723,7 @@ index d767a0e8..cbb0a089 100644
          longPressJob?.cancel()
          repeatJob?.cancel()
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
-index 2bba9a2c..3ca610eb 100644
+index 2bba9a2..3ca610e 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
 @@ -170,13 +170,12 @@ object InputFeedbackManager {
@@ -787,7 +802,7 @@ index 2bba9a2c..3ca610eb 100644
 +    fun useViewFeedback(durationMs: Int): Boolean = durationMs <= 0
 +}
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
-index 8ec02b33..f3af2e33 100644
+index 8ec02b3..f3af2e3 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 @@ -75,7 +75,15 @@ class KeyView(
@@ -861,7 +876,7 @@ index 8ec02b33..f3af2e33 100644
              val adjustmentY = -(fontMetrics.ascent + fontMetrics.descent) / 2f
  
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardActionListener.kt
-index cc741ef7..62c02344 100644
+index cc741ef..62c0234 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardActionListener.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyboardActionListener.kt
 @@ -15,6 +15,10 @@ interface KeyboardActionListener {
@@ -877,7 +892,7 @@ index cc741ef7..62c02344 100644
      /**
 diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
 new file mode 100644
-index 00000000..351ef628
+index 0000000..351ef62
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
 @@ -0,0 +1,317 @@
@@ -1200,7 +1215,7 @@ index 00000000..351ef628
 +}
 diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt
 new file mode 100644
-index 00000000..ec3409dc
+index 0000000..ec3409d
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt
 @@ -0,0 +1,25 @@
@@ -1229,141 +1244,9 @@ index 00000000..ec3409dc
 +        }
 +    }
 +}
-diff --git a/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
-index 0959003a..94f42626 100644
---- a/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
-+++ b/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
-@@ -68,6 +68,22 @@ class AboutFragment : PaddingPreferenceFragment() {
-             )
-             addCategory("") {
-                 isIconSpaceReserved = false
-+                addPreference(
-+                    Preference(requireContext()).apply {
-+                        isIconSpaceReserved = false
-+                        isCopyingEnabled = true
-+                        setTitle(R.string.about_this_app)
-+                        summary = requireContext().getString(R.string.about_this_app_summary)
-+                    },
-+                )
-+                addPreference(R.string.rime_flow_project, R.string.rime_flow_project_summary) {
-+                    startActivity(
-+                        Intent(
-+                            Intent.ACTION_VIEW,
-+                            Uri.parse(Const.RIME_FLOW_URL),
-+                        ),
-+                    )
-+                }
-                 addPreference(R.string.privacy_policy) {
-                     startActivity(
-                         Intent(
-diff --git a/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt b/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
-index b67148c4..575d214a 100644
---- a/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
-+++ b/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
-@@ -6,6 +6,7 @@
- package com.osfans.trime.ui.main
- 
- import android.content.Intent
-+import android.net.Uri
- import android.os.Bundle
- import android.view.Menu
- import android.view.ViewGroup
-@@ -36,10 +37,9 @@ import com.osfans.trime.daemon.launchOnReady
- import com.osfans.trime.data.prefs.AppPrefs
- import com.osfans.trime.data.soundeffect.SoundEffectManager
- import com.osfans.trime.databinding.ActivityMainBinding
--import com.osfans.trime.ui.setup.SetupActivity
-+import com.osfans.trime.util.Const
- import com.osfans.trime.util.item
- import com.osfans.trime.util.parcelable
--import com.osfans.trime.util.startActivity
- import com.osfans.trime.worker.BackgroundSyncWork
- import splitties.views.topPadding
- 
-@@ -60,11 +60,6 @@ class MainActivity : AppCompatActivity() {
-             }
-         AppCompatDelegate.setDefaultNightMode(uiMode)
-         super.onCreate(savedInstanceState)
--        if (SetupActivity.shouldShowUp()) {
--            startActivity<SetupActivity>()
--            finish()
--            return
--        }
-         enableEdgeToEdge()
-         val binding = ActivityMainBinding.inflate(layoutInflater)
-         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-@@ -144,7 +139,7 @@ class MainActivity : AppCompatActivity() {
- 
-         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-         processIntent(intent)
--        checkNotificationPermission()
-+        showWelcomeIfNeeded()
-     }
- 
-     override fun onNewIntent(intent: Intent) {
-@@ -153,17 +148,10 @@ class MainActivity : AppCompatActivity() {
-     }
- 
-     private fun processIntent(intent: Intent?) {
--        val action = intent?.action ?: return
--        when (action) {
--            Intent.ACTION_MAIN -> if (SetupActivity.shouldShowUp()) {
--                startActivity<SetupActivity>()
--            }
--
--            Intent.ACTION_RUN -> {
--                val route = intent.parcelable<NavigationRoute>(EXTRA_SETTINGS_ROUTE) ?: return
--                navController.popBackStack(NavigationRoute.Main, false)
--                navController.navigate(route)
--            }
-+        if (intent?.action == Intent.ACTION_RUN) {
-+            val route = intent.parcelable<NavigationRoute>(EXTRA_SETTINGS_ROUTE) ?: return
-+            navController.popBackStack(NavigationRoute.Main, false)
-+            navController.navigate(route)
-         }
-     }
- 
-@@ -232,6 +220,25 @@ class MainActivity : AppCompatActivity() {
-         super.onDestroy()
-     }
- 
-+    private fun showWelcomeIfNeeded() {
-+        val prefs = getSharedPreferences("rime_flow_welcome", MODE_PRIVATE)
-+        if (prefs.getBoolean("shown", false)) {
-+            checkNotificationPermission()
-+            return
-+        }
-+        AlertDialog
-+            .Builder(this)
-+            .setTitle(R.string.welcome_title)
-+            .setMessage(R.string.welcome_message)
-+            .setPositiveButton(R.string.open_project) { _, _ ->
-+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.RIME_FLOW_URL)))
-+            }.setNegativeButton(R.string.welcome_confirm, null)
-+            .setOnDismissListener {
-+                prefs.edit().putBoolean("shown", true).apply()
-+                checkNotificationPermission()
-+            }.show()
-+    }
-+
-     private fun checkNotificationPermission() {
-         if (XXPermissions.isGranted(this, Permission.POST_NOTIFICATIONS)) {
-             return
-diff --git a/app/src/main/java/com/osfans/trime/util/Const.kt b/app/src/main/java/com/osfans/trime/util/Const.kt
-index 4ecdf195..de4e5c65 100644
---- a/app/src/main/java/com/osfans/trime/util/Const.kt
-+++ b/app/src/main/java/com/osfans/trime/util/Const.kt
-@@ -11,6 +11,7 @@ object Const {
-     const val VERSION_NAME = "${BuildConfig.BUILD_VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
-     const val LICENSE_SPDX_ID = "GPL-3.0-or-later"
-     const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
-+    const val RIME_FLOW_URL = "https://github.com/Yongzhaooo/rime-flow"
-     const val PRIVACY_POLICY_URL = "https://github.com/osfans/trime/blob/develop/PRIVACY.md"
-     const val LIBRIME_URL = "https://github.com/rime/librime"
-     const val OPENCC_URL = "https://github.com/BYVoid/OpenCC"
 diff --git a/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
 new file mode 100644
-index 00000000..91cf89f2
+index 0000000..91cf89f
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
 @@ -0,0 +1,31 @@
@@ -1400,7 +1283,7 @@ index 00000000..91cf89f2
 +}
 diff --git a/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt b/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt
 new file mode 100644
-index 00000000..a6c91ed1
+index 0000000..a6c91ed
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt
 @@ -0,0 +1,36 @@
@@ -1440,69 +1323,8 @@ index 00000000..a6c91ed1
 +        private const val REQUEST = 1001
 +    }
 +}
-diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 785df7ca..4983d688 100644
---- a/app/src/main/res/values-zh-rCN/strings.xml
-+++ b/app/src/main/res/values-zh-rCN/strings.xml
-@@ -7,8 +7,16 @@
- 
- <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-     <!-- 输入法平台名称  -->
--    <string name="app_name_release">同文输入法</string>
--    <string name="app_name_debug">同文输入法（调试）</string>
-+    <string name="app_name_release">行云输入法</string>
-+    <string name="app_name_debug">行云输入法（调试）</string>
-+    <string name="about_this_app">关于行云输入法</string>
-+    <string name="about_this_app_summary">基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。感谢同文输入法与 Rime 社区的开源贡献。</string>
-+    <string name="rime_flow_project">行云输入法项目主页</string>
-+    <string name="rime_flow_project_summary">https://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="welcome_title">欢迎使用行云输入法</string>
-+    <string name="welcome_message">行云输入法基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。\n感谢同文输入法、Rime 社区和所有开源贡献者。\n\n使用方法：\n1. 在系统设置中启用并选择「行云输入法」\n2. 打开任意输入框即可输入中文\n3. 点击键盘上的「语音」，或长按空格开始语音输入\n\n项目主页：https://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="open_project">打开项目主页</string>
-+    <string name="welcome_confirm">开始使用</string>
-     <string name="qq_group_1">同文 QQ 群 1</string>
-     <string name="qq_group_2">同文 QQ 群 2</string>
-     <string name="rime_qq_group">中州韵 QQ 群</string>
-diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index a643b6da..511d4342 100644
---- a/app/src/main/res/values-zh-rTW/strings.xml
-+++ b/app/src/main/res/values-zh-rTW/strings.xml
-@@ -7,8 +7,8 @@
- 
- <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-     <!-- 輸入法平臺名稱  -->
--    <string name="app_name_release">同文輸入法</string>
--    <string name="app_name_debug">同文輸入法（除錯模式）</string>
-+    <string name="app_name_release">行雲輸入法</string>
-+    <string name="app_name_debug">行雲輸入法（除錯模式）</string>
-     <!-- Preference settings -->
-     <string name="qq_group_1">同文 QQ 羣 1</string>
-     <string name="qq_group_2">同文 QQ 羣 2</string>
-diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index b22352a9..fd84e04b 100644
---- a/app/src/main/res/values/strings.xml
-+++ b/app/src/main/res/values/strings.xml
-@@ -7,8 +7,16 @@
- 
- <resources xmlns:xliff="urn:oasis:names:en:xliff:document:1.2">
-     <!-- Input Method Platform Tittle  -->
--    <string name="app_name_release">Trime</string>
--    <string name="app_name_debug">Trime (Debug)</string>
-+    <string name="app_name_release">行云输入法</string>
-+    <string name="app_name_debug">行云输入法（调试）</string>
-+    <string name="about_this_app">关于行云输入法</string>
-+    <string name="about_this_app_summary">基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。感谢同文输入法与 Rime 社区的开源贡献。</string>
-+    <string name="rime_flow_project">行云输入法项目主页</string>
-+    <string name="rime_flow_project_summary">https://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="welcome_title">欢迎使用行云输入法</string>
-+    <string name="welcome_message">行云输入法基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。\n感谢同文输入法、Rime 社区和所有开源贡献者。\n\n使用方法：\n1. 在系统设置中启用并选择「行云输入法」\n2. 打开任意输入框即可输入中文\n3. 点击键盘上的「语音」，或长按空格开始语音输入\n\n项目主页：https://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="open_project">打开项目主页</string>
-+    <string name="welcome_confirm">开始使用</string>
-     <!-- Preference settings -->
-     <string name="qq_group_1">Trime QQ group 1</string>
-     <string name="qq_group_2">Trime QQ group 2</string>
 diff --git a/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt b/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt
-index eab30fb6..7ba99f2b 100644
+index eab30fb..7ba99f2 100644
 --- a/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt
 +++ b/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt
 @@ -174,10 +174,10 @@ class ColorTableTest :
@@ -1520,7 +1342,7 @@ index eab30fb6..7ba99f2b 100644
                  Then("the key is reported unresolved and resolves to None") {
                      table.unresolvedKeys shouldContain ColorKey.CANDIDATE_BORDER_COLOR
 diff --git a/app/src/test/java/com/osfans/trime/data/theme/GeneralStyleTest.kt b/app/src/test/java/com/osfans/trime/data/theme/GeneralStyleTest.kt
-index d360cbeb..c0787451 100644
+index d360cbe..c078745 100644
 --- a/app/src/test/java/com/osfans/trime/data/theme/GeneralStyleTest.kt
 +++ b/app/src/test/java/com/osfans/trime/data/theme/GeneralStyleTest.kt
 @@ -36,18 +36,16 @@ class GeneralStyleTest :
@@ -1547,7 +1369,7 @@ index d360cbeb..c0787451 100644
                      style.keyboardPaddingLand shouldBe 40
                  }
 diff --git a/app/src/test/java/com/osfans/trime/data/theme/ThemeGoldenTest.kt b/app/src/test/java/com/osfans/trime/data/theme/ThemeGoldenTest.kt
-index d627780d..0eb80386 100644
+index d627780..0eb8038 100644
 --- a/app/src/test/java/com/osfans/trime/data/theme/ThemeGoldenTest.kt
 +++ b/app/src/test/java/com/osfans/trime/data/theme/ThemeGoldenTest.kt
 @@ -109,13 +109,12 @@ class ThemeGoldenTest :
@@ -1590,7 +1412,7 @@ index d627780d..0eb80386 100644
                      val qwerty0 = theme.presetKeyboards.getValue("qwerty0")
                      qwerty0.labelTransform shouldBe TextKeyboard.LabelTransform.UPPERCASE
 diff --git a/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt b/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
-index 373cef53..159da88e 100644
+index 373cef5..159da88 100644
 --- a/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
 +++ b/app/src/test/java/com/osfans/trime/data/theme/ThemeLoaderTest.kt
 @@ -183,6 +183,29 @@ class ThemeLoaderTest :
@@ -1625,7 +1447,7 @@ index 373cef53..159da88e 100644
                  ThemeLoader.findSourceFile("theme", listOf(root))?.readText() shouldBe "name: from_source\n"
 diff --git a/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
 new file mode 100644
-index 00000000..42fa9b85
+index 0000000..42fa9b8
 --- /dev/null
 +++ b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
 @@ -0,0 +1,19 @@
@@ -1650,7 +1472,7 @@ index 00000000..42fa9b85
 +})
 diff --git a/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt b/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt
 new file mode 100644
-index 00000000..339a2371
+index 0000000..339a237
 --- /dev/null
 +++ b/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt
 @@ -0,0 +1,45 @@
