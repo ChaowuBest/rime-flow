@@ -172,6 +172,26 @@ index 6d8937c..2800ab1 100644
          val externalRimeTreeUri = string(EXTERNAL_RIME_TREE_URI, "")
          val periodicBackgroundSync = bool(PERIODIC_BACKGROUND_SYNC, false)
          val periodicBackgroundSyncInterval = int(PERIODIC_BACKGROUND_SYNC_INTERVAL, 30)
+diff --git a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
+index d2e71bf..da718ae 100644
+--- a/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
++++ b/app/src/main/java/com/osfans/trime/ime/core/TrimeInputMethodService.kt
+@@ -200,6 +200,15 @@ open class TrimeInputMethodService : LifecycleInputMethodService() {
+                 ThemeManager.init(resources.configuration)
+                 ThemeManager.addOnChangedListener(onThemeChangeListener)
+                 ColorManager.addOnChangedListener(onColorChangeListener)
++                // A first show can arrive while dictionaries are still deploying, before
++                // ThemeManager has attached a theme. Rebuild the deferred input view now.
++                if (inputView == null) {
++                    ColorManager.currentScope()?.let { scope ->
++                        window.window?.decorView?.post {
++                            if (inputView == null) replaceInputViews(scope)
++                        }
++                    }
++                }
+             }
+         }
+         InputFeedbackManager.init(this)
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
 index 3c9271c..82e4e72 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
