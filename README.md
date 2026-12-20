@@ -4,7 +4,9 @@
 
 行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
-## 快速开始
+**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
+
+## 桌面端快速开始
 
 需要 Rust、Python 3.10+ 和 `pypinyin`，以及一份万象 18.4.0 用户目录。先复制一份用户目录再做实验，不要直接改日用目录。
 
@@ -66,7 +68,7 @@ python3 -B examples/benchmark.py
 
 - **整句改词**：默认按 `Ctrl+R` 进入改词；方向键按词移动、近期学习、局部重切和跨词候选都是可选项，见[局部改词](docs/revision.md)和[方向键与近期学习](docs/r4-edit.md)、[近期学习](docs/r4-learn.md)。
 - **个人词表**：`terms.tsv` 每行是显示词、显式小写输入代码和权重。安装 `--terms examples/terms.tsv` 即启用；`C++`、`Claude Code`、`VS Code` 等扩展显示名保留原样，中文词会生成 `mixed_terms` 词典包。详见[个人词表](docs/setup.md#本地个性化)。
-- **语音输入**：同仓库的 Linux Fcitx5 实验功能，按住右 Alt 说话、确认才上屏；需要单独构建模型和前端，见[voice/README.md](voice/README.md)。真实麦克风、真实窗口和准确率仍在验证。
+- **离线语音**：[Android](android/README.md) 支持按住说话和点麦克风自动停录；[Linux Fcitx5 实验版](voice/README.md)按住右 Alt 说话，松开后需确认。两端共用识别和清洗逻辑，交互不同。
 - **限制**：自动混输处理 64 个以内小写字母，中间有标点、数字或双拼时不介入；英文词本身也是合法拼音时可能判错，例如 `womenyongrustzhongxiele`；拼音错键修正默认关闭。详见[验证记录](docs/verification.md)。
 
 ## 文档

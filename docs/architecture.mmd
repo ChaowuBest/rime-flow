@@ -1,0 +1,26 @@
+flowchart TB
+    linux["Linux<br/>Fcitx5"]
+    win["Windows<br/>小狼毫"]
+    android["Android<br/>行云键盘 · Trime Fork"]
+
+    desktop["Linux 语音<br/>独立进程 · 确认上屏"]
+    keyboard["键盘混输<br/>librime · 万象 · Lua"]
+    mobile["手机语音<br/>进程内 JNI · 整句直接上屏"]
+    linux --> desktop
+    linux --> keyboard
+    win --> keyboard
+    android --> keyboard
+    android --> mobile
+
+    desktop --> asr["Rust 离线语音<br/>X-ASR 识别与文本清洗"]
+    mobile --> asr
+    keyboard --> split["Rust 切分与纠错<br/>英文与拼音片段"]
+    asr -.-> terms["本机词表<br/>公共起步词与个人词分开维护"]
+    split -.-> terms
+
+    classDef host fill:#e7f3f0,stroke:#278374,color:#12493f
+    classDef core fill:#eaf1fa,stroke:#52769e,color:#183d62
+    classDef local fill:#fff5da,stroke:#ac7c24,color:#684813
+    class win,linux,android host
+    class split,asr core
+    class terms local

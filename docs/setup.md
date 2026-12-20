@@ -2,6 +2,8 @@
 
 [回到首页](../README.md) · [局部改词](revision.md) · [验证记录](verification.md)
 
+本页介绍桌面端。手机请看 [Android 首装和升级](../android/README.md)，已有数据的手机不要运行首次安装脚本。
+
 ## 准备公开数据
 
 以下命令在仓库根目录运行，需要 Python 3.10+ 和 `pypinyin`。首次准备要联网取得固定的公开词表，之后使用全程离线。
@@ -76,7 +78,7 @@ python -B tools/prepare.py --terms private/glossary.txt --out private/review.tsv
 
 ## 安装与卸载
 
-目前只建议在万象用户目录的副本上试用。仓库自带一份公开示例词表 `examples/terms.tsv`，安装后可以直接验证 README 里的 `herdr`、`VS Code`、`Claude Code`、`C++` 和大模型示例；没有个人词表时可以省略 `--terms`。
+目前只建议在万象用户目录的副本上试用。`examples/terms.tsv` 是显式导入的示例，不是自动安装的公共起步词库。用它可以验证 README 里的 `herdr`、`VS Code`、`Claude Code`、`C++` 和大模型示例。没有个人词表可以省略 `--terms`；已有个人词表时，不要用示例覆盖它。
 
 ```bash
 python3 -B tools/install.py install <万象用户目录副本> --terms examples/terms.tsv

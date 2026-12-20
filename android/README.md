@@ -1,7 +1,10 @@
-# Android port
+# Rime Flow for Android
 
-This directory carries the Android frontend changes for Rime Flow. The keyboard is a fork of
-Trime v3.3.13 with:
+Rime Flow uses Trime as its Android frontend. The current source is [trime.patch](trime.patch)
+against Trime v3.3.13. The [maintenance plan](../docs/architecture.md#android-前端维护) calls for
+an independent fork with upstream history. Until that migration, rebuild from the patch.
+
+The keyboard provides:
 
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
 - a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
@@ -12,9 +15,8 @@ Trime v3.3.13 with:
   shows the elapsed time and a transcription preview. Both modes commit the final sentence
   directly; 取消 discards it. Leaving the editor cancels the recording.
 
-The upstream Rime dictionaries and the X-ASR model are not stored in this repository. The helper
-`android/setup-device.sh` pushes the prepared Rime directory and model to an app-specific Trime
-data directory over adb; it does not click or focus the phone UI.
+The APK does not include Wanxiang dictionaries or the X-ASR model. First-time setup requires
+prepared data. A public starter vocabulary is planned, not installed by default.
 
 ## Build
 
@@ -48,7 +50,24 @@ off so the JNI class names are stable, and defaults to app-specific storage so t
 used without an external-folder picker. The resulting APK is
 `app/build/outputs/apk/release/*.apk`.
 
-## Device setup
+## Update an existing installation
+
+For the same package and signing key, update only the APK. Select the intended device explicitly:
+
+```bash
+adb -s <serial> install -r <apk>
+```
+
+Check that the default input method, microphone permission and personal vocabulary are intact.
+If Android rejects the signature, stop. Do not uninstall or clear app data to get past the error.
+This build uses `com.osfans.trime`, so it conflicts with the official app. Back up and verify
+an export of personal data before any package or signing-key migration.
+
+## First installation on an empty profile
+
+**Do not run `android/setup-device.sh` on a daily-use installation.** It attempts to remove
+existing files under the app's `rime` directory before copying new ones. It also sets the default
+IME and grants permissions. Use it only on an empty target with a single adb device connected.
 
 Required Rime data in the app-specific `rime` directory:
 
@@ -66,15 +85,16 @@ granted with adb.
 android/setup-device.sh <apk> <rime-dir> <model-dir>
 ```
 
-The package is `com.osfans.trime`; if an official Trime with a different signature is installed,
-uninstall it first or keep a debug build (`applicationIdSuffix .debug`) for separate data.
+A debug build uses the `.debug` suffix and separate storage. The setup script targets the
+release package only.
 
 ## Known limits
 
 - Android voice commits the whole recognized sentence; the desktop per-word
   selection UI has not been ported yet. Cleanup and the `terms.tsv` hotword/choice pipeline are
   shared with the desktop core.
-- Only the emulator (Android 15 API 35, x86_64) was exercised while building; the arm64 APK was
-  built but needs a real-phone microphone check.
+- Baseline `e29d35b07f` was installed and tried on an Android 17 arm64 phone. On an Android 15
+  x86_64 emulator, public speech samples exercised hold, tap, silence detection and direct commit.
+  This does not measure microphone accuracy or haptic feedback on other phones.
 - Wanxiang files are not packaged into the APK. The setup script copies them from a local
   Wanxiang installation.
