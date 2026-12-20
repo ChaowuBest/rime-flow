@@ -6,8 +6,9 @@ Trime v3.3.13 with:
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
 - a 26-key iFlytek-style light layout with secondary symbols, teal function keys, and toolbar
   buttons for clipboard, quick phrases (clipboard collection) and voice;
-- hold-to-talk voice input on the toolbar voice button using the offline Rust engine
-  (`voice/android`) and X-ASR model; releasing commits the recognized sentence directly.
+- voice input with the offline Rust engine (`voice/android`) and X-ASR model: tapping the
+  toolbar voice button starts listening and auto-stops after silence, while holding the space
+  bar records until release; both commit the recognized sentence directly.
 
 The upstream Rime dictionaries and the X-ASR model are not stored in this repository. The helper
 `android/setup-device.sh` pushes the prepared Rime directory and model to an app-specific Trime
@@ -68,7 +69,7 @@ uninstall it first or keep a debug build (`applicationIdSuffix .debug`) for sepa
 
 ## Known limits
 
-- Android voice commits the whole recognized sentence on release; the desktop per-word
+- Android voice commits the whole recognized sentence; the desktop per-word
   selection UI has not been ported yet. Cleanup and the `terms.tsv` hotword/choice pipeline are
   shared with the desktop core.
 - Only the emulator (Android 15 API 35, x86_64) was exercised while building; the arm64 APK was
