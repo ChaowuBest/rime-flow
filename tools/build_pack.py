@@ -11,9 +11,9 @@ from pathlib import Path
 from pypinyin import Style, pinyin
 
 if __package__:
-    from .prepare import HAN, normalize
+    from .prepare import HAN_LONG, normalize
 else:
-    from prepare import HAN, normalize
+    from prepare import HAN_LONG, normalize
 
 NAME = 'mixed_terms'
 # Rime weights of common words are in the thousands and up. A reviewed name outranks rare
@@ -26,14 +26,17 @@ def toned(word, code):
     options = pinyin(word, style=Style.TONE, heteronym=True)
     default = [x[0] for x in pinyin(word, style=Style.TONE)]
     readings = itertools.chain([default], itertools.islice(itertools.product(*options), 4096))
-    return next((' '.join(r) for r in readings if normalize(word, ' '.join(r)) == (word, code)), None)
+    return next(
+        (' '.join(r) for r in readings if normalize(word, ' '.join(r), HAN_LONG) == (word, code)),
+        None,
+    )
 
 
 def build(rows):
     lines, skipped = [], []
     for row in rows:
         word, code, weight = row.rstrip('\r\n').split('\t')
-        if not HAN.fullmatch(word):
+        if not HAN_LONG.fullmatch(word):
             continue
         reading = toned(word, code)
         if reading:

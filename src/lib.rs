@@ -68,7 +68,9 @@ impl Mixed {
                         engine.commit_candidate_ex(code, word, None, false);
                     }
                 } else {
-                    return Err(invalid());
+                    // Extended display rows (symbols, spaces, longer Chinese names) belong to
+                    // the segmenter and the Rime pack; they must not invalidate legacy input.
+                    continue;
                 }
             }
         }
@@ -113,6 +115,19 @@ fn term_rows(text: &str) -> impl Iterator<Item = &str> {
         .filter(|row| !row.trim().is_empty())
 }
 
+fn display_ok(word: &str) -> bool {
+    if word.is_empty() || word.trim() != word {
+        return false;
+    }
+    if word.is_ascii() {
+        word.bytes().all(|b| (0x20..=0x7e).contains(&b))
+            && word.bytes().any(|b| b.is_ascii_alphanumeric())
+    } else {
+        let count = word.chars().count();
+        (2..=8).contains(&count) && word.chars().all(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    }
+}
+
 fn parse_term(row: &str) -> io::Result<(&str, &str, u32)> {
     let mut parts = row.split('\t');
     let (Some(word), Some(code), Some(weight), None) =
@@ -124,6 +139,7 @@ fn parse_term(row: &str) -> io::Result<(&str, &str, u32)> {
     if !(1..=1000000).contains(&count)
         || !(3..=24).contains(&code.len())
         || !code.bytes().all(|b| b.is_ascii_lowercase())
+        || !display_ok(word)
     {
         return Err(invalid());
     }
@@ -163,11 +179,10 @@ pub fn load_segmenter(dir: &Path, params: segment::Params) -> io::Result<segment
     // ignored, a row that cannot be parsed is skipped. The installer reports both.
     if let Ok(text) = read_terms(&dir.join("terms.tsv")) {
         if term_rows(&text).nth(2000).is_none() {
-            seg.add_terms(
+            seg.add_named_terms(
                 term_rows(&text)
                     .filter_map(|row| parse_term(row).ok())
-                    .filter(|(w, code, _)| w.eq_ignore_ascii_case(code))
-                    .map(|(w, _, n)| (w, n)),
+                    .filter(|(w, _, _)| w.is_ascii()),
             );
         }
     }

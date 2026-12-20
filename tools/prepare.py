@@ -7,15 +7,16 @@ from collections import Counter
 from pathlib import Path
 
 HAN = re.compile(r'[\u4e00-\u9fff]{2,4}')
+HAN_LONG = re.compile(r'[\u4e00-\u9fff]{2,8}')
 EN = re.compile(r'(?:[A-Za-z]{4,24}|(?=[a-z]*[A-Z])[A-Za-z]{3})')
 
 
-def normalize(word, reading=''):
+def normalize(word, reading='', han=None):
     if EN.fullmatch(word):
         if reading and reading.lower() != word.lower():
             return None
         return word, word.lower()
-    if not HAN.fullmatch(word):
+    if not (han or HAN).fullmatch(word):
         return None
     if not reading:
         from pypinyin import lazy_pinyin

@@ -62,6 +62,13 @@ class CheckTermsTest(unittest.TestCase):
         directory.mkdir()
         self.assertEqual(tool.check_terms(directory)[1][0][0], 0)
 
+    def test_extended_display_rows_are_accepted(self):
+        data = ('C++\tcpp\t2\nClaude Code\tclaudecode\t2\n'
+                '上下文窗口\tshangxiawenchuangkou\t2\n').encode()
+        rows, problems = tool.check_terms(self.terms(data))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(problems, [])
+
     def test_install_refuses_before_any_change(self):
         # A lone \r was taken as a row break before; the plugin reads one five-field row.
         for data in (GOOD + b'bad\n', GOOD[:-1] + b'\r', b'herdr\therdr\t2\rqivora\tqivora\t3\r', GOOD + b'\xff\n', GOOD * 2001):

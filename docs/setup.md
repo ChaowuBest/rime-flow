@@ -58,7 +58,7 @@ python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/ri
 python -B tools/prepare.py --terms private/glossary.txt --out private/review.tsv
 ```
 
-检查词、拼音和权重后另存为 `private/terms.tsv`，安装时用 `--terms` 传入。没有个人词表时可省略 `--terms private/terms.tsv`。英文名由插件读取。中文词会生成独立的 Rime 词典包 `mixed_terms.dict.yaml`，在纯中文输入里同样有效。
+检查词、拼音和权重后另存为 `private/terms.tsv`，安装时用 `--terms` 传入。没有个人词表时可省略 `--terms private/terms.tsv`。英文名由插件读取，语音和键盘共用同一份词表：普通英文按原样拼写，带符号、空格或多词的显示名（如 `C++`、`Claude Code`、`VS Code`、`path/to`）用显式的小写字母代码匹配输入；中文词会生成独立的 Rime 词典包 `mixed_terms.dict.yaml`，最多支持 8 个汉字，在纯中文输入里同样有效。
 
 `tools/prepare.py` 可组合、重复指定以下参数，文件编码为 UTF-8，命令不会覆盖已有文件。
 
@@ -70,7 +70,7 @@ python -B tools/prepare.py --terms private/glossary.txt --out private/review.tsv
 | `--ih` | 读取微软拼音 IH 的已解码 CSV，要求 `word,timestamp_raw,input_count`。同词取最新记录。不会直接解析微软的 `.dat`。|
 | `--userdb` | 读取万象同步的文本快照。非正计数按删除处理，同词不从其他输入复活。|
 
-词表最多 2000 行，保留 2 到 4 个汉字的词、4 到 24 个字母的英文名，以及 `GPU` 这类含大写的三字母名。大小写冲突时取权重较高的写法，删除记录不区分大小写。该工具不脱敏，原始资料、复核清单与词表都不应提交。
+`tools/prepare.py` 从笔记生成候选时最多 2000 行，保留 2 到 4 个汉字的词、4 到 24 个字母的英文名，以及 `GPU` 这类含大写的三字母名；安装器也接受 5 到 8 个汉字的既有词条，以及用合法小写代码写的符号或多词英文显示名。大小写冲突时取权重较高的写法，删除记录不区分大小写。该工具不脱敏，原始资料、复核清单与词表都不应提交。
 
 `tools/profile_terms.py` 可在新建的隔离副本里预览、导入、按词撤销和恢复。先用 `python -B eval/personal_demo.py --policy common` 体验合成词的完整流程。这个工具只用于试验副本。
 

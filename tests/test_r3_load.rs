@@ -125,6 +125,14 @@ fn unreadable_list_is_ignored_whole() {
 }
 
 #[test]
+fn extended_display_terms_use_their_code_key() {
+    let terms = "Claude Code\tclaudecode\t2\nC++\tcpp\t2\n";
+    let seg = load(Some(terms.as_bytes()));
+    assert_eq!(english(&seg, "yongclaudecode"), ["Claude Code"]);
+    assert_eq!(english(&seg, "yongcpp"), ["C++"]);
+}
+
+#[test]
 fn a_directory_in_place_of_the_list_is_ignored() {
     let dir = with_terms(None);
     fs::create_dir(dir.path().join("terms.tsv")).unwrap();

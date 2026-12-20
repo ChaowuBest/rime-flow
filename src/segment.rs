@@ -561,27 +561,46 @@ impl Segmenter {
     /// Reviewed personal names: they set the spelling and are at least as likely as a common
     /// word. They also become correction targets.
     pub fn add_terms<'a>(&mut self, terms: impl IntoIterator<Item = (&'a str, u32)>) {
-        let mut hashes = Vec::new();
         for (text, weight) in terms {
             let key = text.to_ascii_lowercase();
-            let cost = self.params.term - (weight as f32).ln().min(3.0);
-            let id = *self.index.entry(key.as_str().into()).or_insert_with(|| {
-                self.keys.push(key.as_str().into());
-                self.words.push(Word {
-                    text: text.into(),
-                    cost,
-                });
-                self.words.len() as u32 - 1
-            });
-            let word = &mut self.words[id as usize];
-            word.text = text.into();
-            word.cost = word.cost.min(cost);
-            if key.len() >= 4 {
-                hashes.clear();
-                delete_hashes(key.as_bytes(), &mut hashes);
-                self.deletes.extend(hashes.iter().map(|&h| (h, id)));
-            }
+            self.add_named_term(text, &key, weight);
         }
+        self.finish_terms();
+    }
+
+    /// Personal names with an explicit lowercase input key. Legacy rows use the word itself
+    /// as the key; rows such as `C++`/`cpp` or `Claude Code`/`claudecode` share the same path.
+    pub fn add_named_terms<'a>(
+        &mut self,
+        terms: impl IntoIterator<Item = (&'a str, &'a str, u32)>,
+    ) {
+        for (text, code, weight) in terms {
+            self.add_named_term(text, code, weight);
+        }
+        self.finish_terms();
+    }
+
+    fn add_named_term(&mut self, text: &str, key: &str, weight: u32) {
+        let cost = self.params.term - (weight as f32).ln().min(3.0);
+        let id = *self.index.entry(key.into()).or_insert_with(|| {
+            self.keys.push(key.into());
+            self.words.push(Word {
+                text: text.into(),
+                cost,
+            });
+            self.words.len() as u32 - 1
+        });
+        let word = &mut self.words[id as usize];
+        word.text = text.into();
+        word.cost = word.cost.min(cost);
+        if key.len() >= 4 {
+            let mut hashes = Vec::new();
+            delete_hashes(key.as_bytes(), &mut hashes);
+            self.deletes.extend(hashes.iter().map(|&h| (h, id)));
+        }
+    }
+
+    fn finish_terms(&mut self) {
         self.deletes.sort_unstable();
         self.deletes.dedup();
     }

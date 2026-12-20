@@ -159,8 +159,13 @@ def check_terms(path):
             problems.append((n, 'code must be 3 to 24 lowercase letters'))
         elif not re.fullmatch('[0-9]{1,7}', fields[2]) or not 1 <= int(fields[2]) <= 1_000_000:
             problems.append((n, 'weight must be a whole number from 1 to 1000000'))
-        elif not ((fields[0].isascii() and fields[0].lower() == fields[1]) or re.fullmatch('[一-鿿]{2,4}', fields[0])):
-            problems.append((n, 'word must spell its code or be 2 to 4 Chinese characters'))
+        elif not (
+            fields[0].isascii()
+            and fields[0].strip() == fields[0]
+            and all(0x20 <= ord(c) <= 0x7E for c in fields[0])
+            and any(c.isalnum() for c in fields[0])
+        ) and not re.fullmatch('[一-鿿]{2,8}', fields[0]):
+            problems.append((n, 'word must be printable ASCII with a code or 2 to 8 Chinese characters'))
     if len(rows) > 2000:
         return [], [(0, 'has over 2000 rows')]
     return rows, problems
