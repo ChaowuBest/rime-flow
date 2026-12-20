@@ -11,11 +11,12 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const HEADER: &str = "file\tseconds\toutcome\trecognized\tspoken\n";
+type Pending = (u64, Vec<f32>, String, String);
 
 pub struct Keeper {
     directory: PathBuf,
     /// The candidate on screen, until the user accepts or rejects it.
-    waiting: Mutex<Option<(u64, Vec<f32>, String, String)>>,
+    waiting: Mutex<Option<Pending>>,
 }
 
 impl Keeper {
@@ -27,17 +28,15 @@ impl Keeper {
     }
 
     pub fn offer(&self, id: u64, samples: Vec<f32>, recognized: &str, displayed: &str) {
-        *self.waiting.lock().unwrap() = Some((
-            id,
-            samples,
-            recognized.to_owned(),
-            displayed.to_owned(),
-        ));
+        *self.waiting.lock().unwrap() =
+            Some((id, samples, recognized.to_owned(), displayed.to_owned()));
     }
 
     pub fn settle(&self, id: u64, outcome: &str, sent: &str) -> io::Result<()> {
         let waiting = self.waiting.lock().unwrap().take();
-        let Some((_, samples, recognized, displayed)) = waiting.filter(|(offered, ..)| *offered == id) else {
+        let Some((_, samples, recognized, displayed)) =
+            waiting.filter(|(offered, ..)| *offered == id)
+        else {
             return Ok(());
         };
         DirBuilder::new()

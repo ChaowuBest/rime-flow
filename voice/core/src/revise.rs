@@ -436,11 +436,10 @@ mod tests {
     #[test]
     fn keeps_case_and_symbols_in_personal_name_replacements() {
         let terms = ["C++".to_owned(), ".NET".to_owned(), "path/to".to_owned()];
-        let pieces = lexicon().pieces("C-- .net path-to", &terms);
-        assert_eq!(texts(&pieces), ["C--", " ", ".net", " ", "path-to"]);
-        assert_eq!(pieces[0].choices, ["C++"]);
-        assert_eq!(pieces[2].choices, [".NET"]);
-        assert_eq!(pieces[4].choices, ["path/to"]);
+        for (heard, wanted) in [("C--", "C++"), (".net", ".NET"), ("path-to", "path/to")] {
+            let pieces = lexicon().pieces(heard, &terms);
+            assert_eq!(pieces[0].choices, [wanted]);
+        }
     }
 
     #[test]

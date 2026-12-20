@@ -35,10 +35,7 @@ pub fn text(input: &str) -> String {
             if filler != '啊' || repeated {
                 if chars.get(end).is_some_and(|c| SOFT_SEPARATOR.contains(c)) {
                     removed[end] = true;
-                } else if end == chars.len()
-                    && at > 0
-                    && SOFT_SEPARATOR.contains(&chars[at - 1])
-                {
+                } else if end == chars.len() && at > 0 && SOFT_SEPARATOR.contains(&chars[at - 1]) {
                     removed[at - 1] = true;
                 }
             }
@@ -51,13 +48,24 @@ pub fn text(input: &str) -> String {
         .enumerate()
         .filter_map(|(i, c)| (!removed[i]).then_some(c))
         .collect();
-    compact.split_whitespace().collect::<Vec<_>>().join(" ")
+    let normalized = compact.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::with_capacity(normalized.len());
+    let mut after_separator = false;
+    for c in normalized.chars() {
+        if !(after_separator && c.is_whitespace()) {
+            out.push(c);
+        }
+        after_separator = SOFT_SEPARATOR.contains(&c);
+    }
+    out
 }
 
 fn standalone_a(chars: &[char], start: usize, end: usize) -> bool {
     let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
     let after = chars.get(end).copied();
-    if after.is_some_and(|c| SENTENCE_END.contains(&c)) {
+    if after.is_some_and(|c| {
+        SENTENCE_END.contains(&c) || SOFT_SEPARATOR.contains(&c) || c.is_ascii_punctuation()
+    }) {
         return false;
     }
     let separated = before.is_none_or(char::is_whitespace) && after.is_none_or(char::is_whitespace);
@@ -71,13 +79,23 @@ mod tests {
 
     #[test]
     fn removes_clear_fillers_and_repeated_pauses() {
-        assert_eq!(text("嗯，我想要这个吧，呃 你觉得呢？"), "我想要这个吧，你觉得呢？");
+        assert_eq!(
+            text("嗯，我想要这个吧，呃 你觉得呢？"),
+            "我想要这个吧，你觉得呢？"
+        );
         assert_eq!(text("嗯嗯，呃呃 我们开始"), "我们开始");
     }
 
     #[test]
     fn keeps_semantic_particles_and_attached_a() {
-        for input in ["这个吗", "你呢", "这样吧", "好啊", "你说啊？", "啊，我明白了"] {
+        for input in [
+            "这个吗",
+            "你呢",
+            "这样吧",
+            "好啊",
+            "你说啊？",
+            "啊，我明白了",
+        ] {
             assert_eq!(text(input), input);
         }
         assert_eq!(text("我 啊 你"), "我 你");

@@ -33,11 +33,9 @@ pub fn words(tsv: &[u8]) -> Vec<String> {
 fn usable(word: &str) -> bool {
     let has_han = word.chars().any(is_han);
     let has_symbol = word.chars().any(|c| c.is_ascii_punctuation());
-    let has_word = word
-        .chars()
-        .any(|c| is_han(c) || c.is_ascii_alphanumeric());
+    let has_word = word.chars().any(|c| is_han(c) || c.is_ascii_alphanumeric());
     let length = word.chars().filter(|c| !c.is_whitespace()).count();
-    let minimum = if has_han { 2 } else if has_symbol { 2 } else { 3 };
+    let minimum = if has_han || has_symbol { 2 } else { 3 };
     has_word
         && length >= minimum
         && !word.chars().any(|c| c == ':' || c == '@')
