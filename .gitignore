@@ -17,3 +17,4 @@ __pycache__/
 /.work/
 !/eval/cases/*.tsv
 /eval/revision_native/target/
+!/data/mixed_birds.dict.yaml

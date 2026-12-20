@@ -28,8 +28,10 @@ class Base(unittest.TestCase):
                         self.project / 'lua/mixed_split.lua': 'lua', self.project / 'private/english.tsv': 'e',
                         self.project / 'lua/mixed_hooks.lua': 'hooks', self.project / 'lua/mixed_recent.lua': 'recent',
                         self.project / 'lua/mixed_revise_menu.lua': 'menu',
+                        self.project / 'lua/mixed_emoji.lua': 'emoji',
                         self.project / 'target/release' / tool.NATIVE: 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
+                        self.project / 'data/mixed_birds.dict.yaml': 'birds',
                         self.root / 'terms.tsv': '云翎\tyunling\t2\n'}.items():
             self.put(p, text)
         self.terms = self.root / 'terms.tsv'
@@ -98,7 +100,9 @@ class OwnershipTest(Base):
         self.install(terms=False)
         self.put(self.user / 'mixed_terms.dict.yaml', '# hand-made dictionary\n')
         self.run_quiet(tool.install, self.user)
-        self.assertNotIn('translator/packs', (self.user / tool.CUSTOM).read_text(encoding='utf-8'))
+        text = (self.user / tool.CUSTOM).read_text(encoding='utf-8')
+        self.assertNotIn('translator/packs/@next: mixed_terms', text)
+        self.assertIn('translator/packs/@before 0: mixed_birds', text)
 
     def test_bad_terms_or_unrelated_manifest_are_not_overwritten(self):
         self.put(self.terms, 'UI\tui\t1\n')

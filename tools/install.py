@@ -30,11 +30,12 @@ BEGIN, END = '  # >>> rime-mixed-input\n', '  # <<< rime-mixed-input\n'
 LINES = {
     # First processor, so that the revision keys are seen before Wanxiang's own bindings.
     'engine/processors/@before 0': 'lua_processor@*mixed_hooks*P',
+    'translator/packs/@before 0': 'mixed_birds',
     'engine/translators/@next': 'lua_translator@*mixed_split',
     'engine/filters/@before 0': 'lua_filter@*mixed_hooks*D',
     'engine/filters/@next': 'lua_filter@*mixed_hooks*F',
     # Recent explicit choices (lua/mixed_recent.lua); passes candidates through unless enabled.
-    'engine/filters/+': '[lua_filter@*mixed_hooks*R]',
+    'engine/filters/+': '[lua_filter@*mixed_hooks*R, lua_filter@*mixed_hooks*E]',
     'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
 }
 PACK_LINE = {'translator/packs/@next': NAME}
@@ -47,10 +48,12 @@ def plan(terms):
         'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
         'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
+        'lua/mixed_emoji.lua': PROJECT / 'lua/mixed_emoji.lua',
         'lua/mixed_revise_menu.lua': PROJECT / 'lua/mixed_revise_menu.lua',
         f'mixed-input/{NATIVE}': PROJECT / 'target/release' / NATIVE,
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',
+        'mixed_birds.dict.yaml': PROJECT / 'data/mixed_birds.dict.yaml',
     }
     if terms:
         files['mixed-input/terms.tsv'] = terms

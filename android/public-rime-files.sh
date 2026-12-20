@@ -11,7 +11,7 @@ push_public_rime() {
   for rel in "$rime_dir"/lua/mixed_*.lua; do
     [[ -f $rel ]] && files+=("lua/$(basename "$rel")")
   done
-  for rel in mixed-input/english.tsv mixed-input/pinyin.tsv mixed-input/librime_mixed_input.so; do
+  for rel in mixed-input/english.tsv mixed-input/pinyin.tsv mixed-input/librime_mixed_input.so mixed_birds.dict.yaml; do
     [[ -f "$rime_dir/$rel" ]] && files+=("$rel")
   done
 

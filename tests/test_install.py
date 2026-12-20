@@ -21,8 +21,10 @@ class InstallTest(unittest.TestCase):
                         self.user / 'wanxiang.userdb/1.log': 'records', project / 'lua/mixed_split.lua': 'lua',
                         project / 'lua/mixed_hooks.lua': 'hooks', project / 'lua/mixed_recent.lua': 'recent',
                         project / 'lua/mixed_revise_menu.lua': 'menu',
+                        project / 'lua/mixed_emoji.lua': 'emoji',
                         project / 'target/release' / tool.NATIVE: 'dll', project / 'private/english.tsv': 'e',
-                        project / 'private/pinyin.tsv': 'p', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():
+                        project / 'private/pinyin.tsv': 'p',
+                        project / 'data/mixed_birds.dict.yaml': 'birds', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding='utf-8', newline='\n')
         self.terms = root / 'terms.tsv'

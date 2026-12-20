@@ -20,8 +20,10 @@ class CheckTermsTest(unittest.TestCase):
         for p, text in {self.user / 'wanxiang.schema.yaml': 'x', project / 'lua/mixed_split.lua': 'lua',
                         project / 'lua/mixed_hooks.lua': 'hooks', project / 'lua/mixed_recent.lua': 'recent',
                         project / 'lua/mixed_revise_menu.lua': 'menu',
+                        project / 'lua/mixed_emoji.lua': 'emoji',
                         project / 'target/release' / tool.NATIVE: 'dll', project / 'private/english.tsv': 'e',
-                        project / 'private/pinyin.tsv': 'p'}.items():
+                        project / 'private/pinyin.tsv': 'p',
+                        project / 'data/mixed_birds.dict.yaml': 'birds'}.items():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding='utf-8', newline='\n')
         patcher = mock.patch.object(tool, 'PROJECT', project)
