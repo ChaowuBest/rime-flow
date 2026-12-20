@@ -43,22 +43,31 @@ if [[ ! -e $SOURCE_DIR ]]; then
 fi
 cd "$SOURCE_DIR"
 [[ $(git rev-parse --is-inside-work-tree) == true ]] || { echo 'not a git worktree' >&2; exit 1; }
-[[ -z $(git status --porcelain) ]] || { echo "refusing dirty checkout: $SOURCE_DIR" >&2; exit 1; }
 current=$(git rev-parse HEAD)
+if ((VERIFY_ONLY)); then
+  if [[ $current == "$UPSTREAM_COMMIT" ]]; then
+    git submodule status --recursive >/dev/null
+    if git apply --reverse --check "$PATCH_FILE" 2>/dev/null; then
+      echo "verified Trime $UPSTREAM_TAG ($UPSTREAM_COMMIT), patch $actual_patch"
+      exit 0
+    fi
+  fi
+  echo 'checkout is not at the locked upstream commit with the downstream patch applied' >&2
+  exit 1
+fi
+if [[ -n $(git status --porcelain) ]]; then
+  if git apply --reverse --check "$PATCH_FILE" 2>/dev/null; then
+    echo 'patch already applied; leaving checkout unchanged'
+    exit 0
+  fi
+  echo "refusing dirty checkout: $SOURCE_DIR" >&2
+  exit 1
+fi
 [[ $current == "$UPSTREAM_COMMIT" ]] || {
   if ((DRY_RUN)); then echo "would checkout $UPSTREAM_COMMIT (currently $current)"; exit 0; fi
   git fetch --tags --force origin "$UPSTREAM_TAG"
   git checkout --detach "$UPSTREAM_COMMIT"
 }
-if ((VERIFY_ONLY)); then
-  git submodule status --recursive >/dev/null
-  if ! git apply --reverse --check "$PATCH_FILE"; then
-    echo 'checkout is at the locked commit but the downstream patch is not applied' >&2
-    exit 1
-  fi
-  echo "verified Trime $UPSTREAM_TAG ($UPSTREAM_COMMIT), patch $actual_patch"
-  exit 0
-fi
 if ((DRY_RUN)); then
   echo "would initialize submodules and apply patch $PATCH_FILE"
   exit 0
@@ -66,8 +75,6 @@ fi
 git submodule update --init --recursive
 if git apply --check "$PATCH_FILE"; then
   git apply "$PATCH_FILE"
-elif git apply --reverse --check "$PATCH_FILE"; then
-  echo 'patch already applied; leaving checkout unchanged'
 else
   echo 'patch does not apply cleanly; refusing to continue' >&2
   exit 1

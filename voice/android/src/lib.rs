@@ -2,11 +2,11 @@
 //! The Kotlin frontend feeds 16 kHz mono PCM chunks and owns the microphone.
 #![allow(non_snake_case)]
 
-use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
-use rime_flow_voice::clean;
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
+use rime_flow_voice::clean;
+use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
@@ -21,6 +21,16 @@ struct Session {
 
 fn get_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
     env.get_string(s).ok().map(|s| s.into())
+}
+
+fn read_frame(env: &JNIEnv, samples: &JShortArray) -> Option<Vec<f32>> {
+    let len = env.get_array_length(samples).ok()?;
+    if len <= 0 {
+        return None;
+    }
+    let mut pcm = vec![0i16; len as usize];
+    env.get_short_array_region(samples, 0, &mut pcm).ok()?;
+    Some(pcm.into_iter().map(|s| f32::from(s) / 32768.0).collect())
 }
 
 #[no_mangle]
@@ -91,15 +101,9 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_accept(
     let Some(session) = slot.as_mut() else {
         return std::ptr::null_mut();
     };
-    let len = env.get_array_length(&samples).unwrap_or(0);
-    if len <= 0 {
+    let Some(frame) = read_frame(&env, &samples) else {
         return std::ptr::null_mut();
-    }
-    let mut pcm = vec![0i16; len as usize];
-    if env.get_short_array_region(&samples, 0, &mut pcm).is_err() {
-        return std::ptr::null_mut();
-    }
-    let frame: Vec<f32> = pcm.into_iter().map(|s| f32::from(s) / 32768.0).collect();
+    };
     let text = match session.core.accept(&frame) {
         Ok(Some(text)) => text,
         _ => return std::ptr::null_mut(),
@@ -121,21 +125,29 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_release(
     _id: jlong,
 ) -> jboolean {
     let mut slot = SESSION.lock().unwrap();
-    let Some(session) = slot.as_mut() else { return 1 };
+    let Some(session) = slot.as_mut() else {
+        return 1;
+    };
     session.core.release().map(|_| 1).unwrap_or(0)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_afterRelease(
-    _env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     _id: jlong,
+    samples: JShortArray,
 ) -> jboolean {
     let mut slot = SESSION.lock().unwrap();
     let Some(session) = slot.as_mut() else {
         return 1;
     };
-    session.core.poll_tail(&[]).map(|done| if done { 1 } else { 0 }).unwrap_or(1)
+    let frame = read_frame(&env, &samples).unwrap_or_default();
+    session
+        .core
+        .poll_tail(&frame)
+        .map(|done| if done { 1 } else { 0 })
+        .unwrap_or(1)
 }
 
 #[no_mangle]

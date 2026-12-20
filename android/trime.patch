@@ -699,26 +699,10 @@ index d767a0e..cbb0a08 100644
          longPressJob?.cancel()
          repeatJob?.cancel()
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
-index 2bba9a2..a9a6121 100644
+index 2bba9a2..3ca610e 100644
 --- a/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
 +++ b/app/src/main/java/com/osfans/trime/ime/keyboard/InputFeedbackManager.kt
-@@ -12,7 +12,6 @@ import android.media.SoundPool
- import android.os.Build
- import android.os.Handler
- import android.os.Looper
--import android.os.VibrationEffect
- import android.speech.tts.TextToSpeech
- import android.util.SparseIntArray
- import android.view.HapticFeedbackConstants
-@@ -23,7 +22,6 @@ import androidx.core.util.containsValue
- import com.osfans.trime.data.prefs.AppPrefs
- import com.osfans.trime.data.soundeffect.SoundEffectManager
- import splitties.systemservices.audioManager
--import splitties.systemservices.vibrator
- import timber.log.Timber
- import java.util.concurrent.ConcurrentHashMap
-
-@@ -170,13 +168,7 @@ object InputFeedbackManager {
+@@ -170,13 +170,12 @@ object InputFeedbackManager {
          cacheSoundId()
      }
 
@@ -727,12 +711,15 @@ index 2bba9a2..a9a6121 100644
 -            vibrator.hasAmplitudeControl()
 -
      private val vibrateOnKeyPress by keyboardPrefs.vibrateOnKeyPress
--    private val vibrationDuration by keyboardPrefs.vibrationDuration
--    private val vibrationAmplitude by keyboardPrefs.vibrationAmplitude
+     private val vibrationDuration by keyboardPrefs.vibrationDuration
+     private val vibrationAmplitude by keyboardPrefs.vibrationAmplitude
++    private val hasAmplitudeControl =
++        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) &&
++            vibrator.hasAmplitudeControl()
 
      /**
       * Makes a key press vibration if the user has this feature enabled in the preferences.
-@@ -185,31 +177,16 @@ object InputFeedbackManager {
+@@ -185,30 +184,31 @@ object InputFeedbackManager {
          view: View,
          longPress: Boolean = false,
      ) {
@@ -756,25 +743,39 @@ index 2bba9a2..a9a6121 100644
 -                @Suppress("DEPRECATION")
 -                vibrator.vibrate(duration)
 -            }
--        } else {
--            @Suppress("DEPRECATION")
++        if (HapticFeedbackPolicy.useViewFeedback(vibrationDuration)) {
++            // With the default duration, let Android apply the view and global haptic
++            // settings instead of bypassing them with a direct vibrator call.
++            view.performHapticFeedback(hfc)
++            return
++        }
++        val duration = vibrationDuration.toLong()
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            val amplitude =
++                if (hasAmplitudeControl && vibrationAmplitude != 0) {
++                    vibrationAmplitude
++                } else {
++                    VibrationEffect.DEFAULT_AMPLITUDE
++                }
++            vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+         } else {
+             @Suppress("DEPRECATION")
 -            val flags =
 -                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
 -            view.performHapticFeedback(hfc, flags)
--        }
-+        // Let Android apply the view and global haptic settings. Direct vibrator calls
-+        // would bypass those settings and can produce feedback twice.
-+        view.performHapticFeedback(hfc)
++            vibrator.vibrate(duration)
+         }
      }
 
-     private fun querySoundIndex(keyCode: Int): Int {
-@@ -328,3 +305,7 @@ object InputFeedbackManager {
+@@ -328,3 +328,9 @@ object InputFeedbackManager {
          effectHash = null
      }
  }
 +
 +internal object HapticFeedbackPolicy {
 +    fun isEnabled(userVibrationEnabled: Boolean): Boolean = userVibrationEnabled
++
++    fun useViewFeedback(durationMs: Int): Boolean = durationMs <= 0
 +}
 diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/KeyView.kt
 index 8ec02b3..f3af2e3 100644
@@ -867,10 +868,10 @@ index cc741ef..62c0234 100644
      /**
 diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
 new file mode 100644
-index 0000000..355b7ad
+index 0000000..351ef62
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/ime/voice/VoiceHoldController.kt
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,317 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -981,6 +982,10 @@ index 0000000..355b7ad
 +    }
 +
 +    private fun start(hold: Boolean) {
++        if (VoicePrivacyPolicy.isPrivate(service.currentInputEditorInfo)) {
++            service.toast("密码框不允许语音输入")
++            return
++        }
 +        if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
 +            service.toast("需要麦克风权限，授权后返回键盘再试")
 +            service.startActivity(Intent(service, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -1054,7 +1059,8 @@ index 0000000..355b7ad
 +                    check(count > 0)
 +                    filled += count
 +                }
-+                val partial = NativeVoice.accept(1L, buffer)
++                val releasedBefore = session.released
++                val partial = if (!releasedBefore) NativeVoice.accept(1L, buffer) else null
 +                if (partial != null && !session.released) {
 +                    service.lifecycleScope.launch {
 +                        if (active === session && !session.released) status.preview(partial)
@@ -1077,8 +1083,11 @@ index 0000000..355b7ad
 +                        NativeVoice.release(1L)
 +                        draining = true
 +                    }
-+                    // The native tail detector waits up to 500 ms for the last syllable.
-+                    if (NativeVoice.afterRelease(1L)) break
++                    // Feed each post-release frame exactly once. When the release happened
++                    // after this frame was accepted, pass an empty frame only so the tail
++                    // detector advances for the already-accepted boundary frame.
++                    val tailSamples = if (releasedBefore) buffer else ShortArray(0)
++                    if (NativeVoice.afterRelease(1L, tailSamples)) break
 +                }
 +            }
 +        } finally {
@@ -1180,9 +1189,40 @@ index 0000000..355b7ad
 +        state.text = ""
 +    }
 +}
+diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt
+new file mode 100644
+index 0000000..ec3409d
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/ime/voice/VoicePrivacyPolicy.kt
+@@ -0,0 +1,25 @@
++package com.osfans.trime.ime.voice
++
++import android.text.InputType
++import android.view.inputmethod.EditorInfo
++
++/** Editors that must not open the microphone. */
++internal object VoicePrivacyPolicy {
++    fun isPrivate(info: EditorInfo?): Boolean =
++        info?.let { isPrivate(it.inputType, it.imeOptions) } ?: false
++
++    fun isPrivate(inputType: Int, imeOptions: Int): Boolean {
++        if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
++        val inputClass = inputType and InputType.TYPE_MASK_CLASS
++        val variation = inputType and InputType.TYPE_MASK_VARIATION
++        return when (inputClass) {
++            InputType.TYPE_CLASS_TEXT ->
++                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
++                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
++                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
++
++            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
++            else -> false
++        }
++    }
++}
 diff --git a/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
 new file mode 100644
-index 0000000..754a334
+index 0000000..91cf89f
 --- /dev/null
 +++ b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
 @@ -0,0 +1,31 @@
@@ -1211,7 +1251,7 @@ index 0000000..754a334
 +
 +    external fun release(id: Long): Boolean
 +
-+    external fun afterRelease(id: Long): Boolean
++    external fun afterRelease(id: Long, samples: ShortArray): Boolean
 +
 +    external fun finish(id: Long): String?
 +
@@ -1383,10 +1423,10 @@ index 373cef5..159da88 100644
                  ThemeLoader.findSourceFile("theme", listOf(root))?.readText() shouldBe "name: from_source\n"
 diff --git a/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
 new file mode 100644
-index 0000000..e9e74f7
+index 0000000..42fa9b8
 --- /dev/null
 +++ b/app/src/test/java/com/osfans/trime/ime/keyboard/HapticFeedbackPolicyTest.kt
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,19 @@
 +package com.osfans.trime.ime.keyboard
 +
 +import io.kotest.core.spec.style.FunSpec
@@ -1399,5 +1439,61 @@ index 0000000..e9e74f7
 +
 +    test("enabled preference allows the shared feedback path") {
 +        HapticFeedbackPolicy.isEnabled(true) shouldBe true
++    }
++
++    test("default duration uses view feedback, explicit duration uses vibrator") {
++        HapticFeedbackPolicy.useViewFeedback(0) shouldBe true
++        HapticFeedbackPolicy.useViewFeedback(25) shouldBe false
++    }
++})
+diff --git a/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt b/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt
+new file mode 100644
+index 0000000..339a237
+--- /dev/null
++++ b/app/src/test/java/com/osfans/trime/ime/voice/VoicePrivacyPolicyTest.kt
+@@ -0,0 +1,45 @@
++package com.osfans.trime.ime.voice
++
++import android.text.InputType
++import android.view.inputmethod.EditorInfo
++import io.kotest.core.spec.style.FunSpec
++import io.kotest.matchers.shouldBe
++
++class VoicePrivacyPolicyTest : FunSpec({
++    test("text and number password variations block voice input") {
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
++            0,
++        ) shouldBe true
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
++            0,
++        ) shouldBe true
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
++            0,
++        ) shouldBe true
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
++            0,
++        ) shouldBe true
++    }
++
++    test("no personalized learning blocks voice input") {
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT,
++            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING,
++        ) shouldBe true
++    }
++
++    test("ordinary text editors allow voice input") {
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL,
++            0,
++        ) shouldBe false
++        VoicePrivacyPolicy.isPrivate(
++            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
++            0,
++        ) shouldBe false
 +    }
 +})

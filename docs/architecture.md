@@ -39,9 +39,9 @@ Android 源码当前以 `android/trime.patch` 记录在 Trime v3.3.13 上的差�
 
 升级只在有明确收益时进行，不追逐每个 Trime 版本。先在隔离副本应用差异，编译、主题解析、键盘手势、首次部署和语音回归通过后再更新日用版本。APK 更新不得清空应用专属 Rime 目录；词库、学习记录、用户自定义皮肤和语音模型必须有独立备份与恢复路径。`setup-device.sh` 只负责首次安装并拒绝已存在的数据，`upgrade-device.sh` 负责日常覆盖升级且不执行递归删除。
 
-Android 的键盘振动由 Trime 的 `InputFeedbackManager` 统一处理，语音状态复用同一入口。普通按键、长按空格、语音开始和语音结束共享用户振动设置，并交给 Android 的 view/global haptic 设置决定是否实际反馈。不同厂商和设置下的真机回归仍需完成。
+Android 的键盘振动由 Trime 的 `InputFeedbackManager` 统一处理，语音状态复用同一入口。普通按键、长按空格、语音开始和语音结束共享用户振动开关；默认时长交给 Android 的 view/global haptic 设置决定实际反馈，显式设置的振动时长/振幅仍走同一入口。不同厂商和设置下的真机回归仍需完成。
 
-皮肤与输入逻辑解耦。用户把 `<id>.trime.yaml` 放在应用专属 Rime 目录后，ThemeManager 按用户目录优先发现并加载它；同 id 的用户主题覆盖内置主题。键盘行列、颜色、工具栏、候选区和背景都由 YAML 主题决定，坏主题回退到可用主题并保留诊断，不能让输入法崩溃。升级脚本不覆盖用户主题文件。
+皮肤与输入逻辑解耦。用户把 `<id>.trime.yaml` 放在应用专属 Rime 目录后，ThemeManager 按用户目录优先发现并加载它；同 id 的用户主题覆盖内置主题。键盘行列、颜色、工具栏、候选区和背景都由 YAML 主题决定，坏主题回退到可用主题并记录加载错误，不能让输入法崩溃。升级脚本不覆盖用户主题文件。
 
 ## 语音输入
 
@@ -77,11 +77,11 @@ Rust 不产生中文。这样内存增量小，用户在万象里积累的词也
 
 `voice/core` 同时提供桌面进程使用的识别模块和无 UI 的 Rust 库接口。外部 harness/agent 只需要创建 `Asr`，再通过 `Session::start`、`accept`、`release`、`poll_tail`、`finish` 管理一次推送说话会话；输入是归一化的 16 kHz 单声道 `f32` 帧。PulseAudio、Android 麦克风、候选窗口和 JNI 都属于外层适配，不进入核心 API。
 
-会话拒绝在未 release 前 finish、release 后继续 accept 等无效顺序；`voice/core` 的生命周期测试覆盖这些边界。Android JNI 已改为依赖该 crate，Linux 标准输入输出协议保持不变。
+会话拒绝在未 release 前 finish、release 后继续 accept 等无效顺序；`voice/core` 的状态转换测试覆盖这些边界，真实 PCM 和 JNI 适配仍需模型/设备回归。Android JNI 已改为依赖该 crate，松键后的帧通过 `poll_tail` 送入核心，Linux 标准输入输出协议保持不变。
 
 ## 公共起步词库与个人词表
 
-新用户需要一份仓库维护的公共起步词库，覆盖常见软件名、AI、代码工程和项目术语，安装后即可使用。当前提供小型 `android/starter/public-starter.dict.yaml` 作为发布起点；后续扩充必须记录来源、许可证、显示写法、输入代码和权重。公共词库只做基础覆盖，不写入用户学习记录。
+新用户需要一份仓库维护的公共起步词库，覆盖常见软件名、AI、代码工程和项目术语，安装后即可使用。当前 `android/starter/public-starter.dict.yaml` 只有 4 条基础音节，仍是未接入方案的占位文件，不能算可用公共起步词库；后续扩充必须记录来源、许可证、显示写法、输入代码和权重。公共词库只做基础覆盖，不写入用户学习记录。
 
 个人词表继续独立维护。用户导入的词条可以覆盖排序，但删除公共词库不能删除个人词表，更新公共词库也不能覆盖个人写法。Android、Windows 和 Linux 共享同一份词条格式与生成检查；Android 首次安装可以提供公共词库，日常升级只更新版本化公共文件，不清理用户目录。
 

@@ -17,6 +17,9 @@ PACKAGE=com.osfans.trime
 FILES=/sdcard/Android/data/$PACKAGE/files
 REMOTE_RIME=$FILES/rime
 REMOTE_MODEL=$FILES/voice-model
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=public-rime-files.sh
+source "$SCRIPT_DIR/public-rime-files.sh"
 
 [[ -f "$APK" && -d "$RIME_DIR" && -d "$MODEL_DIR" ]] || { echo 'APK, RIME_DIR and MODEL_DIR must exist' >&2; exit 2; }
 
@@ -43,6 +46,10 @@ if [[ -n "$STARTER" ]]; then
     $ADB push "$STARTER" "$REMOTE_RIME/"
   fi
 fi
-$ADB push "$RIME_DIR/." "$REMOTE_RIME/"
+if (( ALLOW_EXISTING )); then
+  push_public_rime "$ADB" "$RIME_DIR" "$REMOTE_RIME"
+else
+  $ADB push "$RIME_DIR/." "$REMOTE_RIME/"
+fi
 $ADB push "$MODEL_DIR/." "$REMOTE_MODEL/"
 $ADB shell am force-stop "$PACKAGE"
