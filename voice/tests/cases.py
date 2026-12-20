@@ -205,7 +205,13 @@ for line in sys.stdin:
         before, count = box.text, len(box.commits)
         taken = box.tap(key)
         commit = key in ('space', 'enter', 'one')
+        held = key in ('left', 'right', 'up', 'down', 'two', 'backspace')
         typed = {'two': '2', 'a': 'a'}.get(key, '')
+        if held:
+            settled = pump(lambda: box.candidates == [text] and not box.commits[count:] and box.text == before)
+            check(f'21: {key} keeps the long candidate', settled and taken,
+                  taken=taken, commits=len(box.commits) - count, panel=box.seen)
+            continue
         settled = pump(lambda: box.clean and box.commits[count:] == ([text] if commit else []))
         check(f'21: {key}', settled and taken == (commit or key == 'esc') and
               box.text == before + (text if commit else typed) and not any(n for _, _, n in box.seen),

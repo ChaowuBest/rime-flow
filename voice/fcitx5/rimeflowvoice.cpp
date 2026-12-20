@@ -159,7 +159,21 @@ private:
             box->commitString(text);
             return event.filterAndAccept();
         }
+        if (state_ == State::Confirming && !editable() && harmless(event.key())) {
+            return event.filterAndAccept(); // keep the long candidate on screen, without word editing
+        }
         cancel(); // the user went on typing; the key itself still does its normal work
+    }
+
+    // Navigation and editing keys that must not dismiss a long candidate.
+    static bool harmless(const Key &key) {
+        const int digit = key.digit();
+        return key.check(FcitxKey_Left) || key.check(FcitxKey_Right) ||
+               key.check(FcitxKey_Up) || key.check(FcitxKey_Down) ||
+               key.check(FcitxKey_Home) || key.check(FcitxKey_End) ||
+               key.check(FcitxKey_Page_Up) || key.check(FcitxKey_Page_Down) ||
+               key.check(FcitxKey_BackSpace) || key.check(FcitxKey_Delete) ||
+               (digit >= 1 && digit <= 9);
     }
 
     // Left and right walk through the words, up and down or a number replace the current one,
