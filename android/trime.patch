@@ -442,6 +442,20 @@ index 3fbd93e..53c4f64 100644
 +      size: [48, 48]
 +      background: {normal: '0x00', highlight: '0xd2dce2'}
 +      foreground: {style: 'ic@message-text-outline', normal: '0x354e59', highlight: '0x006f65', font_size: 22}
+diff --git a/app/src/main/java/com/osfans/trime/TrimeApplication.kt b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
+index 4709ea7..55e7ce6 100644
+--- a/app/src/main/java/com/osfans/trime/TrimeApplication.kt
++++ b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
+@@ -100,7 +100,8 @@ class TrimeApplication : Application() {
+         val ctx = directBootAwareContext
+ 
+         if (!BuildConfig.DEBUG) {
+-            Thread.setDefaultUncaughtExceptionHandler { _, e ->
++            Thread.setDefaultUncaughtExceptionHandler { thread, e ->
++                Log.e("TrimeCrash", "Uncaught exception on ${thread.name}", e)
+                 val crashTime = System.currentTimeMillis()
+                 val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+                 val lastCrashTimePrefKey = "last_crash_time"
 diff --git a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt b/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
 index 6d8937c..2800ab1 100644
 --- a/app/src/main/java/com/osfans/trime/data/prefs/AppPrefs.kt
@@ -1333,6 +1347,138 @@ index 0000000..ec3409d
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt b/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
+index 0959003..94f4262 100644
+--- a/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
++++ b/app/src/main/java/com/osfans/trime/ui/main/AboutFragment.kt
+@@ -68,6 +68,22 @@ class AboutFragment : PaddingPreferenceFragment() {
+             )
+             addCategory("") {
+                 isIconSpaceReserved = false
++                addPreference(
++                    Preference(requireContext()).apply {
++                        isIconSpaceReserved = false
++                        isCopyingEnabled = true
++                        setTitle(R.string.about_this_app)
++                        summary = requireContext().getString(R.string.about_this_app_summary)
++                    },
++                )
++                addPreference(R.string.rime_flow_project, R.string.rime_flow_project_summary) {
++                    startActivity(
++                        Intent(
++                            Intent.ACTION_VIEW,
++                            Uri.parse(Const.RIME_FLOW_URL),
++                        ),
++                    )
++                }
+                 addPreference(R.string.privacy_policy) {
+                     startActivity(
+                         Intent(
+diff --git a/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt b/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
+index b67148c..575d214 100644
+--- a/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
++++ b/app/src/main/java/com/osfans/trime/ui/main/MainActivity.kt
+@@ -6,6 +6,7 @@
+ package com.osfans.trime.ui.main
+ 
+ import android.content.Intent
++import android.net.Uri
+ import android.os.Bundle
+ import android.view.Menu
+ import android.view.ViewGroup
+@@ -36,10 +37,9 @@ import com.osfans.trime.daemon.launchOnReady
+ import com.osfans.trime.data.prefs.AppPrefs
+ import com.osfans.trime.data.soundeffect.SoundEffectManager
+ import com.osfans.trime.databinding.ActivityMainBinding
+-import com.osfans.trime.ui.setup.SetupActivity
++import com.osfans.trime.util.Const
+ import com.osfans.trime.util.item
+ import com.osfans.trime.util.parcelable
+-import com.osfans.trime.util.startActivity
+ import com.osfans.trime.worker.BackgroundSyncWork
+ import splitties.views.topPadding
+ 
+@@ -60,11 +60,6 @@ class MainActivity : AppCompatActivity() {
+             }
+         AppCompatDelegate.setDefaultNightMode(uiMode)
+         super.onCreate(savedInstanceState)
+-        if (SetupActivity.shouldShowUp()) {
+-            startActivity<SetupActivity>()
+-            finish()
+-            return
+-        }
+         enableEdgeToEdge()
+         val binding = ActivityMainBinding.inflate(layoutInflater)
+         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
+@@ -144,7 +139,7 @@ class MainActivity : AppCompatActivity() {
+ 
+         supportActionBar?.setDisplayHomeAsUpEnabled(true)
+         processIntent(intent)
+-        checkNotificationPermission()
++        showWelcomeIfNeeded()
+     }
+ 
+     override fun onNewIntent(intent: Intent) {
+@@ -153,17 +148,10 @@ class MainActivity : AppCompatActivity() {
+     }
+ 
+     private fun processIntent(intent: Intent?) {
+-        val action = intent?.action ?: return
+-        when (action) {
+-            Intent.ACTION_MAIN -> if (SetupActivity.shouldShowUp()) {
+-                startActivity<SetupActivity>()
+-            }
+-
+-            Intent.ACTION_RUN -> {
+-                val route = intent.parcelable<NavigationRoute>(EXTRA_SETTINGS_ROUTE) ?: return
+-                navController.popBackStack(NavigationRoute.Main, false)
+-                navController.navigate(route)
+-            }
++        if (intent?.action == Intent.ACTION_RUN) {
++            val route = intent.parcelable<NavigationRoute>(EXTRA_SETTINGS_ROUTE) ?: return
++            navController.popBackStack(NavigationRoute.Main, false)
++            navController.navigate(route)
+         }
+     }
+ 
+@@ -232,6 +220,25 @@ class MainActivity : AppCompatActivity() {
+         super.onDestroy()
+     }
+ 
++    private fun showWelcomeIfNeeded() {
++        val prefs = getSharedPreferences("rime_flow_welcome", MODE_PRIVATE)
++        if (prefs.getBoolean("shown", false)) {
++            checkNotificationPermission()
++            return
++        }
++        AlertDialog
++            .Builder(this)
++            .setTitle(R.string.welcome_title)
++            .setMessage(R.string.welcome_message)
++            .setPositiveButton(R.string.open_project) { _, _ ->
++                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.RIME_FLOW_URL)))
++            }.setNegativeButton(R.string.welcome_confirm, null)
++            .setOnDismissListener {
++                prefs.edit().putBoolean("shown", true).apply()
++                checkNotificationPermission()
++            }.show()
++    }
++
+     private fun checkNotificationPermission() {
+         if (XXPermissions.isGranted(this, Permission.POST_NOTIFICATIONS)) {
+             return
+diff --git a/app/src/main/java/com/osfans/trime/util/Const.kt b/app/src/main/java/com/osfans/trime/util/Const.kt
+index 4ecdf19..de4e5c6 100644
+--- a/app/src/main/java/com/osfans/trime/util/Const.kt
++++ b/app/src/main/java/com/osfans/trime/util/Const.kt
+@@ -11,6 +11,7 @@ object Const {
+     const val VERSION_NAME = "${BuildConfig.BUILD_VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
+     const val LICENSE_SPDX_ID = "GPL-3.0-or-later"
+     const val LICENSE_URL = "https://www.gnu.org/licenses/gpl-3.0.html"
++    const val RIME_FLOW_URL = "https://github.com/Yongzhaooo/rime-flow"
+     const val PRIVACY_POLICY_URL = "https://github.com/osfans/trime/blob/develop/PRIVACY.md"
+     const val LIBRIME_URL = "https://github.com/rime/librime"
+     const val OPENCC_URL = "https://github.com/BYVoid/OpenCC"
 diff --git a/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
 new file mode 100644
 index 0000000..91cf89f
@@ -1412,6 +1558,67 @@ index 0000000..a6c91ed
 +        private const val REQUEST = 1001
 +    }
 +}
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 785df7c..4983d68 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -7,8 +7,16 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <!-- 输入法平台名称  -->
+-    <string name="app_name_release">同文输入法</string>
+-    <string name="app_name_debug">同文输入法（调试）</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法（调试）</string>
++    <string name="about_this_app">关于行云输入法</string>
++    <string name="about_this_app_summary">基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。感谢同文输入法与 Rime 社区的开源贡献。</string>
++    <string name="rime_flow_project">行云输入法项目主页</string>
++    <string name="rime_flow_project_summary">https://github.com/Yongzhaooo/rime-flow</string>
++    <string name="welcome_title">欢迎使用行云输入法</string>
++    <string name="welcome_message">行云输入法基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。\n感谢同文输入法、Rime 社区和所有开源贡献者。\n\n使用方法：\n1. 在系统设置中启用并选择「行云输入法」\n2. 打开任意输入框即可输入中文\n3. 点击键盘上的「语音」，或长按空格开始语音输入\n\n项目主页：https://github.com/Yongzhaooo/rime-flow</string>
++    <string name="open_project">打开项目主页</string>
++    <string name="welcome_confirm">开始使用</string>
+     <string name="qq_group_1">同文 QQ 群 1</string>
+     <string name="qq_group_2">同文 QQ 群 2</string>
+     <string name="rime_qq_group">中州韵 QQ 群</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index a643b6d..511d434 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -7,8 +7,8 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <!-- 輸入法平臺名稱  -->
+-    <string name="app_name_release">同文輸入法</string>
+-    <string name="app_name_debug">同文輸入法（除錯模式）</string>
++    <string name="app_name_release">行雲輸入法</string>
++    <string name="app_name_debug">行雲輸入法（除錯模式）</string>
+     <!-- Preference settings -->
+     <string name="qq_group_1">同文 QQ 羣 1</string>
+     <string name="qq_group_2">同文 QQ 羣 2</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index b22352a..fd84e04 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -7,8 +7,16 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:en:xliff:document:1.2">
+     <!-- Input Method Platform Tittle  -->
+-    <string name="app_name_release">Trime</string>
+-    <string name="app_name_debug">Trime (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法（调试）</string>
++    <string name="about_this_app">关于行云输入法</string>
++    <string name="about_this_app_summary">基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。感谢同文输入法与 Rime 社区的开源贡献。</string>
++    <string name="rime_flow_project">行云输入法项目主页</string>
++    <string name="rime_flow_project_summary">https://github.com/Yongzhaooo/rime-flow</string>
++    <string name="welcome_title">欢迎使用行云输入法</string>
++    <string name="welcome_message">行云输入法基于同文输入法（Trime）二次开发，遵循 GPL-3.0 许可证。\n感谢同文输入法、Rime 社区和所有开源贡献者。\n\n使用方法：\n1. 在系统设置中启用并选择「行云输入法」\n2. 打开任意输入框即可输入中文\n3. 点击键盘上的「语音」，或长按空格开始语音输入\n\n项目主页：https://github.com/Yongzhaooo/rime-flow</string>
++    <string name="open_project">打开项目主页</string>
++    <string name="welcome_confirm">开始使用</string>
+     <!-- Preference settings -->
+     <string name="qq_group_1">Trime QQ group 1</string>
+     <string name="qq_group_2">Trime QQ group 2</string>
 diff --git a/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt b/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt
 index eab30fb..7ba99f2 100644
 --- a/app/src/test/java/com/osfans/trime/data/theme/ColorTableTest.kt
