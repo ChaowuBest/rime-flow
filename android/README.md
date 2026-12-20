@@ -4,11 +4,13 @@ This directory carries the Android frontend changes for Rime Flow. The keyboard 
 Trime v3.3.13 with:
 
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
-- a 26-key iFlytek-style light layout with secondary symbols, teal function keys, and toolbar
-  buttons for clipboard, quick phrases (clipboard collection) and voice;
+- a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
+  for clipboard, saved phrases and voice;
 - voice input with the offline Rust engine (`voice/android`) and X-ASR model: tapping the
-  toolbar voice button starts listening and auto-stops after silence, while holding the space
-  bar records until release; both commit the recognized sentence directly.
+  microphone starts listening until you tap 结束 or pause for 0.8 seconds. Tap the space bar
+  for a space or hold it until the keyboard says 正在听, then release to finish. The toolbar
+  shows the elapsed time and a transcription preview. Both modes commit the final sentence
+  directly; 取消 discards it. Leaving the editor cancels the recording.
 
 The upstream Rime dictionaries and the X-ASR model are not stored in this repository. The helper
 `android/setup-device.sh` pushes the prepared Rime directory and model to an app-specific Trime
