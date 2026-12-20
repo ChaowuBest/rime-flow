@@ -9,10 +9,25 @@ local function load(env)
     split = false
     local root = rime_api.get_user_data_dir() .. '/mixed-input'
     if type(package.loadlib) ~= 'function' then return split end
-    -- Keep the 5.4 test host and Weasel on their existing ABI.
-    local library = _VERSION == 'Lua 5.5' and '/librime_mixed_input.so' or '/rime_mixed_input.dll'
-    local loader = package.loadlib(root .. library, 'luaopen_rime_mixed_split')
-    if loader then split = loader(root) or false end
+    -- Keep the 5.4 test host and Weasel on their existing ABI. Android bundles the
+    -- library in the APK's native library directory, which is only reachable by name.
+    local paths
+    if _VERSION == 'Lua 5.5' then
+        paths = { root .. '/librime_mixed_input.so' }
+    else
+        paths = {
+            root .. '/rime_mixed_input.dll',
+            root .. '/librime_mixed_input.so',
+            'librime_mixed_input.so',
+        }
+    end
+    for _, path in ipairs(paths) do
+        local loader = package.loadlib(path, 'luaopen_rime_mixed_split')
+        if loader then
+            split = loader(root) or false
+            if split then return split end
+        end
+    end
     return split
 end
 

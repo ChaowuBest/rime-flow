@@ -20,7 +20,7 @@ extern "C" {
 type Slot = *mut Mixed;
 const NAME: &[u8] = b"rime_mixed_input.v1\0";
 // lua_upvalueindex(1) follows LUA_REGISTRYINDEX, which changed in 5.5.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "android"))]
 const UPVALUE_ONE: c_int = -1_001_001;
 #[cfg(target_os = "linux")]
 const UPVALUE_ONE: c_int = -(c_int::MAX / 2 + 1001);

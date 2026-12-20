@@ -1,0 +1,20 @@
+[package]
+name = "rime-flow-voice-android"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+sherpa-onnx = "=2.0.4"
+
+[profile.release]
+opt-level = "s"
+lto = false
+strip = "debuginfo"
+
+[workspace]

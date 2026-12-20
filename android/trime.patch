@@ -1,0 +1,570 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 76d686e..8e5d07d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -49,21 +49,13 @@ android {
+ 
+     buildTypes {
+         release {
+-            isMinifyEnabled = true
+-            isShrinkResources = true
++            isMinifyEnabled = false
++            isShrinkResources = false
+             proguardFiles(
+                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                 "proguard-rules.pro",
+             )
+-            signingConfig =
+-                project.signKeyFile?.let {
+-                    signingConfigs.create("release") {
+-                        storeFile = it
+-                        storePassword = project.signKeyStorePwd
+-                        keyAlias = project.signKeyAlias
+-                        keyPassword = project.signKeyPwd
+-                    }
+-                }
++            signingConfig = signingConfigs.getByName("debug")
+ 
+             resValue("string", "trime_app_name", "@string/app_name_release")
+         }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 4d110b9..133d372 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -11,6 +11,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.VIBRATE" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+ 
+     <queries>
+         <intent>
+@@ -31,6 +32,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
+         android:hasFragileUserData="true"
+         tools:targetApi="29">
+ 
++        <activity
++            android:name=".voice.VoicePermissionActivity"
++            android:exported="false"
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
+         <service
+             android:name=".ime.core.TrimeInputMethodService"
+             android:directBootAware="true"
+diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
+index 3fbd93e..61e22a9 100644
+--- a/app/src/main/assets/shared/trime.yaml
++++ b/app/src/main/assets/shared/trime.yaml
+@@ -929,6 +929,7 @@ preset_keys:
+   liquid_keyboard_exit: {label: 返回, send: FUNCTION, command: liquid_keyboard, option: "-1"}  #退出liquidkeyboard
+   liquid_keyboard_emoji: { label: 🙂, send: FUNCTION, command: liquid_keyboard, option: "emoji" }
+   clipboard_window: { label: "剪贴", send: FUNCTION, command: "clipboard_window", option: '0' } #0剪贴板，1收藏夹
++  phrase_window: { label: "短语", send: FUNCTION, command: "clipboard_window", option: '1' }
+   set_color_ink: { label: 切换到ink配色, send: FUNCTION, command: set_color_scheme, option: "ink" }
+   set_theme_ink: { label: 切换到ink主题, send: FUNCTION, command: set_theme, option: "ink" } #空参数为刷新主题
+   # trime設定
+@@ -974,34 +975,25 @@ preset_keys:
+ 
+ preset_keyboards:
+   default:
+-    name: 預設40鍵
+-    author: "osfans <waxaca@163.com>"
++    name: Rime Flow 26键
++    author: "Rime Flow"
+     ascii_mode: 0
+     width: 10
+     height: 44
+-    lock: true #切換程序時記憶鍵盤
++    lock: true
+     keys:
+-      - {click: '1', long_click: '!'}
+-      - {click: '2', long_click: '@'}
+-      - {click: '3', long_click: '#'}
+-      - {click: '4', long_click: '$'}
+-      - {click: '5', long_click: '%'}
+-      - {click: '6', long_click: '^'}
+-      - {click: '7', long_click: '&'}
+-      - {click: '8', long_click: '*'}
+-      - {click: '9', long_click: '('}
+-      - {click: '0', long_click: ')'}
+-      - {click: 'q', long_click: '_'}
+-      - {click: 'w', long_click: '-'}
+-      - {click: 'e', long_click: '+'}
+-      - {click: 'r', long_click: '='}
+-      - {click: 't', long_click: '|'}
+-      - {click: 'y', long_click: '\'}
+-      - {click: 'u', long_click: '['}
+-      - {click: 'i', long_click: ']'}
+-      - {click: 'o', long_click: '{'}
+-      - {click: 'p', long_click: '}'}
+-      - {click: 'a', long_click: select_all }
++      - {click: 'q', long_click: '1'}
++      - {click: 'w', long_click: '2'}
++      - {click: 'e', long_click: '3'}
++      - {click: 'r', long_click: '4'}
++      - {click: 't', long_click: '5'}
++      - {click: 'y', long_click: '6'}
++      - {click: 'u', long_click: '7'}
++      - {click: 'i', long_click: '8'}
++      - {click: 'o', long_click: '9'}
++      - {click: 'p', long_click: '0'}
++      - {width: 5}
++      - {click: 'a', long_click: select_all}
+       - {click: 's', long_click: Home}
+       - {click: 'd', long_click: End}
+       - {click: 'f', long_click: Page_Up}
+@@ -1010,7 +1002,8 @@ preset_keyboards:
+       - {click: 'j', long_click: Down}
+       - {click: 'k', long_click: Up}
+       - {click: 'l', long_click: Right}
+-      - {click: ';', long_click: ':'}
++      - {width: 5}
++      - {click: Shift_L, width: 15}
+       - {click: 'z', long_click: '`'}
+       - {click: 'x', long_click: cut}
+       - {click: 'c', long_click: copy}
+@@ -1018,16 +1011,13 @@ preset_keyboards:
+       - {click: 'b', long_click: '~'}
+       - {click: 'n', long_click: Insert}
+       - {click: 'm', long_click: Delete}
++      - {click: BackSpace, width: 15}
++      - {click: Mode_switch, long_click: Menu, width: 15}
++      - {click: Keyboard_symbols, long_click: Keyboard_number, width: 15}
+       - {click: ',', long_click: '<'}
++      - {click: space, long_click: VOICE_ASSIST, width: 30}
+       - {click: '.', long_click: '>'}
+-      - {click: '/', long_click: '?'}
+-      - {click: Shift_L}
+-      - {click: Keyboard_symbols, long_click: Keyboard_number}
+-      - {click: Mode_switch, long_click: Menu}
+-      - {click: space, width: 30}
+-      - {click: "'", long_click: '"'}
+-      - {click: BackSpace, width: 15}
+-      - {click: Return, composing: Return1, long_click: CommitComment, width: 15}
++      - {click: Return, composing: Return1, long_click: CommitComment, width: 20}
+   mini:
+     name: 精简键盘
+     author: "tumuyan"
+@@ -1724,3 +1714,13 @@ preset_keyboards:
+     - {click: space, width: 25}
+     - {click: "'", long_click: "?"}
+     - {click: Return, long_click: CommitComment, width: 25.5}
++
++tool_bar:
++  button_spacing: 4
++  buttons:
++    - action: clipboard_window
++      foreground: {style: "剪贴", normal: candidate_text_color, font_size: 16, padding: 8}
++    - action: phrase_window
++      foreground: {style: "短语", normal: candidate_text_color, font_size: 16, padding: 8}
++    - action: VOICE_ASSIST
++      foreground: {style: "语音", normal: candidate_text_color, font_size: 16, padding: 8}
+diff --git a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
+index 3c9271c..82e4e72 100644
+--- a/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
++++ b/app/src/main/java/com/osfans/trime/ime/keyboard/CommonKeyboardActionListener.kt
+@@ -27,6 +27,7 @@ import com.osfans.trime.ime.core.TrimeInputMethodService
+ import com.osfans.trime.ime.dialog.EnabledSchemaPickerDialog
+ import com.osfans.trime.ime.switches.SwitchOptionWindow
+ import com.osfans.trime.ime.symbol.LiquidWindow
++import com.osfans.trime.ime.voice.VoiceWindow
+ import com.osfans.trime.ime.window.BoardWindowManager
+ import com.osfans.trime.ui.main.settings.ColorPickerDialog
+ import com.osfans.trime.ui.main.settings.SoundEffectPickerDialog
+@@ -143,7 +144,7 @@ class CommonKeyboardActionListener(override val di: DI) : DIAware {
+                         KeyEvent.KEYCODE_SETTINGS -> handleSettings(action)
+                         KeyEvent.KEYCODE_PROG_RED -> showColorPicker()
+                         KeyEvent.KEYCODE_MENU -> showEnabledSchemaPicker()
+-                        KeyEvent.KEYCODE_VOICE_ASSIST -> switchToVoiceInputMethod()
++                        KeyEvent.KEYCODE_VOICE_ASSIST -> windowManager.attachWindow(VoiceWindow(di))
+                         else -> handleDefaultKeyAction(action)
+                     }
+                 }
+diff --git a/app/src/main/java/com/osfans/trime/ime/voice/VoiceWindow.kt b/app/src/main/java/com/osfans/trime/ime/voice/VoiceWindow.kt
+new file mode 100644
+index 0000000..2b3d350
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/ime/voice/VoiceWindow.kt
+@@ -0,0 +1,303 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package com.osfans.trime.ime.voice
++
++import android.Manifest
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.graphics.Typeface
++import android.media.AudioFormat
++import android.media.AudioRecord
++import android.media.MediaRecorder
++import android.os.Build
++import android.view.Gravity
++import android.view.MotionEvent
++import android.view.View
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.core.content.ContextCompat
++import androidx.lifecycle.lifecycleScope
++import com.osfans.trime.R
++import com.osfans.trime.TrimeApplication
++import com.osfans.trime.core.data.UserDataManager
++import com.osfans.trime.data.theme.ThemeScope
++import com.osfans.trime.ime.core.TrimeInputMethodService
++import com.osfans.trime.ime.keyboard.KeyboardWindow
++import com.osfans.trime.ime.window.BoardWindow
++import com.osfans.trime.ime.window.BoardWindowManager
++import com.osfans.trime.util.toast
++import com.osfans.trime.voice.NativeVoice
++import com.osfans.trime.voice.VoicePermissionActivity
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import org.kodein.di.DI
++import org.kodein.di.instance
++import splitties.dimensions.dp
++import java.io.File
++import kotlin.math.max
++
++/** Keyboard replacement shown while the user talks; text is committed only after confirmation. */
++class VoiceWindow(di: DI) : BoardWindow.NoBarBoardWindow(di) {
++    private val service: TrimeInputMethodService by instance()
++    private val scope: ThemeScope by instance()
++    private val windowManager: BoardWindowManager by instance()
++
++    private lateinit var statusView: TextView
++    private lateinit var liveView: TextView
++    private lateinit var micButton: Button
++    private lateinit var confirmButton: Button
++    private lateinit var cancelButton: Button
++
++    @Volatile private var ready = false
++    @Volatile private var starting = false
++    @Volatile private var recording = false
++    @Volatile private var releaseRequested = false
++    @Volatile private var cancelled = false
++    @Volatile private var audioRecord: AudioRecord? = null
++    private var worker: Thread? = null
++    private var resultText = ""
++
++    private val colors get() = scope.colors
++
++    private fun textView(text: String, size: Float, bold: Boolean = false) = TextView(context).apply {
++        this.text = text
++        textSize = size
++        gravity = Gravity.CENTER
++        setTextColor(colors.candidateTextColor)
++        setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
++        if (bold) setTypeface(typeface, Typeface.BOLD)
++    }
++
++    override fun onCreateView(): View {
++        val root = LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER
++            setBackgroundColor(colors.keyboardBackColor)
++            setPadding(context.dp(12), context.dp(4), context.dp(12), context.dp(4))
++        }
++        statusView = textView("正在准备语音模型…", 12f)
++        liveView = textView("点击“按住说话”开始", 20f, true).apply {
++            minHeight = context.dp(64)
++            setBackgroundColor(colors.candidateBackground)
++            setOnClickListener { confirm() }
++        }
++        micButton = Button(context).apply {
++            text = "按住说话"
++            textSize = 18f
++            isAllCaps = false
++            minHeight = context.dp(52)
++            setOnTouchListener { _, event ->
++                when (event.action) {
++                    MotionEvent.ACTION_DOWN -> {
++                        startRecording()
++                        true
++                    }
++                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
++                        stopRecording()
++                        true
++                    }
++                    else -> true
++                }
++            }
++        }
++        confirmButton = Button(context).apply {
++            text = "上屏"
++            textSize = 16f
++            isAllCaps = false
++            visibility = View.GONE
++            setOnClickListener { confirm() }
++        }
++        cancelButton = Button(context).apply {
++            text = "返回键盘"
++            textSize = 16f
++            isAllCaps = false
++            setOnClickListener { close() }
++        }
++        val actions = LinearLayout(context).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER
++            addView(confirmButton, LinearLayout.LayoutParams(0, context.dp(44), 1f))
++            addView(cancelButton, LinearLayout.LayoutParams(0, context.dp(44), 1f))
++        }
++        val liveParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, context.dp(64)).apply { topMargin = context.dp(2) }
++        val buttonParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, context.dp(52)).apply { topMargin = context.dp(4) }
++        root.addView(statusView)
++        root.addView(liveView, liveParams)
++        root.addView(actions, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(2) })
++        root.addView(micButton, buttonParams)
++        return root
++    }
++
++    override fun onAttached() {
++        initEngine()
++    }
++
++    override fun onDetached() {
++        cancelled = true
++        releaseRequested = true
++        try { audioRecord?.stop() } catch (_: Exception) {}
++        runCatching { NativeVoice.cancel(1L) }
++        recording = false
++    }
++
++    override fun refreshColors() {
++        if (::statusView.isInitialized) {
++            statusView.setTextColor(colors.candidateTextColor)
++            liveView.setTextColor(colors.candidateTextColor)
++            liveView.setBackgroundColor(colors.candidateBackground)
++        }
++    }
++
++    private fun initEngine() {
++        if (ready || starting) return
++        starting = true
++        Thread {
++            val app = TrimeApplication.getInstance()
++            val modelDir = File(app.externalFilesDir, "voice-model")
++            val error = runCatching {
++                NativeVoice.engineInit(
++                    modelDir.absolutePath,
++                    UserDataManager.userDataDir.absolutePath,
++                    2,
++                    2.0f,
++                )
++            }.getOrElse { it.message ?: it.toString() }
++            service.lifecycleScope.launch(Dispatchers.Main) {
++                starting = false
++                if (error == null) {
++                    ready = true
++                    if (!recording) {
++                        statusView.text = "离线识别，按住按钮说话（松开后仍会收尾约 0.5 秒）"
++                        micButton.text = "按住说话"
++                    }
++                } else {
++                    statusView.text = "语音模型未就绪：$error"
++                    liveView.text = "把 X-ASR 模型放到\n${modelDir.absolutePath}"
++                }
++            }
++        }.start()
++    }
++
++    private fun hasPermission(): Boolean {
++        if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
++        statusView.text = "需要麦克风权限，授权后返回键盘再按一次"
++        service.startActivity(
++            Intent(service, VoicePermissionActivity::class.java).apply {
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            },
++        )
++        return false
++    }
++
++    private fun startRecording() {
++        if (recording) return
++        if (!hasPermission()) return
++        if (!ready) {
++            statusView.text = if (starting) "正在准备语音模型…" else "语音模型未就绪"
++            return
++        }
++        resultText = ""
++        confirmButton.visibility = View.GONE
++        liveView.text = "正在听…"
++        releaseRequested = false
++        cancelled = false
++        recording = true
++        if (!NativeVoice.start(1L)) {
++            recording = false
++            statusView.text = "无法启动语音引擎"
++            return
++        }
++        micButton.text = "松开结束"
++        statusView.text = "正在听…"
++        worker = Thread {
++            readAudio()
++        }.also { it.start() }
++    }
++
++    private fun stopRecording() {
++        if (!recording) return
++        releaseRequested = true
++        NativeVoice.release(1L)
++        micButton.text = "正在收尾…"
++    }
++
++    private fun readAudio() {
++        val minBuffer = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
++        val bufferBytes = max(minBuffer, 320 * 2 * 8)
++        val recorder = AudioRecord(
++            MediaRecorder.AudioSource.VOICE_RECOGNITION,
++            16_000,
++            AudioFormat.CHANNEL_IN_MONO,
++            AudioFormat.ENCODING_PCM_16BIT,
++            bufferBytes,
++        )
++        audioRecord = recorder
++        val buffer = ShortArray(320)
++        var afterRelease = 0
++        try {
++            recorder.startRecording()
++            while (recording) {
++                val read = recorder.read(buffer, 0, buffer.size)
++                if (read <= 0) break
++                if (releaseRequested) afterRelease++
++                val partial = NativeVoice.accept(1L, buffer)
++                if (partial != null && partial.isNotEmpty()) {
++                    val text = partial
++                    service.lifecycleScope.launch(Dispatchers.Main) {
++                        liveView.text = text
++                    }
++                }
++                if (releaseRequested && (NativeVoice.afterRelease(1L) || afterRelease > 30)) break
++            }
++        } catch (e: Exception) {
++            service.lifecycleScope.launch(Dispatchers.Main) {
++                statusView.text = "录音失败：${e.message ?: e}"
++            }
++        } finally {
++            audioRecord = null
++            try { recorder.stop() } catch (_: Exception) {}
++            try { recorder.release() } catch (_: Exception) {}
++            recording = false
++        }
++        if (cancelled) {
++            NativeVoice.cancel(1L)
++            return
++        }
++        val payload = NativeVoice.finish(1L)
++        service.lifecycleScope.launch(Dispatchers.Main) {
++            micButton.text = "按住再说话"
++            if (payload.isNullOrEmpty()) {
++                statusView.text = "没有识别到内容"
++                liveView.text = ""
++                confirmButton.visibility = View.GONE
++                return@launch
++            }
++            val fields = payload.split('\u001e')
++            resultText = fields.firstOrNull().orEmpty()
++            liveView.text = resultText.ifEmpty { "没有识别到内容" }
++            confirmButton.visibility = if (resultText.isEmpty()) View.GONE else View.VISIBLE
++            statusView.text = if (resultText.isEmpty()) "没有识别到内容" else "确认后上屏；不会自动写入应用"
++            micButton.text = "按住再说话"
++        }
++    }
++
++    private fun confirm() {
++        if (resultText.isEmpty()) return
++        val text = resultText
++        resultText = ""
++        service.commitText(text)
++        close()
++    }
++
++    private fun close() {
++        cancelled = true
++        releaseRequested = true
++        try { audioRecord?.stop() } catch (_: Exception) {}
++        runCatching { NativeVoice.cancel(1L) }
++        windowManager.attachWindow(KeyboardWindow)
++    }
++
++}
+diff --git a/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
+new file mode 100644
+index 0000000..754a334
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/voice/NativeVoice.kt
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package com.osfans.trime.voice
++
++/** JNI bridge to the Rust offline voice engine (voice/android). */
++object NativeVoice {
++    init {
++        System.loadLibrary("rime_flow_voice_android")
++    }
++
++    external fun engineInit(
++        modelDir: String,
++        rimeDir: String,
++        threads: Int,
++        hotwordScore: Float,
++    ): String?
++
++    external fun start(id: Long): Boolean
++
++    external fun accept(id: Long, samples: ShortArray): String?
++
++    external fun release(id: Long): Boolean
++
++    external fun afterRelease(id: Long): Boolean
++
++    external fun finish(id: Long): String?
++
++    external fun cancel(id: Long)
++}
+diff --git a/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt b/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt
+new file mode 100644
+index 0000000..a6c91ed
+--- /dev/null
++++ b/app/src/main/java/com/osfans/trime/voice/VoicePermissionActivity.kt
+@@ -0,0 +1,36 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package com.osfans.trime.voice
++
++import android.Manifest
++import android.app.Activity
++import android.content.pm.PackageManager
++import android.os.Bundle
++import androidx.core.app.ActivityCompat
++
++/** Small transparent activity used only to obtain the microphone permission. */
++class VoicePermissionActivity : Activity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
++            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST)
++        } else {
++            finish()
++        }
++    }
++
++    override fun onRequestPermissionsResult(
++        requestCode: Int,
++        permissions: Array<out String>,
++        grantResults: IntArray,
++    ) {
++        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
++        if (requestCode == REQUEST) finish()
++    }
++
++    companion object {
++        private const val REQUEST = 1001
++    }
++}
