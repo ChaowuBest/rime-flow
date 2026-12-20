@@ -76,15 +76,45 @@ pub fn candidate(input: &str) -> String {
 fn clear_pause(chars: &[char], start: usize, end: usize, repeated: bool) -> bool {
     let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
     let after = chars.get(end).copied();
-    if after.is_some_and(is_punctuation) {
+    if after.is_some_and(|c| SOFT_SEPARATOR.contains(&c)) {
+        // A comma after a single "嗯" is often an answer ("嗯，我知道了"); keep short
+        // acknowledgements, but remove a pause before a full clause ("嗯，我想要...").
+        if chars[start] == '嗯' && !repeated && short_clause_after(chars, end + 1) {
+            return false;
+        }
+    } else if after.is_some_and(is_punctuation) {
         return false;
     }
-    let next_is_separated = after.is_none_or(char::is_whitespace);
+    let next_is_separated = after.is_none_or(|c| c.is_whitespace() || SOFT_SEPARATOR.contains(&c));
     let starts_pause = before.is_none_or(|c| {
         c.is_whitespace() || SENTENCE_END.contains(&c) || SOFT_SEPARATOR.contains(&c)
     });
     repeated && next_is_separated
-        || !repeated && starts_pause && after.is_some_and(char::is_whitespace)
+        || !repeated
+            && starts_pause
+            && after.is_some_and(|c| c.is_whitespace() || SOFT_SEPARATOR.contains(&c))
+}
+
+/// A short clause right after "嗯，" (e.g. "我知道了") can be an answer rather than a pause.
+fn short_clause_after(chars: &[char], from: usize) -> bool {
+    let mut count = 0;
+    let mut at = from;
+    while at < chars.len() {
+        let c = chars[at];
+        if c.is_whitespace() {
+            at += 1;
+            continue;
+        }
+        if is_punctuation(c) {
+            break;
+        }
+        count += 1;
+        if count > 5 {
+            return false;
+        }
+        at += 1;
+    }
+    count > 0 && count <= 5
 }
 
 fn has_spoken_content(chars: &[char]) -> bool {
@@ -124,7 +154,18 @@ mod tests {
             text("嗯 你想要这个吧，呃 你觉得呢？"),
             "你想要这个吧，你觉得呢？"
         );
+        assert_eq!(
+            text("嗯， 我想要这个吧， 呃， 你觉得呢"),
+            "我想要这个吧，你觉得呢"
+        );
         assert_eq!(text("嗯嗯 继续"), "继续");
+    }
+
+    #[test]
+    fn keeps_short_acknowledgements_after_a_comma() {
+        assert_eq!(text("嗯， 我知道了"), "嗯，我知道了");
+        assert_eq!(text("嗯，我知道了"), "嗯，我知道了");
+        assert_eq!(text("嗯， 好的，就这样"), "嗯，好的，就这样");
     }
 
     #[test]

@@ -118,6 +118,10 @@ class RevisionEngineTest(unittest.TestCase):
                 self.assertEqual(view(after(r['trace'], 'Escape')), view(was))
                 self.assertEqual(r['commits'], [was['preedit'][:was['sel'][0]] + was['candidates'][was['highlighted']]])
 
+    def test_letter_search_reaches_a_syllable_inside_a_piece(self):
+        r = self.case('search_inside_piece')
+        self.assertIn('〔这个〕', after(r['trace'], 'z', since='b')['preedit'])
+
     def test_revise_after_a_picked_prefix(self):
         r = self.case('prefix_then_revise')
         was = before(r['trace'], 'Control+r')

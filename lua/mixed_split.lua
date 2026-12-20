@@ -1249,6 +1249,63 @@ local function letter(key)
     return key.modifier == 0 and key.keycode >= 0x61 and key.keycode <= 0x7a
 end
 
+-- Search the first letter position of a piece that starts with `prefix`. Piece starts win;
+-- inside a Chinese piece, a syllable start from the host preedit is accepted too, and the
+-- piece is split there so typing a later initial such as `z` in "把这" reaches "这".
+local function split_at_syllable(env, st, k, offset)
+    local p = st.pieces[k]
+    if not p or p.raw or offset <= 0 or offset >= #p.code then return nil end
+    local host = reading_list(env, st, p.code, 1)[1]
+    if not host then return nil end
+    local cuts = R.preedit_cuts(p.code, host.preedit)
+    local at, idx = false, 1
+    for _, cut in ipairs(cuts) do
+        if cut == offset then at = true end
+        if cut <= offset then idx = idx + 1 end
+    end
+    if not at then return nil end
+    local chars = {}
+    for ch in p.text:gmatch('[\1-\127\194-\244][\128-\191]*') do chars[#chars + 1] = ch end
+    if idx < 2 or idx > #chars then return nil end
+    local left = { a = p.a, b = p.a + offset, code = p.code:sub(1, offset),
+                   text = table.concat(chars, '', 1, idx - 1), raw = p.raw }
+    local right = { a = p.a + offset, b = p.b, code = p.code:sub(offset + 1),
+                    text = table.concat(chars, '', idx, #chars), raw = p.raw }
+    table.remove(st.pieces, k)
+    table.insert(st.pieces, k, right)
+    table.insert(st.pieces, k, left)
+    table.insert(st.seps, k + 1, '')
+    local i, j = k + 1, k + 1
+    -- If the split tail plus the next Chinese piece is itself the host's first reading
+    -- ("z" in "把这|个" reaches "这个"), focus that word as a whole.
+    local next_piece = st.pieces[j + 1]
+    if next_piece and not next_piece.raw and not ascii(next_piece.text)
+       and #right.text + #next_piece.text <= 6 then -- at most two Chinese characters
+        local joined = right.text .. next_piece.text
+        local code = span_code(st, i, j + 1)
+        local host = reading_list(env, st, code, 1)[1]
+        if host and host.text == joined then j = j + 1 end
+    end
+    return i, j
+end
+
+local function find_letter(env, st, prefix)
+    local k = R.find(st, prefix, 1)
+    if k then return k, 0 end
+    for i, p in ipairs(st.pieces) do
+        if not p.raw and not ascii(p.text) and p.code:find('^[a-z]+$') then
+            local host = reading_list(env, st, p.code, 1)[1]
+            if host then
+                for _, cut in ipairs(R.preedit_cuts(p.code, host.preedit)) do
+                    if cut > 0 and cut < #p.code and p.code:sub(cut + 1, cut + #prefix) == prefix then
+                        return i, cut
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- Keys the host keeps handling while revising: highlight and paging of the focused choices.
 -- By key code: librime names 0xff56 "Next", not "Page_Down". minus and equal are Wanxiang's
 -- paging keys; key_binder turns them into Page_Up and Page_Down.
@@ -1486,11 +1543,20 @@ function M.P.func(key, env)
         return kAccepted
     end
     if letter(key) then
-        local prefix = st.search .. string.char(key.keycode)
-        local k = R.find(st, prefix, 1)
+        local letter_char = string.char(key.keycode)
+        local prefix = st.search .. letter_char
+        local k, off = find_letter(env, st, prefix)
+        if not k and st.search ~= '' then
+            prefix = letter_char
+            k, off = find_letter(env, st, prefix)
+        end
         if k then
-            st.cut, st.search, st.focus = nil, prefix, { i = k, j = k }
+            local i, j = k, k
+            if off > 0 then i, j = split_at_syllable(env, st, k, off) end
+            st.cut, st.search, st.focus = nil, prefix, { i = i or k, j = j or i or k }
             refresh(env, st)
+        elseif st.search ~= '' then
+            st.search = letter_char
         end
         return kAccepted
     end

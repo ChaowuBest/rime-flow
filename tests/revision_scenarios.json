@@ -5,6 +5,11 @@
   "script": "Control+r b #pick-other:吧/把 space"
  },
  {
+  "id": "search_inside_piece",
+  "keys": "yongpythonbazhegeapiceyixia",
+  "script": "Control+r b z Escape"
+ },
+ {
   "id": "retype_jiang",
   "keys": "yongpythonxiegjiaobenbazhgeapiceyixia",
   "script": "Control+r b BackSpace BackSpace #type:jiang #pick:将 space"
