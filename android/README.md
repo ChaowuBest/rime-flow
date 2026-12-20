@@ -38,8 +38,10 @@ git apply /path/to/rime-mixed-input/android/trime.patch
 BUILD_ABI=arm64-v8a ./gradlew :app:assembleRelease
 ```
 
-The release build is signed with the local debug keystore by the patch and keeps R8 minification
-off so the JNI class names are stable. The resulting APK is `app/build/outputs/apk/release/*.apk`.
+The release build is signed with the local debug keystore by the patch, keeps R8 minification
+off so the JNI class names are stable, and defaults to app-specific storage so the pushed data is
+used without an external-folder picker. The resulting APK is
+`app/build/outputs/apk/release/*.apk`.
 
 ## Device setup
 
