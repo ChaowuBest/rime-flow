@@ -3,7 +3,7 @@ UPSTREAM_REPOSITORY=https://github.com/osfans/trime.git
 UPSTREAM_TAG=v3.3.13
 UPSTREAM_COMMIT=b5cad1a49095a3652e9188982de400ca3a653f37
 DOWNSTREAM_BRANCH=rime-flow/android-v1
-FORK_COMMIT=8a350d82d344e6f999ec167b97506f421dee1ce2
-PATCH_SHA256=99a0b767ed638c06c5137ed9a7038ae0a5869c791ce5e71a6bc34ad1f7014b20
+FORK_COMMIT=2499f2e12824dcf1d4a404deea72e982f90d0432
+PATCH_SHA256=89da1ea38bcd19b2d76b1ed589048dcdd4869dcce5c836b847408104e9e47480
 FORK_PATH=.work/android/trime-fork
 BOOTSTRAP_COMMAND="mkdir -p .work/android && git clone --no-hardlinks .work/android/trime-src .work/android/trime-fork && git -C .work/android/trime-fork remote set-url origin https://github.com/osfans/trime.git && git -C .work/android/trime-fork checkout -b rime-flow/android-v1 b5cad1a49095a3652e9188982de400ca3a653f37 && git -C .work/android/trime-fork submodule update --init --recursive && git -C .work/android/trime-fork apply --index ../../../android/trime.patch && GIT_AUTHOR_NAME='rime-flow downstream' GIT_AUTHOR_EMAIL='rime-flow@localhost' GIT_AUTHOR_DATE='2026-12-20T18:27:43+01:00' GIT_COMMITTER_NAME='rime-flow downstream' GIT_COMMITTER_EMAIL='rime-flow@localhost' GIT_COMMITTER_DATE='2026-12-20T18:27:43+01:00' git -C .work/android/trime-fork commit -m 'rime-flow: apply Android downstream integration'"

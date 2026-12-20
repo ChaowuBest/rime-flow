@@ -47,7 +47,7 @@ index 4d110b9..133d372 100644
              android:name=".ime.core.TrimeInputMethodService"
              android:directBootAware="true"
 diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
-index 3fbd93e..a70ec2b 100644
+index 3fbd93e..e1ddcb5 100644
 --- a/app/src/main/assets/shared/trime.yaml
 +++ b/app/src/main/assets/shared/trime.yaml
 @@ -16,7 +16,7 @@ style:
@@ -241,7 +241,7 @@ index 3fbd93e..a70ec2b 100644
    # rime狀態
    Mode_switch: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 中文, 西文 ]}
    Zenkaku_Hankaku: {toggle: full_shape, send: SWITCH_CHARSET, states: [ 半角, 全角 ]}
-@@ -919,16 +924,29 @@ preset_keys:
+@@ -919,16 +924,22 @@ preset_keys:
    Charset_switch: {toggle: extended_charset, send: SWITCH_CHARSET, states: [ 常用, 增廣 ]}
    Punct_switch: {toggle: ascii_punct, send: SWITCH_CHARSET, states: [ 。，, ．， ]}
    #切换键盘
@@ -258,14 +258,7 @@ index 3fbd93e..a70ec2b 100644
 +  Flow_delete: {label: 'ic@backspace-outline', repeatable: true, send: BackSpace, functional: true}
 +  Flow_space: {label: 长按说话, send: space}
 +  Flow_lang: {toggle: ascii_mode, send: SWITCH_CHARSET, states: [ 英, 中 ], functional: true}
-+  Keyboard_stroke: {label: 笔画, send: Eisu_toggle, select: stroke_lookup}
-+  Stroke_h: {label: 横, text: "`h"}
-+  Stroke_s: {label: 竖, text: "`s"}
-+  Stroke_p: {label: 撇, text: "`p"}
-+  Stroke_n: {label: 点/捺, text: "`n"}
-+  Stroke_z: {label: 折, text: "`z"}
-+  Stroke_clear: {label: 清空, send: Escape}
-+  Stroke_back: {label: 返回, send: Eisu_toggle, select: .last}
++  Flow_ime_switch: {label: 切换输入法, send: LANGUAGE_SWITCH}
    liquid_keyboard_switch: { label: 更多, send: FUNCTION, command: liquid_keyboard, option: "更多" }
    liquid_keyboard_exit: {label: 返回, send: FUNCTION, command: liquid_keyboard, option: "-1"}  #退出liquidkeyboard
    liquid_keyboard_emoji: { label: 🙂, send: FUNCTION, command: liquid_keyboard, option: "emoji" }
@@ -274,7 +267,7 @@ index 3fbd93e..a70ec2b 100644
    set_color_ink: { label: 切换到ink配色, send: FUNCTION, command: set_color_scheme, option: "ink" }
    set_theme_ink: { label: 切换到ink主题, send: FUNCTION, command: set_theme, option: "ink" } #空参数为刷新主题
    # trime設定
-@@ -974,60 +992,68 @@ preset_keys:
+@@ -974,60 +985,51 @@ preset_keys:
  
  preset_keyboards:
    default:
@@ -367,34 +360,17 @@ index 3fbd93e..a70ec2b 100644
 +      - {click: 'n', long_click: ";"}
 +      - {click: 'm', long_click: "/"}
 +      - {click: Flow_delete, width: 15, key_text_size: 22}
-+      - {click: Keyboard_number, width: 12, key_text_size: 16, key_back_color: '0xd2dce2'}
-+      - {click: Keyboard_symbols, width: 11, key_text_size: 16, key_back_color: '0xd2dce2'}
++      - {click: Keyboard_number, long_click: Flow_ime_switch, width: 12, key_text_size: 16, key_back_color: '0xd2dce2'}
++      - {click: Keyboard_symbols, long_click: Flow_ime_switch, width: 11, key_text_size: 16, key_back_color: '0xd2dce2'}
 +      - {click: ',', label: '，', width: 9, key_text_size: 18}
 +      - {click: Flow_space, width: 36, key_text_size: 14, key_text_color: '0x51656e', hilited_key_back_color: '0xbde4de'}
 +      - {click: '.', label: '。', width: 9, key_text_size: 18}
 +      - {click: Flow_lang, width: 11, key_text_size: 16}
 +      - {click: Return, width: 12, key_text_size: 15, key_back_color: '0x08776c', key_text_color: '0xffffff', hilited_key_back_color: '0x095e57', hilited_key_text_color: '0xffffff'}
-+  stroke_lookup:
-+    name: 笔画键盘
-+    author: "Rime Flow"
-+    ascii_mode: 0
-+    width: 10
-+    height: 54
-+    keyboard_height: 216
-+    lock: true
-+    keys:
-+      - {click: Stroke_h, width: 20, key_text_size: 24}
-+      - {click: Stroke_s, width: 20, key_text_size: 24}
-+      - {click: Stroke_p, width: 20, key_text_size: 24}
-+      - {click: Stroke_n, width: 20, key_text_size: 22}
-+      - {click: Stroke_z, width: 20, key_text_size: 24}
-+      - {click: Stroke_clear, width: 25, key_text_size: 18}
-+      - {click: Flow_delete, width: 25}
-+      - {click: Stroke_back, width: 50, key_text_size: 18}
    mini:
      name: 精简键盘
      author: "tumuyan"
-@@ -1272,7 +1298,7 @@ preset_keyboards:
+@@ -1272,7 +1274,7 @@ preset_keyboards:
      - {click: BackSpace, swipe_right: Delete, swipe_left: Escape, width: 15}
      - {click: Return, long_click: CommitComment, width: 15}
    number:
@@ -403,7 +379,7 @@ index 3fbd93e..a70ec2b 100644
      author: "osfans <waxaca@163.com>"
      width: 20
      height: 44
-@@ -1298,12 +1324,12 @@ preset_keyboards:
+@@ -1298,12 +1300,12 @@ preset_keyboards:
      - {click: '.'}
      - {click: ','}
      - {click: '='}
@@ -421,7 +397,7 @@ index 3fbd93e..a70ec2b 100644
      author: "天真可愛的滿滿"
      ascii_mode: 1
      width: 10
-@@ -1346,16 +1372,16 @@ preset_keyboards:
+@@ -1346,16 +1348,16 @@ preset_keyboards:
      - {click: '〉', long_click: '》', ascii: '>'}
      - {click: '“', ascii: '"', long_click: '‘'}
      - {click: '”', ascii: "'", long_click: '’'}
@@ -447,7 +423,7 @@ index 3fbd93e..a70ec2b 100644
    bopomofo:
      name: 註音鍵盤
      author: "皛筱晓小笨鱼"
-@@ -1724,3 +1750,23 @@ preset_keyboards:
+@@ -1724,3 +1726,19 @@ preset_keyboards:
      - {click: space, width: 25}
      - {click: "'", long_click: "?"}
      - {click: Return, long_click: CommitComment, width: 25.5}
@@ -459,10 +435,6 @@ index 3fbd93e..a70ec2b 100644
 +      size: [56, 48]
 +      background: {type: RECTANGLE, corner_radius: 18, vertical_inset: 6, horizontal_inset: 5, normal: '0x08776c', highlight: '0x095e57'}
 +      foreground: {style: 'ic@microphone', normal: '0xffffff', highlight: '0xffffff', font_size: 22, padding: 0}
-+    - action: Keyboard_stroke
-+      size: [48, 48]
-+      background: {normal: '0x00', highlight: '0xd2dce2'}
-+      foreground: {style: '笔画', normal: '0x354e59', highlight: '0x006f65', font_size: 15}
 +    - action: clipboard_window
 +      size: [48, 48]
 +      background: {normal: '0x00', highlight: '0xd2dce2'}

@@ -11,8 +11,7 @@ The keyboard provides:
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
 - a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
   for clipboard, saved phrases and voice;
-- a toolbar 笔画 button that opens a five-stroke keyboard (横/竖/撇/点捺/折) driving
-  Wanxiang's reverse lookup for characters whose reading is unknown;
+- long-pressing the bottom-left 123 or symbols key opens the Android input-method picker;
 - voice input with the offline Rust engine (`voice/android`, backed by the reusable `voice/core`
   session API) and X-ASR model: tapping the
   microphone starts listening until you tap 结束 or pause for 0.8 seconds. Tap the space bar
