@@ -145,7 +145,7 @@ private:
         }
         if (state_ == State::Confirming &&
             (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
-             event.key().check(FcitxKey_KP_Enter) || (editable() && event.key().check(FcitxKey_1)))) {
+             event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
             const auto text = sentence();
             send("accept", text);
             clear();
@@ -327,9 +327,7 @@ private:
             list = menu.get();
             list->setPageSize(9);
             list->setLayoutHint(CandidateLayoutHint::Vertical);
-            if (editable()) {
-                list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
-            }
+            list->setSelectionKey(Key::keyListFromString("1 2 3 4 5 6 7 8 9"));
             panel.setCandidateList(std::move(menu));
             optionsChanged = true;
         }

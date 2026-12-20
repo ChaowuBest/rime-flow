@@ -204,8 +204,8 @@ for line in sys.stdin:
         text = ready(21)
         before, count = box.text, len(box.commits)
         taken = box.tap(key)
-        commit = key in ('space', 'enter')
-        typed = {'one': '1', 'two': '2', 'a': 'a'}.get(key, '')
+        commit = key in ('space', 'enter', 'one')
+        typed = {'two': '2', 'a': 'a'}.get(key, '')
         settled = pump(lambda: box.clean and box.commits[count:] == ([text] if commit else []))
         check(f'21: {key}', settled and taken == (commit or key == 'esc') and
               box.text == before + (text if commit else typed) and not any(n for _, _, n in box.seen),
@@ -222,6 +222,8 @@ for line in sys.stdin:
     first, second = ['开放', '开饭'], ['时间', '事件']
     edit('right', '〔开放〕' + text[2:], first)
     edit('right', '开放〔时间〕' + text[4:], second)
+    edit('two', '开放〔事件〕' + text[4:], second)
+    edit('one', '开放〔时间〕' + text[4:], second)
     edit('two', '开放〔事件〕' + text[4:], second)
     edit('up', '开放〔时间〕' + text[4:], second)
     edit('down', '开放〔事件〕' + text[4:], second)
