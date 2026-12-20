@@ -202,7 +202,7 @@ impl Lexicon {
         let names: Vec<(&String, String)> = terms
             .iter()
             .map(|t| (t, squeeze(t)))
-            .filter(|(_, s)| s.len() >= 3)
+            .filter(|(name, plain)| name_like_term(name, plain))
             .collect();
         let mut at = 0;
         while at < pieces.len() {
@@ -290,7 +290,7 @@ enum Kind {
 fn kind(c: char) -> Kind {
     if is_han(c) {
         Kind::Han
-    } else if c.is_ascii_alphanumeric() || c == '\'' || c == '-' {
+    } else if c.is_ascii_alphanumeric() || matches!(c, '\'' | '-' | '+' | '.' | '/' | '_' | '#') {
         Kind::Latin
     } else {
         Kind::Other
@@ -300,6 +300,14 @@ fn kind(c: char) -> Kind {
 fn squeeze(text: &str) -> String {
     let letters = text.chars().filter(char::is_ascii_alphanumeric);
     letters.map(|c| c.to_ascii_lowercase()).collect()
+}
+
+fn name_like_term(name: &str, plain: &str) -> bool {
+    plain.len() >= 3
+        || (name
+            .chars()
+            .any(|c| matches!(c, '+' | '.' | '/' | '_' | '#'))
+            && !plain.is_empty())
 }
 
 fn edits(a: &str, b: &str) -> usize {
@@ -423,6 +431,15 @@ mod tests {
         assert!(lexicon().pieces("Slay the Spire", &terms)[0]
             .choices
             .is_empty());
+    }
+
+    #[test]
+    fn keeps_case_and_symbols_in_personal_name_replacements() {
+        let terms = ["C++".to_owned(), ".NET".to_owned(), "path/to".to_owned()];
+        for (heard, wanted) in [("C--", "C++"), (".net", ".NET"), ("path-to", "path/to")] {
+            let pieces = lexicon().pieces(heard, &terms);
+            assert_eq!(pieces[0].choices, [wanted]);
+        }
     }
 
     #[test]

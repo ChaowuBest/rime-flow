@@ -109,7 +109,10 @@ impl Words {
             let split: Vec<_> = self
                 .list
                 .iter()
-                .filter_map(|w| self.encoder.encode(w))
+                // Keep the original terms for revision. Sherpa's slash is a phrase separator, so
+                // `path/to` is sent as the equivalent spoken phrase `path to`.
+                .filter_map(|w| terms::hotword_text(w))
+                .filter_map(|w| self.encoder.encode(&w))
                 .collect();
             self.ready = split.join("/"); // the separator this call of the library expects
             self.read_at = changed;
