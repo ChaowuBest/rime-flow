@@ -45,6 +45,35 @@ fn usable(word: &str) -> bool {
             .all(|c| is_han(c) || c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || c == ' ')
 }
 
+/// Words from the bird dictionary pack (first column of a Rime `.dict.yaml`).
+/// Bird names include rare single characters such as 𫛭, so this path allows one Han character.
+pub(crate) fn dictionary_words(dict: &[u8]) -> Vec<String> {
+    let Ok(text) = std::str::from_utf8(dict) else {
+        return Vec::new();
+    };
+    let body = text.split_once("\n...").map_or("", |(_, body)| body);
+    let mut words: Vec<&str> = body
+        .lines()
+        .filter_map(|l| l.split('\t').next())
+        .map(str::trim)
+        .filter(|w| usable_bird(w))
+        .collect();
+    words.sort_unstable();
+    words.dedup();
+    words.into_iter().map(String::from).collect()
+}
+
+fn usable_bird(word: &str) -> bool {
+    let length = word.chars().filter(|c| !c.is_whitespace()).count();
+    let has_han = word.chars().any(is_han);
+    has_han
+        && (1..=8).contains(&length)
+        && !word.chars().any(|c| matches!(c, ':' | '#' | '@'))
+        && word
+            .chars()
+            .all(|c| is_han(c) || c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || c == ' ')
+}
+
 /// Convert a retained term to sherpa-onnx's inline hotword spelling.
 ///
 /// `/` separates phrases in sherpa's inline syntax, so an engineering path is sent as the
@@ -75,6 +104,15 @@ mod tests {
         assert_eq!(hotword_text("C++").as_deref(), Some("C++"));
         assert_eq!(hotword_text("C#"), None);
         assert_eq!(hotword_text("path/to").as_deref(), Some("path to"));
+    }
+
+    #[test]
+    fn reads_bird_dictionary_first_column() {
+        let dict = b"# header\n---\nname: mixed_birds\n...\n\xf0\xab\x9b\xad\tku\xc3\xa1ng\t20000\n\xe9\xb8\xbb\the\xc3\xa9ng\t20000\n\xe8\x8b\x8d\xe9\xb9\xb0\tc\xc4\x81ng y\xc4\xabng\t30000\n";
+        assert_eq!(
+            dictionary_words(dict),
+            ["\u{82cd}\u{9e70}", "\u{9e3b}", "\u{2b6ed}"]
+        );
     }
 
     #[test]

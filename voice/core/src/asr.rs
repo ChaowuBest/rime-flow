@@ -45,14 +45,23 @@ impl Asr {
         config.decoding_method = Some("greedy_search".into());
         // Optional: with a model that has no piece file, speech works without the list.
         let words = options.rime.as_ref().and_then(|rime| {
-            let path = rime.join("mixed-input/terms.tsv");
+            let sources = vec![
+                WordSource {
+                    path: rime.join("mixed-input/terms.tsv"),
+                    bird_dictionary: false,
+                },
+                WordSource {
+                    path: rime.join("mixed_birds.dict.yaml"),
+                    bird_dictionary: true,
+                },
+            ];
             let model = std::fs::read(file("bpe", ".model").ok()?).ok()?;
             let tokens = std::fs::read_to_string(config.model_config.tokens.as_deref()?).ok()?;
             let encoder = Encoder::new(&model, &tokens)?;
             Some(Mutex::new(Words {
-                path,
+                sources,
                 encoder,
-                read_at: None,
+                read_at: Vec::new(),
                 list: Vec::new(),
                 ready: String::new(),
             }))
@@ -90,22 +99,48 @@ impl Asr {
     }
 }
 
-/// The user's word list, read again whenever the file has changed.
-struct Words {
+struct WordSource {
     path: PathBuf,
+    bird_dictionary: bool,
+}
+
+/// The user's word lists, read again whenever a file has changed.
+struct Words {
+    sources: Vec<WordSource>,
     encoder: Encoder,
-    read_at: Option<SystemTime>,
+    read_at: Vec<Option<SystemTime>>,
     list: Vec<String>,
     ready: String,
 }
 
 impl Words {
     fn current(&mut self) -> &str {
-        let changed = std::fs::metadata(&self.path)
-            .and_then(|m| m.modified())
-            .ok();
+        let changed: Vec<_> = self
+            .sources
+            .iter()
+            .map(|src| std::fs::metadata(&src.path).and_then(|m| m.modified()).ok())
+            .collect();
         if changed != self.read_at {
-            self.list = std::fs::read(&self.path).map_or_else(|_| Vec::new(), |t| terms::words(&t));
+            let mut list = Vec::new();
+            for (src, stamp) in self.sources.iter().zip(changed.iter().copied()) {
+                if stamp.is_none() {
+                    continue;
+                }
+                let mut words = std::fs::read(&src.path).map_or_else(
+                    |_| Vec::new(),
+                    |t| {
+                        if src.bird_dictionary {
+                            terms::dictionary_words(&t)
+                        } else {
+                            terms::words(&t)
+                        }
+                    },
+                );
+                list.append(&mut words);
+            }
+            list.sort_unstable();
+            list.dedup();
+            self.list = list;
             let split: Vec<_> = self
                 .list
                 .iter()

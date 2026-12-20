@@ -74,7 +74,15 @@ impl Encoder {
 }
 
 pub fn is_han(c: char) -> bool {
-    ('\u{4e00}'..='\u{9fff}').contains(&c)
+    matches!(
+        c as u32,
+        0x3400..=0x4dbf
+            | 0x4e00..=0x9fff
+            | 0x20000..=0x2a6df
+            | 0x2a700..=0x2ebef
+            | 0x2f800..=0x2fa1f
+            | 0x30000..=0x323af
+    )
 }
 
 /// The file is a protobuf: repeated field 1 is a piece, with its text in field 1 and its score
