@@ -21,13 +21,14 @@ pub fn text(input: &str) -> String {
             .find(|&next| chars.get(next).copied() != Some(filler))
             .unwrap_or(chars.len());
         let repeated = end - at > 1;
-        let remove = match filler {
-            '嗯' | '呃' => true,
-            // A standalone or repeated "啊" is a filler. An attached `好啊` or an
-            // interjection before punctuation is retained because it can carry meaning.
-            '啊' => repeated || standalone_a(&chars, at, end),
-            _ => false,
-        };
+        let remove = has_spoken_content(&chars)
+            && match filler {
+                '嗯' | '呃' => clear_pause(&chars, at, end, repeated),
+                // A standalone or repeated "啊" is a filler. An attached `好啊` or an
+                // interjection before punctuation is retained because it can carry meaning.
+                '啊' => repeated || standalone_a(&chars, at, end),
+                _ => false,
+            };
         if remove {
             removed[at..end].fill(true);
             // A comma that only separates a removed filler should not become a leading or
@@ -60,6 +61,46 @@ pub fn text(input: &str) -> String {
     out
 }
 
+/// Use the cleaned text when it has content; otherwise keep the recognizer result intact.
+pub fn candidate(input: &str) -> String {
+    let cleaned = text(input);
+    if cleaned.is_empty() && !input.is_empty() {
+        input.to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// A pause filler must be separated from the following words. Punctuation immediately after it
+/// is intentionally retained: `嗯？` and `嗯。` can be complete answers, not hesitation.
+fn clear_pause(chars: &[char], start: usize, end: usize, repeated: bool) -> bool {
+    let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
+    let after = chars.get(end).copied();
+    if after.is_some_and(is_punctuation) {
+        return false;
+    }
+    let next_is_separated = after.is_none_or(char::is_whitespace);
+    let starts_pause = before.is_none_or(|c| {
+        c.is_whitespace() || SENTENCE_END.contains(&c) || SOFT_SEPARATOR.contains(&c)
+    });
+    repeated && next_is_separated
+        || !repeated && starts_pause && after.is_some_and(char::is_whitespace)
+}
+
+fn has_spoken_content(chars: &[char]) -> bool {
+    chars
+        .iter()
+        .any(|c| !c.is_whitespace() && !matches!(c, '嗯' | '呃' | '啊') && !is_punctuation(*c))
+}
+
+fn is_punctuation(c: char) -> bool {
+    c.is_ascii_punctuation()
+        || matches!(
+            c,
+            '，' | '。' | '、' | '！' | '？' | '；' | '：' | '「' | '」' | '（' | '）'
+        )
+}
+
 fn standalone_a(chars: &[char], start: usize, end: usize) -> bool {
     let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
     let after = chars.get(end).copied();
@@ -80,10 +121,29 @@ mod tests {
     #[test]
     fn removes_clear_fillers_and_repeated_pauses() {
         assert_eq!(
-            text("嗯，我想要这个吧，呃 你觉得呢？"),
-            "我想要这个吧，你觉得呢？"
+            text("嗯 你想要这个吧，呃 你觉得呢？"),
+            "你想要这个吧，你觉得呢？"
         );
-        assert_eq!(text("嗯嗯，呃呃 我们开始"), "我们开始");
+        assert_eq!(text("嗯嗯 继续"), "继续");
+    }
+
+    #[test]
+    fn keeps_standalone_answers_and_words_containing_fillers() {
+        for input in ["嗯", "嗯？", "嗯。", "嗯！", "嗯，我知道了", "嗯嗯"] {
+            assert_eq!(text(input), input);
+        }
+        for input in ["呃逆", "嗯哼", "嗯我知道了"] {
+            assert_eq!(text(input), input);
+        }
+        assert_eq!(text("嗯 你好"), "你好");
+        assert_eq!(text("呃呃 你好"), "你好");
+    }
+
+    #[test]
+    fn falls_back_to_raw_text_when_cleanup_would_be_empty() {
+        assert_eq!(candidate("嗯"), "嗯");
+        assert_eq!(candidate("嗯？"), "嗯？");
+        assert_eq!(candidate("   "), "   ");
     }
 
     #[test]
