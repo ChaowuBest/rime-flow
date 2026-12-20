@@ -37,7 +37,7 @@
 
 2026-12-19 交付，归档 `.work/round8/accept/r8-duet-b.zip`（SHA-256 `41b93d48e8c36eb08393db93f3352557ff9d5d0a933bc60673a69a2b516ad282`）与 `r8-duet-b.cold-receipt.md`；卷内 197 项 `SHA256SUMS` 通过。两项结果分开判定：
 
-- **edit：建议合入（proposed，默认关闭）。** 打开 `mixed_input/revise_fast_menu` 后，改词时为当前改词行重建菜单，跳过宿主整句重组。两批留出主指标 P95 分别从 56.9 ms 降到 29.0 ms、从 42.4 ms 降到 17.5 ms，逐键可见差异 0，目标驱动动作数相同；第一批自比噪声较大，5 秒英文空格超时仍有交互风险。尚未接入安装器文件清单，也未做 Windows/Linux 真实窗口验证。
+- **edit：建议合入（proposed，默认关闭）。** 打开 `mixed_input/revise_fast_menu` 后，改词时为当前改词行重建菜单，跳过宿主整句重组。两批留出主指标 P95 分别从 56.9 ms 降到 29.0 ms、从 42.4 ms 降到 17.5 ms，逐键可见差异 0，目标驱动动作数相同；第一批自比噪声较大，5 秒英文空格超时仍有交互风险。2026-12-20 已合入主分支，`tools/install.py` 的安装、升级和卸载清单包含 `lua/mixed_revise_menu.lua`；隔离引擎回归、27 个直接相关 Python 测试和 Cargo 检查通过。真实 Windows/Linux 窗口验证仍待完成，验证前保持默认关闭。
 - **length：不建议自动改默认值。** 77 条旧例中，先看再改完成 21→41/77，盲按空格完成 18→33/77，但未完成变错上屏 11→9、错误上屏 37→55；第 65 键起单键 P95 从约 58–66 ms 升到约 89–92 ms。两个新来源共 60 条方向相同。默认仍保留 64 字母上限。
 
 ## R8-C 万象片段查询收卷
@@ -51,6 +51,16 @@
 ## R10-B 本机语音数据
 
 2026-12-20 本机处理，交付目录 `.work/r10-b/delivery/`，`SHA256SUMS` 全部通过。冻结 91 条本机录音快照，前 90 条前缀与基线哈希一致；维护者提供 9 条校正稿，与 `audio-review.tsv` 的 9 条 `confirmed` 对齐，9 行 `training-manifest.tsv` 的 `spoken` 与 WAV 摘要核对通过；其余 82 条未改基线按原任务规则标为 `exclude`，维护者确认基本可信、可用于训练或调参。未训练模型，私人录音和文本不进入仓库。
+
+## R9 语音可用性实现
+
+2026-12-20 合入主分支，分三部分实现：
+
+- **个人词库（`voice/core`）**：`terms.rs` 保留 1 MiB/2000 行和第一列读取，额外接受大小写和常见工程符号；sherpa 的 `:`、`#`、`@` 保留标记不进入内联热词，`/` 词以等价短语作为热词，原始写法仍用于逐词替换。`revise.rs` 支持符号词和大小写保留。`voice/core` 的 `cargo fmt --check`、`cargo clippy --locked --all-targets -- -D warnings`、`cargo test --locked` 通过，20 项 Rust 单元测试通过。
+- **语气助词清洗（`voice/core`）**：`clean.rs` 保守删除明确停顿填充词（如 `嗯 你好`、`呃呃 你好`），保留独立回答、带标点用法、词内字符和有语义的语气词；清洗结果为空时回退原识别文本。保存录音同时记录原始 `recognized` 和清洗后候选，自动清洗不写入 `spoken`。
+- **前端（`voice/fcitx5`）**：超过 20 个 Unicode 码点（提案阈值，待真实录音校准）关闭逐词编辑，1、空格、回车仍提交整句；短语音保留逐词选择。确认阶段复用同一候选列表，移动焦点只更新高亮和内容。隔离 Fcitx5 沙箱 29 项 panel、22 项 confirm、12 项 revise 及隔离 GTK4 窗口通过；未验证日用 Fcitx5 窗口、真实麦克风和 91 条本机录音回归。
+
+合并后全套 Python 测试在 `uv run --no-project --python 3.12 --with pypinyin==0.55.0 --with psutil python -B -m unittest discover -s tests` 下运行 186 项，通过 79 项，跳过 107 项（依赖研究引擎或 Windows 环境）。
 
 ## Linux 逐键耗时：候选返回客户端之前
 
