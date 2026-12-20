@@ -11,7 +11,8 @@ The keyboard provides:
 - a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
 - a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
   for clipboard, saved phrases and voice;
-- voice input with the offline Rust engine (`voice/android`) and X-ASR model: tapping the
+- voice input with the offline Rust engine (`voice/android`, backed by the reusable `voice/core`
+  session API) and X-ASR model: tapping the
   microphone starts listening until you tap 结束 or pause for 0.8 seconds. Tap the space bar
   for a space or hold it until the keyboard says 正在听, then release to finish. The toolbar
   shows the elapsed time and a transcription preview. Both modes commit the final sentence

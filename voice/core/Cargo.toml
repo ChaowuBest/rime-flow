@@ -7,9 +7,11 @@ publish = false
 description = "Push-to-talk streaming speech core for Rime Flow. One child process per frontend, line protocol on stdio."
 
 [dependencies]
+sherpa-onnx = "=2.0.4"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 libpulse-binding = "2"
 libpulse-simple-binding = "2"
-sherpa-onnx = "=2.0.4"
 
 # Kept apart from the Rime plugin's own workspace.
 [workspace]

@@ -2,36 +2,20 @@
 //! The Kotlin frontend feeds 16 kHz mono PCM chunks and owns the microphone.
 #![allow(non_snake_case)]
 
-#[path = "../../core/src/asr.rs"]
-mod asr;
-#[path = "../../core/src/bpe.rs"]
-mod bpe;
-#[path = "../../core/src/clean.rs"]
-mod clean;
-#[path = "../../core/src/revise.rs"]
-mod revise;
-#[allow(dead_code)]
-#[path = "../../core/src/tail.rs"]
-mod tail;
-#[path = "../../core/src/terms.rs"]
-mod terms;
-
-use asr::{Asr, Options};
+use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
+use rime_flow_voice::clean;
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
-use revise::{Lexicon, Piece};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
-use tail::Tail;
 
 static ASR: OnceLock<Asr> = OnceLock::new();
 static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 struct Session {
-    utterance: asr::Utterance<'static>,
-    tail: Tail,
+    core: CoreSession<'static>,
     partial: String,
 }
 
@@ -90,8 +74,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_start(
     let Some(asr) = ASR.get() else { return 0 };
     let mut slot = SESSION.lock().unwrap();
     *slot = Some(Session {
-        utterance: asr.start(),
-        tail: Tail::default(),
+        core: CoreSession::start(asr),
         partial: String::new(),
     });
     1
@@ -117,9 +100,10 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_accept(
         return std::ptr::null_mut();
     }
     let frame: Vec<f32> = pcm.into_iter().map(|s| f32::from(s) / 32768.0).collect();
-    session.tail.push(&frame);
-    session.utterance.accept(&frame);
-    let text = session.utterance.text();
+    let text = match session.core.accept(&frame) {
+        Ok(Some(text)) => text,
+        _ => return std::ptr::null_mut(),
+    };
     if text != session.partial {
         session.partial = text.clone();
         return env
@@ -136,7 +120,9 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_release(
     _class: JClass,
     _id: jlong,
 ) -> jboolean {
-    1
+    let mut slot = SESSION.lock().unwrap();
+    let Some(session) = slot.as_mut() else { return 1 };
+    session.core.release().map(|_| 1).unwrap_or(0)
 }
 
 #[no_mangle]
@@ -149,11 +135,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_afterRelease(
     let Some(session) = slot.as_mut() else {
         return 1;
     };
-    if session.tail.finished() {
-        1
-    } else {
-        0
-    }
+    session.core.poll_tail(&[]).map(|done| if done { 1 } else { 0 }).unwrap_or(1)
 }
 
 #[no_mangle]
@@ -165,7 +147,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_finish(
     let Some(session) = SESSION.lock().unwrap().take() else {
         return std::ptr::null_mut();
     };
-    let recognized = session.utterance.finish(|| false).unwrap_or_default();
+    let recognized = session.core.finish().unwrap_or_default();
     let text = clean::candidate(&recognized);
     let pieces = match LEXICON.get() {
         Some(lexicon) => lexicon.pieces(&text, &ASR.get().map(|a| a.terms()).unwrap_or_default()),

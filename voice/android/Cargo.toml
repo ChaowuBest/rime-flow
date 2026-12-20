@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 jni = "0.21"
-sherpa-onnx = "=2.0.4"
+rime-flow-voice = { path = "../core" }
 
 [profile.release]
 opt-level = "s"

@@ -70,8 +70,8 @@ Linux 版本按住说话、松开出候选、确认才上屏；Android 使用 Tr
 - [x] **长语音关闭逐词候选。** 前端当前按 20 个 Unicode 码点（提案阈值）关闭逐词编辑，保留 1/空格/回车整句确认和短语音逐词选择；阈值仍需真实录音校准。
 - [x] **候选窗常显。** 左右选词时复用同一候选列表并持续显示，移动焦点不再重置候选面板；沙箱和隔离 GTK 窗口通过。
 - [ ] **语音独立开关。** 不卸载、不重启输入法就能打开或关闭语音。关闭后触发键还给应用，核心进程退出，打字不受影响。
-- [x] **Android Trime 前端。** 已有 26 键布局、工具栏语音、剪贴板、短语、长按空格和 JNI 离线语音；基线 `e29d35b07f` 已在 Android 17 arm64 手机上安装使用。用户主题已支持从应用专属 Rime 目录加载，坏主题回退并保留诊断。
-- [ ] **Trime Fork 与可复现构建。** `android/build-trime.sh` 和 `android/trime-source.lock` 已能锁定上游 commit、校验补丁并重建下游工作树；下一步迁移为保留上游历史的独立 Fork。
+- [x] **Android Trime 前端。** 已有 26 键布局、工具栏语音、剪贴板、短语、长按空格和 JNI 离线语音；基线 `e29d35b07f` 已在 Android 17 arm64 手机上安装使用。用户主题已支持从应用专属 Rime 目录加载，坏主题回退并保留诊断；Android JNI 现在复用 `voice/core` 的共享无 UI 会话 API。
+- [x] **Trime Fork 与可复现构建。** `android/build-trime.sh` 和 `android/trime-source.lock` 已能锁定上游 commit、校验补丁并重建下游工作树；正式本地 Fork 位于 `.work/android/trime-fork`，分支 `rime-flow/android-v1`，提交见 `android/trime-fork.lock`。远端 Fork 尚未推送。
 - [x] **公共起步词库起点。** 已加入小型 `android/starter/public-starter.dict.yaml`；扩充前仍需补来源清单、许可证核对、冲突检查和跨平台打包。
 
 ## Android 前端收尾

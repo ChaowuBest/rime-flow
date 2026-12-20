@@ -64,9 +64,30 @@ make -C fcitx5 install
 
 上屏不等于识别正确，拿来当测试集之前要先核对并填好 `spoken`。语音核心在候选显示和提交前会清理明确的填充词；原始识别结果仍写入 `recognized`，自动清洗不算用户改词，不会填入 `spoken`。
 
+## 可复用接口
+
+`voice/core` 同时是 Linux 语音进程的底座和可被其他 harness/agent 直接依赖的 Rust crate。它不依赖 Android、PulseAudio 或候选窗口，前端只需提供归一化的 16 kHz 单声道 `f32` 帧：
+
+```rust
+use rime_flow_voice::{Asr, Options, Session};
+
+let asr = Asr::load(&model_dir, &Options {
+    threads: 2,
+    rime: Some(rime_dir),
+    hotword_score: 2.0,
+})?;
+let mut session = Session::start(&asr);
+session.accept(&pcm_frame)?; // partial text is returned when it changes
+session.release()?;
+while !session.poll_tail(&tail_frame)? {}
+let text = session.finish()?;
+```
+
+`Session` 拒绝无效顺序，例如未 `release` 就 `finish`，或释放后继续 `accept`。Android JNI 已经依赖这个 crate；Linux 的 stdin/stdout 行协议保持不变。这样外部 harness 可以直接重放 PCM、检查 partial/final 文本和取消边界，不需要启动 Android 输入法或 PulseAudio。
+
 ## 结构
 
-- `core/`：录音、流式识别、词表、选词候选。独立进程，第一次使用时启动，之后常驻，连同万象词典约占 460 MiB 内存。协议见 `core/src/main.rs` 开头。
+- `core/`：共享的 Rust 识别库与桌面进程。库负责流式会话、词表、清洗和选词；进程负责录音与 stdin/stdout 协议。第一次使用时启动，之后常驻，连同万象词典约占 460 MiB 内存。协议见 `core/src/main.rs` 开头。
 - `fcitx5/`：按键、候选、确认、取消。
 - `android/`：Android JNI 桥。Trime 在输入法进程内录音，调用 `core/` 的识别、词表和清洗逻辑，不启动 Linux 语音进程。
 - `tests/`：在独立的 Fcitx5、虚拟麦克风和会话总线里运行，不接触正在使用的输入法。

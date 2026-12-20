@@ -35,7 +35,7 @@ Rime Flow 由一个跨平台输入核心和多个前端组成。前端负责系�
 
 ## Android 前端维护
 
-Android 源码当前以 `android/trime.patch` 记录在 Trime v3.3.13 上的差异，`android/build-trime.sh` 和 `android/trime-source.lock` 能重建并校验精确的 Trime 下游工作树。目标结构是一个保留 Trime 上游历史的 Rime Flow Android Fork：上游框架、Rime JNI、默认数据和我们自己的键盘、语音、测试分层维护。补丁方式是迁移期的可重建来源，不是人工复制源码的流程。
+Android 源码当前以 `android/trime.patch` 记录在 Trime v3.3.13 上的差异，`android/build-trime.sh` 和 `android/trime-source.lock` 能重建并校验精确的 Trime 下游工作树。当前正式下游 Fork 已在本机 `.work/android/trime-fork` 建立，分支为 `rime-flow/android-v1`，提交记录见 `android/trime-fork.lock`；远端 Fork 尚未推送。目标结构是一个保留 Trime 上游历史的 Rime Flow Android Fork：上游框架、Rime JNI、默认数据和我们自己的键盘、语音、测试分层维护。补丁方式是迁移期的可重建来源，不是人工复制源码的流程。
 
 升级只在有明确收益时进行，不追逐每个 Trime 版本。先在隔离副本应用差异，编译、主题解析、键盘手势、首次部署和语音回归通过后再更新日用版本。APK 更新不得清空应用专属 Rime 目录；词库、学习记录、用户自定义皮肤和语音模型必须有独立备份与恢复路径。`setup-device.sh` 只负责首次安装并拒绝已存在的数据，`upgrade-device.sh` 负责日常覆盖升级且不执行递归删除。
 
@@ -48,8 +48,8 @@ Android 的键盘振动由 Trime 的 `InputFeedbackManager` 统一处理，语�
 语音是独立于 librime 的输入通道，停用后不影响拼音输入。[选型依据](round9/voice-base.md)。
 
 - **语音核心**是共享的 Rust 识别、清洗和热词逻辑。Linux 前端以独立进程启动它，模型崩溃不会带崩输入法；Android 在输入法进程内通过 JNI 调用同一逻辑。只在按住触发键时打开麦克风，音频和识别文字默认只在内存里，不写日志。使用者可以选择把录音和结果存到本机目录，作为自己的测试集。
-- **平台前端**只负责按键、候选、确认和取消。桌面端使用独立进程；Android 在输入法进程内通过 JNI 调用同一 Rust 语音逻辑，避免重复维护识别算法。两端的确认交互不同：Linux 先出候选，Android 当前整句直接上屏。第一版是 Fcitx5 插件。会话绑定起始输入框，失焦、关窗或取消后，迟到的结果一律丢弃。密码框不录音。
-- Linux 两者用标准输入输出上的逐行文本协议通信，不注册系统服务。Android 不启动 Linux 语音进程，使用 JNI 和进程内音频采集。换模型只影响核心，换平台只影响前端。
+- **平台前端**只负责按键、候选、确认和取消。桌面端使用独立进程；Android 在输入法进程内通过 JNI 调用 `voice/core` 的共享 Rust 会话 API，避免重复维护识别算法。两端的确认交互不同：Linux 先出候选，Android 当前整句直接上屏。第一版是 Fcitx5 插件。会话绑定起始输入框，失焦、关窗或取消后，迟到的结果一律丢弃。密码框不录音。
+- Linux 两者用标准输入输出上的逐行文本协议通信，不注册系统服务。Android 不启动 Linux 语音进程，使用 JNI 和进程内音频采集；其他 harness 或 agent 可以直接依赖同一 crate，提交 16 kHz 单声道 PCM 帧，不需要 Android UI 或 PulseAudio。换模型只影响核心，换平台只影响前端。
 - 话音未落就松键时，核心继续录到约 80 ms 的静音为止，最多 500 ms。已经静音就立即结束，不加固定等待。
 - 语音文字不进入行云的改词会话，因为那里依赖原始拼音串。核心另外把句子切成词，用 Rime 词典按读音、用词表和英文词表按拼写给出替换，前端负责移动和选择。操作方式与[方向键改词](r4-edit.md)一致。前端当前按 20 个 Unicode 码点（提案阈值，仍需真实录音校准）关闭长结果的逐词编辑，短结果保留替换；长结果仍可用 1、空格或回车确认整句。确认阶段复用同一候选列表，移动焦点只更新高亮和内容，不再每次重置输入面板。
 - 词表与清洗：热词来自 `mixed-input/terms.tsv` 第一列，限制 1 MiB 和 2000 行；语音侧接受大小写和常见工程符号，sherpa 的 `:`、`#`、`@` 保留标记不直接进入内联热词，`/` 词以等价空格短语参与识别，原始写法仍用于逐词替换。逐词替换读取 Rime `*.dict.yaml` 和 `mixed-input/english.tsv`。语音结果进入候选前做保守的填充词清洗，保留有语义的语气词、独立回答和普通词语；原始识别文本与清洗后文本分开保存，原始识别用于核对和测试，清洗不会写成用户改词。领域词表扩充仍是后续工作。
@@ -72,6 +72,12 @@ Android 的键盘振动由 Trime 的 `InputFeedbackManager` 统一处理，语�
 [中文错键修正](r3-typo.md)默认关闭。开启后，Rust 的 `load_host_segmenter` 读取 `mixed-input/segment.params`，`lua_lines` 为改过的拼音块输出 `P:a:b:code`。`[a,b)` 对应原始字母，`code` 用于查词。改写后长度变化的块作为整体编辑，避免按新长度切错原始字母。Windows DLL 与 Linux 测试库共用这个协议。
 
 Rust 不产生中文。这样内存增量小，用户在万象里积累的词也直接可用。代价是中文片段各自转换，跨过英文的上下文会丢失，准确率上限受万象限制。
+
+## 可复用语音接口
+
+`voice/core` 同时提供桌面进程使用的识别模块和无 UI 的 Rust 库接口。外部 harness/agent 只需要创建 `Asr`，再通过 `Session::start`、`accept`、`release`、`poll_tail`、`finish` 管理一次推送说话会话；输入是归一化的 16 kHz 单声道 `f32` 帧。PulseAudio、Android 麦克风、候选窗口和 JNI 都属于外层适配，不进入核心 API。
+
+会话拒绝在未 release 前 finish、release 后继续 accept 等无效顺序；`voice/core` 的生命周期测试覆盖这些边界。Android JNI 已改为依赖该 crate，Linux 标准输入输出协议保持不变。
 
 ## 公共起步词库与个人词表
 
