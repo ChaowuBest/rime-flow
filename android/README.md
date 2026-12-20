@@ -24,34 +24,53 @@ not wired into a schema yet; it is not a usable software/AI/engineering starter 
 Pass it explicitly to the first-install script only as a placeholder. Personal files are never
 part of the APK or starter dictionary.
 
+## Automated APK builds
+
+`.github/workflows/android-apk.yml` builds the arm64 release APK on every push to `main`,
+pull request and tag. It installs Android SDK 37, NDK 30.0.16248370 and JDK 21, builds Lua
+5.4.9 and the two Rust libraries for Android, recreates the pinned Trime checkout with
+`android/build-trime.sh`, and runs `android/build-apk.sh`. The APK and its `.sha256` file are
+uploaded as the `rime-flow-android-arm64` artifact; tagged builds attach them to the GitHub
+Release.
+
+A tag build requires the repository Actions secrets `SIGNING_KEY` (base64 of the release
+keystore), `KEY_STORE_PASSWORD`, `ALIAS`, and `KEY_PASSWORD`. Without them, pull request builds
+fall back to debug signing and cannot be used as upgradeable releases. The keystore itself is
+never stored in the repository or printed by the workflow.
+
 ## Build
 
 Environment used for the port: Android SDK 37, NDK 30.0.16248370, JDK 21, Rust with
 `aarch64-linux-android`. Build Lua 5.4.9 as a static library for Android first (the Rime plugin
 links it internally so Android's linker namespace cannot hide the host's Lua symbols), then pass
-`MIXED_LUA54_LIB` when building the root crate:
+`MIXED_LUA54_LIB` when building the root crate.
+
+The CI workflow performs the steps in one command from the repository root:
 
 ```bash
-# from the repository root; Lua source/static build is in the Android workspace
+android/build-apk.sh
+```
+
+It downloads and verifies Lua 5.4.9, builds `librime_mixed_input.so` and
+`librime_flow_voice_android.so` for `aarch64-linux-android`, obtains the sherpa-onnx Android
+libraries, applies `android/trime.patch`, copies the four JNI libraries into
+`app/src/main/jniLibs/arm64-v8a`, and runs Gradle with `BUILD_ABI=arm64-v8a`. The result is
+`.work/android-out/rime-flow-android-arm64.apk`.
+
+The individual steps are:
+
+```bash
 cargo build --locked --release --target aarch64-linux-android
 (cd voice/android && cargo build --locked --release --target aarch64-linux-android)
-
-# recreate the exact Trime checkout and apply the downstream patch
 android/build-trime.sh --source-dir .work/android/trime-src
 cd .work/android/trime-src
-
 # copy arm64 libraries into app/src/main/jniLibs/arm64-v8a
-#   librime_mixed_input.so
-#   librime_flow_voice_android.so
-#   libsherpa-onnx-c-api.so
-#   libonnxruntime.so
-# and build:
 BUILD_ABI=arm64-v8a ./gradlew :app:assembleRelease
 ```
 
-The release build is signed with the local debug keystore by the patch, keeps R8 minification
-off so the JNI class names are stable, and defaults to app-specific storage so the pushed data is
-used without an external-folder picker. The resulting APK is
+The release build uses release signing when `keystore.properties` or `KEYSTORE_PROPERTIES` is
+available, and otherwise falls back to local debug signing for development. R8 minification stays
+off so JNI class names are stable. The resulting APK is
 `app/build/outputs/apk/release/*.apk`.
 
 ## User-customizable skins
