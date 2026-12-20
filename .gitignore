@@ -7,6 +7,8 @@
 *.dict.yaml
 *.tsv
 *.csv
+!/examples/inputs.tsv
+!/examples/terms.tsv
 !/eval/r8-host-ns.csv
 *.log
 __pycache__/

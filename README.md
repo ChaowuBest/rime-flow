@@ -1,65 +1,78 @@
 # Rime Flow · 行云输入法
 
-Offline, adaptive Chinese-English input for Rime.
+在 Rime 万象拼音里连续输入中文拼音和英文，按一次空格整句上屏；错了就按词改，不必重选整句。输入和学习都在本地完成。
 
-在 Rime 万象拼音里连续输入中文拼音和英文，按一次空格整句上屏。错了一个词就地改，不必重选整句。开启近期学习后，常选的写法会排到前面。输入和学习都在本地完成。
+行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
-行云是 Rime 插件。英文识别和错拼修正由插件处理，中文仍由万象转换。可以导入已有词表，让工具名和人名在新句子里也能被认出来。
+## 快速开始
 
-| 连续输入 | 首选示例 |
-| --- | --- |
-| `bangwocheckyixia` | 帮我 check 一下 |
-| `zhegeconfigrationyouwenti` | 这个 configuration 有问题 |
-| `wozaiyongherdr` | 我在用 herdr（已导入 `herdr`） |
+需要 Rust、Python 3.10+ 和 `pypinyin`，以及一份万象 18.4.0 用户目录。先复制一份用户目录再做实验，不要直接改日用目录。
 
-整句里只有一个词不对？按 **Ctrl+R** 定位，或开启[方向键按词移动](docs/r4-edit.md)。[跨词改选](docs/r5.md)和[近期学习](docs/r4-learn.md)可按需开启。
+```bash
+python3 -B tools/bootstrap.py
+python3 -m pip install pypinyin==0.55.0 psutil
+cargo build --locked --release
 
-[当前进度](docs/wayfinder.md) · [构建与安装](docs/setup.md) · [个人词表](docs/setup.md#本地个性化) · [局部改词](docs/revision.md) · [产品需求](docs/product.md) · [路线图](ROADMAP.md)
+# Linux Fcitx5 如果使用 Lua 5.5 的 librime-lua：
+# cargo build --locked --release --features lua55
 
-## 语音输入（实验版，仅 Linux Fcitx5）
+python3 -B tools/install.py install <万象用户目录副本> --terms examples/terms.tsv
+python3 -B examples/check.py
+```
 
-按住右 Alt 说话，松开出候选，确认才上屏。中英混说离线识别，听错的词用左右键定位后替换。需要另外编译安装，不装不影响打字。[安装、用法和保存录音](voice/README.md)
+`tools/bootstrap.py` 下载并校验固定的万象 18.4.0 词典和 cspell software-terms 词表，生成 Git 忽略的 `private/english.tsv` 和 `private/pinyin.tsv`；可用 `--wanxiang-dir`、`--wanxiang-zip`、`--cspell-dir` 复用本地文件，`--with-grammar` 同时下载万象 LTS 语法模型。安装、升级、卸载、Windows 小狼毫和 Fcitx5 的细节见[构建与安装](docs/setup.md)。
 
-- **已经能用：** 专名词表与打字共用，语音侧支持大小写和常见工程符号；短语音可用左右键按词替换，长语音按整句确认，候选窗在选词时持续显示。可以选择把录音和识别结果存在本机，留作自己的测试集，默认关闭。
-- **速度：** 隔离环境里，短句从松键到候选的 P95 是 **81 ms**，共 30 次，用的是公开音频和虚拟麦克风。[测量条件](docs/verification.md#语音输入第一版)
-- **还不够好：** 领域词汇覆盖不足，语气助词清洗仍需真实录音核对，长语音阈值、真实麦克风和真实窗口仍需试用验证；真实口述的准确率仍在试用。
-- **当前重点：** 扩充 AI、代码工程和网络热词词表，用本机 91 条录音和校正稿回归个人词库、清洗规则和 20 字阈值，补做真实窗口与独立语音开关。暂不把更大的模型作为方向。
-- **性能取向：** 先保证松键后很快出字，再用内存换准确率。常驻 400 到 500 MiB 可以接受，不为省内存换更小的模型或删词典。
+Windows 上可把 `python3` 换成 `py -3`，可执行文件为 `target/release/mixed-query.exe`。
 
-## 长句慢在哪里？
+## 实际例子
 
-在 Linux 的 Fcitx5 测试会话里，37 键混输后半段从发键到客户端收到候选的 P95 是 **24.73 ms**。扣除 Rime 处理按键和取候选后，剩余时间的 P95 是 **0.91 ms**。这只测到候选返回，不含绘制，也不代表不同设备上的典型速度。[实验步骤与逐键数据](docs/verification.md#linux-逐键耗时候选返回客户端之前)
+下面是在隔离的万象副本、导入 `examples/terms.tsv` 后的真实引擎首选结果；输入串全部小写，按空格提交。
 
-[第七轮复核](docs/verification.md#第七轮双路复核)发现，放宽长度能多答对一些长句，也会把部分未完成的输入直接提交成错句。默认仍用完整万象和 64 字母上限。[第八轮](docs/round8/README.md)分别研究连续输入和局部改词，先要求候选、上屏和学习行为不变，再比较速度。
+| 输入 | 首选结果 | 说明 |
+| --- | --- | --- |
+| `bangwocheckyixia` | 帮我 check 一下 | 基础中英混输 |
+| `zhegeconfigurationyouwenti` | 这个 configuration 有问题 | 英文词进入中文句子 |
+| `yongpythonxiegjiaobenbazhgeapiceyixia` | 用 python 写个脚本吧这个 API 测一下 | 长句；按 `Ctrl+R`、`b`、找到“把”后，可改成“把这个 API 测一下” |
+| `wozaiyongherdr` | 我在用 herdr | 个人词表里的 `herdr` |
+| `wozaiyongvscode` | 我在用 VS Code | 个人词表里的 `VS Code` |
+| `yongclaudecode` | 用 Claude Code | 带空格和大小写的词条 |
+| `yongcpp` | 用 C++ | 带符号的工程词条 |
+| `damoxing` | 大模型 | 中文词条进入独立词典包 |
 
-## 准确率与测试集
+`examples/check.py` 会用切分命令行再验证五条输入：
 
-早期留出集按说话人、来源句和文档项目与调参数据分开。下表按整句计，忽略空格和英文大小写。
+```bash
+python3 -B examples/check.py
+python3 -B examples/benchmark.py
+```
 
-| 混输测试集 | 原版万象首选 | 插件首选 | 插件前六候选 |
-| --- | ---: | ---: | ---: |
-| ASCEND 口语，236 句 | 0% | 61.4% | 69.1% |
-| React 中文文档，300 句 | 0% | 58.7% | 65.3% |
+`examples/benchmark.py` 只测 `mixed-query --split` 的命令行切分，包含进程管道和 Python I/O，不含 Rime 转换、候选绘制或窗口延迟；它用来确认本机环境和示例可运行，不是完整输入法的性能数字。
 
-要求大小写和空格也一致时，文档首选命中率为 **26.3%**。另测 ASCEND 和 Tatoeba 的 1,038 条正常中文，万象原本答对的 787 条全部保留。中文错键仍可能被误读成英文，实验性拼音纠错默认关闭。
+## 实测基准
 
-## 早期 Windows 对照
+完整输入法的数字来自[验证记录](docs/verification.md)。各组数据来源和环境不同，不能合并成日常准确率。
 
-在 Windows 小狼毫 0.17.4、万象 18.4.0 的隔离副本上，对比合并前的插件 `ab837fb` 和合并版 `4dbc79f`。
+| 测量 | 环境 | 结果 |
+| --- | --- | --- |
+| 混输首选 | 隔离万象 18.4.0，小狼毫 0.17.4 | ASCEND 口语 236 句：原版 0%，插件 61.4%（前六 69.1%）；React 文档 300 句：原版 0%，插件 58.7%（前六 65.3%） |
+| 中文保护 | 同上 | ASCEND 438 句和 Tatoeba 600 句中，万象原本答对的 787 句全部保留 |
+| 长混输逐键耗时 | 同上；第 21–64 键，P95 / P99 | 合并前 22.7 / 30.0 ms，合并后 17.2 / 21.8 ms；不含窗口绘制 |
+| 37 键混输客户端耗时 | Linux Fcitx5 5.1.25，librime 1.18.0，P95 | 22.35 ms；其中引擎内 21.49 ms，不含屏幕绘制 |
+| 改词菜单（可选） | 隔离研究环境，两批留出 P95 | 56.9 → 29.0 ms，42.4 → 17.5 ms；开关 `mixed_input/revise_fast_menu` 默认关闭，真实窗口仍待验证 |
 
-| 测量项目 | 合并前 | 合并后 |
-| --- | ---: | ---: |
-| 长混输第 21–64 键，P95 / P99 | 22.7 / 30.0 ms | **17.2 / 21.8 ms** |
-| 脚本按目标改词成功，含大小写和句内空格 | 72/87 | **85/87** |
+完整实验方法、样本说明和剩余限制见[验证记录](docs/verification.md)。
 
-延迟测试每轮 173 条输入、5,250 步，三轮的前六候选、翻页、高亮、预编辑和上屏结果均与旧版一致。计时包含取候选，不含窗口绘制。改词测试使用 28 个手写场景和 59 条技术句，脚本预先知道目标。
+## 功能与边界
 
-第三轮开启[局部重切](docs/r3-edit.md)后，能使用新按键的脚本完成 **87/87** 个旧场景，另 40 个首选只读到一半的场景完成 **39/40**。尚未在真实窗口验证。另见[公开原句与错键测试](docs/r3-typo.md)。
+- **整句改词**：默认按 `Ctrl+R` 进入改词；方向键按词移动、近期学习、局部重切和跨词候选都是可选项，见[局部改词](docs/revision.md)和[方向键与近期学习](docs/r4-edit.md)、[近期学习](docs/r4-learn.md)。
+- **个人词表**：`terms.tsv` 每行是显示词、显式小写输入代码和权重。安装 `--terms examples/terms.tsv` 即启用；`C++`、`Claude Code`、`VS Code` 等扩展显示名保留原样，中文词会生成 `mixed_terms` 词典包。详见[个人词表](docs/setup.md#本地个性化)。
+- **语音输入**：同仓库的 Linux Fcitx5 实验功能，按住右 Alt 说话、确认才上屏；需要单独构建模型和前端，见[voice/README.md](voice/README.md)。真实麦克风、真实窗口和准确率仍在验证。
+- **限制**：自动混输处理 64 个以内小写字母，中间有标点、数字或双拼时不介入；英文词本身也是合法拼音时可能判错，例如 `womenyongrustzhongxiele`；拼音错键修正默认关闭。详见[验证记录](docs/verification.md)。
 
-[完整结果与复现](docs/verification.md) · [架构](docs/architecture.md)
+## 文档
 
-欢迎到 [Issues](https://github.com/Yongzhaooo/rime-flow/issues) 提交能复现的错句，写明输入法版本、按键顺序、期望和实际上屏的文字，并隐去私人内容。也欢迎分享可再分发的词表、算法和其他 Rime 方案的[对照结果](docs/schema-comparison.md)。
+[构建与安装](docs/setup.md) · [产品与状态](docs/overview.md) · [当前进度](docs/wayfinder.md) · [架构](docs/architecture.md) · [局部改词](docs/revision.md) · [语音输入](voice/README.md) · [路线图](ROADMAP.md) · [问题反馈](https://github.com/Yongzhaooo/rime-flow/issues)
 
-## 许可
+## 许可与来源
 
-项目源代码按 [GPL-3.0-or-later](LICENSE) 分发。对照用的旧解码器依赖 [Rust AI 拼音输入法](https://github.com/hellomyworkid-tech/rust-ai-pinyin-ime/tree/11a8493f30812a12e2ea3d04f2449e0e2009f16f) 的 `ime-core` 与 `ime-lexicon`，具体修订见 `Cargo.lock`。[测试语料摘录](docs/r3-typo.md#评测数据来源)沿用来源许可。仓库不含第三方词库、用户数据、上游二进制或模型。分发编译产物时须另行核对对应源码、依赖许可与数据授权。
+项目代码按 [GPL-3.0-or-later](LICENSE) 分发。构建数据来自 [rime-wanxiang](https://github.com/amzxyz/rime-wanxiang) v18.4.0（CC BY 4.0）和 [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) 的 software-terms 列表（MIT）；测试语料来源和许可见[验证记录](docs/verification.md)。仓库不包含第三方词库、用户数据、上游二进制或模型，分发编译产物时须自行核对依赖许可和数据授权。

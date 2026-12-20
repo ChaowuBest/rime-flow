@@ -2,29 +2,29 @@
 
 [回到首页](../README.md) · [局部改词](revision.md) · [验证记录](verification.md)
 
-## 构建和验证
+## 准备公开数据
 
-以下命令在仓库根目录运行，需要 Rust MSVC x64 工具链、Python 3.12 x64 和 `pypinyin`。首次构建要联网取得 Cargo 锁定的源码依赖，使用时全程离线。
+以下命令在仓库根目录运行，需要 Python 3.10+ 和 `pypinyin`。首次准备要联网取得固定的公开词表，之后使用全程离线。
 
 词表由两份公开资料生成，放在 Git 忽略的 `private/`：[万象拼音](https://github.com/amzxyz/rime-wanxiang) 18.4.0 的 `dicts/`（CC BY 4.0），以及 [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) 中 software-terms 的文本词表（MIT）。
 
-```powershell
-$env:PYTHONUTF8='1'
-python -m pip install pypinyin==0.55.0 psutil
+```bash
+python3 -B tools/bootstrap.py
+python3 -m pip install pypinyin==0.55.0 psutil
 cargo build --locked --release
-New-Item -ItemType Directory -Force private
-python -B tools/build_english.py <万象目录>/dicts/en.dict.yaml --terms <software-terms 词表...>
-python -B tools/build_pinyin.py <万象目录>/dicts/zi.dict.yaml <万象目录>/dicts/jichu.dict.yaml --min-count 1000
-python -B -m unittest discover -s tests
-'bangwocheckyixia' | .\target\release\mixed-query.exe private --split
+python3 -B examples/check.py
 ```
 
-最后一条命令输出切分结果，方括号里是交给万象转换的拼音。要验证真实引擎的上屏，用下列命令在 `.work/env/stock` 部署隔离的万象副本。目标目录必须尚不存在，已有副本时跳过第一条命令。
+`tools/bootstrap.py` 会校验下载文件的 SHA-256，生成 `private/english.tsv`（73,903 词）和 `private/pinyin.tsv`（105,295 个音节键）。已经下载过时可加 `--wanxiang-dir`、`--wanxiang-zip` 或 `--cspell-dir` 复用本地文件；要跑完整引擎评估，可加 `--with-grammar` 取得万象 LTS 语法模型。
 
-```powershell
-python -B eval/env.py --src <万象目录> --gram <wanxiang-lts-zh-hans.gram 路径>
-python -B eval/check_commit.py
+Windows PowerShell 使用同样的命令，把 `python3` 换成 `py -3`，产物为 `target\release\mixed-query.exe`。最后一条命令输出切分检查结果；方括号里是交给万象转换的拼音。要验证真实引擎的上屏，在 `.work/env/stock` 部署隔离的万象副本，目标目录必须尚不存在，已有副本时跳过第一条命令。
+
+```bash
+python3 -B eval/env.py --src <万象目录> --gram .work/wanxiang-lts-zh-hans.gram
+python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/rime-data --env .work/env/stock
 ```
+
+Windows 未传 `--lib` 时 `eval/check_commit.py` 默认使用 `C:\Program Files\Rime\weasel-0.17.4\rime.dll`。
 
 ## Linux 与 Fcitx5
 
@@ -76,11 +76,11 @@ python -B tools/prepare.py --terms private/glossary.txt --out private/review.tsv
 
 ## 安装与卸载
 
-目前只建议在万象用户目录的副本上试用。
+目前只建议在万象用户目录的副本上试用。仓库自带一份公开示例词表 `examples/terms.tsv`，安装后可以直接验证 README 里的 `herdr`、`VS Code`、`Claude Code`、`C++` 和大模型示例；没有个人词表时可以省略 `--terms`。
 
-```powershell
-python -B tools/install.py install <Rime 用户目录> --terms private/terms.tsv
-python -B tools/install.py uninstall <Rime 用户目录>
+```bash
+python3 -B tools/install.py install <万象用户目录副本> --terms examples/terms.tsv
+python3 -B tools/install.py uninstall <万象用户目录副本>
 ```
 
 安装器在 `wanxiang.custom.yaml` 末尾写入带标记的配置，用 `mixed-input/installed.tsv` 记录插件文件的哈希。升级时重跑 `install`，省略 `--terms` 可保留已装的个人词表。旧版没有哈希清单，升级前请备份自行改过的插件文件。不要只替换 DLL 或删除 Lua。安装、升级和卸载后都要重新部署 Rime。

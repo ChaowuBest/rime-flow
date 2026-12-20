@@ -1,0 +1,7 @@
+# Splitter inputs and expected tokenization for `mixed-query --split`.
+# Run: python3 -B examples/check.py
+bangwocheckyixia	[bangwo] check [yixia]
+zhegeconfigurationyouwenti	[zhege] configuration [youwenti]
+wozaiyongvscode	[wozaiyong] vscode
+womenyongrustzhongxiele	[womenyong] rust [zhongxiele]
+jinrukubernetesjiqundebug	[jinru] Kubernetes [jiqun] debug
