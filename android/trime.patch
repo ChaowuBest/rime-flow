@@ -52,7 +52,7 @@ index 4d110b9..133d372 100644
              android:name=".ime.core.TrimeInputMethodService"
              android:directBootAware="true"
 diff --git a/app/src/main/assets/shared/trime.yaml b/app/src/main/assets/shared/trime.yaml
-index 3fbd93e..3e2df61 100644
+index 3fbd93e..01038cb 100644
 --- a/app/src/main/assets/shared/trime.yaml
 +++ b/app/src/main/assets/shared/trime.yaml
 @@ -24,23 +24,23 @@ style:
@@ -289,7 +289,7 @@ index 3fbd93e..3e2df61 100644
 +      - {click: Iflytek_symbols, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
 +      - {click: Iflytek_number, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
 +      - {click: Iflytek_letters, width: 13, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
-+      - {click: space, label: "空格", width: 26}
++      - {click: space1, label: "空格", width: 26}
 +      - {click: '.', label: "。", long_click: ",", width: 10}
 +      - {click: Iflytek_lang, width: 11, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
 +      - {click: Iflytek_done, width: 14, key_back_color: '0x4dae9d', key_text_color: '0xffffff', hilited_key_back_color: '0x3c9c8d', hilited_key_text_color: '0xffffff'}
