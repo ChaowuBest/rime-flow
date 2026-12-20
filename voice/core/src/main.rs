@@ -10,6 +10,7 @@
 //! microphone is open only between `start` and the end of that utterance.
 mod asr;
 mod bpe;
+mod clean;
 mod keep;
 mod revise;
 mod tail;
@@ -123,10 +124,12 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
             }
         }
     }
-    if let Some(text) = utterance.finish(cancelled).filter(|_| !cancelled()) {
-        // Before the answer goes out, because the user's choice may come back at once.
-        if let Some(keeper) = keeper.filter(|_| !text.is_empty()) {
-            keeper.offer(session.id, heard, &text);
+    if let Some(recognized) = utterance.finish(cancelled).filter(|_| !cancelled()) {
+        let text = clean::text(&recognized);
+        // Before the answer goes out, because the user's choice may come back at once. Keep the
+        // raw recognition separate so automatic cleanup is not recorded as a user correction.
+        if let Some(keeper) = keeper.filter(|_| !recognized.is_empty()) {
+            keeper.offer(session.id, heard, &recognized, &text);
         }
         say("final", session.id, &text);
         // Not worth holding the sentence back for.
@@ -251,7 +254,8 @@ fn replay(
             }
         }
         let clock = std::time::Instant::now();
-        let text = utterance.finish(|| false).unwrap_or_default();
+        let recognized = utterance.finish(|| false).unwrap_or_default();
+        let text = clean::text(&recognized);
         let spent = clock.elapsed().as_millis();
         let pieces = lexicon.pieces(&text, &asr.terms());
         let pieces: Vec<_> = pieces

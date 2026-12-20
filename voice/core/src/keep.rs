@@ -15,7 +15,7 @@ const HEADER: &str = "file\tseconds\toutcome\trecognized\tspoken\n";
 pub struct Keeper {
     directory: PathBuf,
     /// The candidate on screen, until the user accepts or rejects it.
-    waiting: Mutex<Option<(u64, Vec<f32>, String)>>,
+    waiting: Mutex<Option<(u64, Vec<f32>, String, String)>>,
 }
 
 impl Keeper {
@@ -26,13 +26,18 @@ impl Keeper {
         }
     }
 
-    pub fn offer(&self, id: u64, samples: Vec<f32>, text: &str) {
-        *self.waiting.lock().unwrap() = Some((id, samples, text.to_owned()));
+    pub fn offer(&self, id: u64, samples: Vec<f32>, recognized: &str, displayed: &str) {
+        *self.waiting.lock().unwrap() = Some((
+            id,
+            samples,
+            recognized.to_owned(),
+            displayed.to_owned(),
+        ));
     }
 
     pub fn settle(&self, id: u64, outcome: &str, sent: &str) -> io::Result<()> {
         let waiting = self.waiting.lock().unwrap().take();
-        let Some((_, samples, text)) = waiting.filter(|(offered, ..)| *offered == id) else {
+        let Some((_, samples, recognized, displayed)) = waiting.filter(|(offered, ..)| *offered == id) else {
             return Ok(());
         };
         DirBuilder::new()
@@ -44,10 +49,11 @@ impl Keeper {
         let mut audio = private(&self.directory.join(&name))?;
         audio.write_all(&wav(&samples))?;
         let mut list = private(&self.directory.join("recordings.tsv"))?;
-        // Text the user corrected is the best evidence of what was said.
-        let spoken = if sent == text { "" } else { sent };
+        // Cleanup changes the displayed candidate, not what the recognizer heard. Only text that
+        // differs from that candidate is a user correction and belongs in `spoken`.
+        let spoken = if sent == displayed { "" } else { sent };
         let seconds = samples.len() as f32 / 16_000.0;
-        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{text}\t{spoken}\n");
+        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{recognized}\t{spoken}\n");
         let header = if list.metadata()?.len() == 0 {
             HEADER
         } else {
@@ -91,16 +97,16 @@ mod tests {
     fn writes_only_the_settled_result() {
         let directory = std::env::temp_dir().join(format!("keep-test-{}", std::process::id()));
         let keeper = Keeper::new(directory.clone());
-        keeper.offer(7, vec![0.5, -1.0], "你好 hi");
+        keeper.offer(7, vec![0.5, -1.0], "嗯，你好 hi", "你好 hi");
         keeper.settle(6, "accept", "").unwrap();
         assert!(!directory.exists());
-        keeper.offer(8, vec![0.5, -1.0], "你好 hi");
-        keeper.settle(8, "accept", "你好 high").unwrap();
+        keeper.offer(8, vec![0.5, -1.0], "嗯，你好 hi", "你好 hi");
+        keeper.settle(8, "accept", "你好 hi").unwrap();
         keeper.settle(8, "reject", "").unwrap();
         let list = std::fs::read_to_string(directory.join("recordings.tsv")).unwrap();
         let line = list.strip_prefix(HEADER).unwrap();
         let (name, rest) = line.split_once('\t').unwrap();
-        assert_eq!(rest, "0.0\taccept\t你好 hi\t你好 high\n");
+        assert_eq!(rest, "0.0\taccept\t嗯，你好 hi\t\n");
         let audio = std::fs::read(directory.join(name)).unwrap();
         assert_eq!(audio[40..], [4, 0, 0, 0, 0, 0x40, 0, 0x80]);
         let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;

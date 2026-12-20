@@ -109,6 +109,9 @@ impl Words {
             let split: Vec<_> = self
                 .list
                 .iter()
+                // Sherpa uses these characters as inline hotword syntax/separators. Keep the
+                // terms for revision, but do not let one reserved term corrupt the whole list.
+                .filter(|w| terms::hotword_compatible(w))
                 .filter_map(|w| self.encoder.encode(w))
                 .collect();
             self.ready = split.join("/"); // the separator this call of the library expects

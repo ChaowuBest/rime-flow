@@ -1,8 +1,11 @@
 //! Reads the `terms.tsv` that typed input already uses (word, reading, weight).
+//!
+//! Voice accepts the display column independently of the typing-side validator. That keeps the
+//! shared file format unchanged while allowing symbols that are useful in speech corrections.
 
 use crate::bpe::is_han;
 
-/// Same limits as the Lua side: a broken or oversized list is ignored as a whole.
+/// Same limits as the typing side: a broken or oversized list is ignored as a whole.
 const MAX_BYTES: usize = 1 << 20;
 const MAX_LINES: usize = 2000;
 
@@ -24,14 +27,29 @@ pub fn words(tsv: &[u8]) -> Vec<String> {
     words.into_iter().map(String::from).collect()
 }
 
-/// `:`, `#` and `@` carry scores and labels in sherpa-onnx's hotword syntax. Very short words
-/// would pull ordinary speech towards them.
+/// The `terms.tsv` typing validator remains strict. Voice additionally keeps printable ASCII
+/// symbols for replacement (`C++`, `.NET`, `path/to`, and `foo-bar`). The hotword serializer
+/// filters sherpa's reserved `:`, `#`, `@`, and `/` syntax separately.
 fn usable(word: &str) -> bool {
-    let long_enough = if word.chars().any(is_han) { 2 } else { 3 };
-    word.chars().count() >= long_enough
+    let has_han = word.chars().any(is_han);
+    let has_symbol = word.chars().any(|c| c.is_ascii_punctuation());
+    let has_word = word
+        .chars()
+        .any(|c| is_han(c) || c.is_ascii_alphanumeric());
+    let length = word.chars().filter(|c| !c.is_whitespace()).count();
+    let minimum = if has_han { 2 } else if has_symbol { 2 } else { 3 };
+    has_word
+        && length >= minimum
+        && !word.chars().any(|c| c == ':' || c == '@')
+        && !word.starts_with('#')
         && word
             .chars()
-            .all(|c| is_han(c) || c.is_ascii_alphanumeric() || c == ' ')
+            .all(|c| is_han(c) || c.is_ascii_alphanumeric() || c.is_ascii_punctuation() || c == ' ')
+}
+
+/// Whether a retained term can be represented in sherpa-onnx's inline hotword syntax.
+pub fn hotword_compatible(word: &str) -> bool {
+    !word.chars().any(|c| matches!(c, ':' | '#' | '@' | '/'))
 }
 
 #[cfg(test)]
@@ -45,13 +63,19 @@ mod tests {
     }
 
     #[test]
-    fn drops_what_the_hotword_syntax_would_misread() {
-        assert!(words("a:b\tx\n#tag\n@at\nC++\nGo\n我\n".as_bytes()).is_empty());
+    fn keeps_case_and_engineering_symbols_for_voice() {
+        let got = words("C++\nC#\n.NET\npath/to\nfoo-bar\nGo\n我\n".as_bytes());
+        assert_eq!(got, [".NET", "C#", "C++", "foo-bar", "path/to"]);
+        assert!(hotword_compatible("C++"));
+        assert!(!hotword_compatible("C#"));
+        assert!(!hotword_compatible("path/to"));
     }
 
     #[test]
-    fn ignores_broken_lists() {
+    fn ignores_broken_oversized_and_duplicate_lists() {
         assert!(words(b"\xff\xfe").is_empty());
         assert!(words("word\n".repeat(2001).as_bytes()).is_empty());
+        assert!(words(&vec![b'a'; MAX_BYTES + 1]).is_empty());
+        assert_eq!(words(b"Kubernetes\nKubernetes\tother\n"), ["Kubernetes"]);
     }
 }
