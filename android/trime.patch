@@ -1492,3 +1492,49 @@ index 0000000..339a237
 +        ) shouldBe false
 +    }
 +})
+
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 785df7ca..e15de6ab 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -7,8 +7,8 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <!-- 输入法平台名称  -->
+-    <string name="app_name_release">同文输入法</string>
+-    <string name="app_name_debug">同文输入法（调试）</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法（调试）</string>
+     <string name="qq_group_1">同文 QQ 群 1</string>
+     <string name="qq_group_2">同文 QQ 群 2</string>
+     <string name="rime_qq_group">中州韵 QQ 群</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index a643b6da..511d4342 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -7,8 +7,8 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+     <!-- 輸入法平臺名稱  -->
+-    <string name="app_name_release">同文輸入法</string>
+-    <string name="app_name_debug">同文輸入法（除錯模式）</string>
++    <string name="app_name_release">行雲輸入法</string>
++    <string name="app_name_debug">行雲輸入法（除錯模式）</string>
+     <!-- Preference settings -->
+     <string name="qq_group_1">同文 QQ 羣 1</string>
+     <string name="qq_group_2">同文 QQ 羣 2</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index b22352a9..dc97d525 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -7,8 +7,8 @@
+ 
+ <resources xmlns:xliff="urn:oasis:names:en:xliff:document:1.2">
+     <!-- Input Method Platform Tittle  -->
+-    <string name="app_name_release">Trime</string>
+-    <string name="app_name_debug">Trime (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法（调试）</string>
+     <!-- Preference settings -->
+     <string name="qq_group_1">Trime QQ group 1</string>
+     <string name="qq_group_2">Trime QQ group 2</string>
