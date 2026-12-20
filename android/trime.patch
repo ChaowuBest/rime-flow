@@ -1538,3 +1538,17 @@ index b22352a9..dc97d525 100644
      <!-- Preference settings -->
      <string name="qq_group_1">Trime QQ group 1</string>
      <string name="qq_group_2">Trime QQ group 2</string>
+diff --git a/app/src/main/java/com/osfans/trime/TrimeApplication.kt b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
+index 4709ea74..55e7ce6c 100644
+--- a/app/src/main/java/com/osfans/trime/TrimeApplication.kt
++++ b/app/src/main/java/com/osfans/trime/TrimeApplication.kt
+@@ -100,7 +100,8 @@ class TrimeApplication : Application() {
+         val ctx = directBootAwareContext
+ 
+         if (!BuildConfig.DEBUG) {
+-            Thread.setDefaultUncaughtExceptionHandler { _, e ->
++            Thread.setDefaultUncaughtExceptionHandler { thread, e ->
++                Log.e("TrimeCrash", "Uncaught exception on ${thread.name}", e)
+                 val crashTime = System.currentTimeMillis()
+                 val sharedPrefs = PreferenceManager.getDefaultSharedPreferences(ctx)
+                 val lastCrashTimePrefKey = "last_crash_time"
