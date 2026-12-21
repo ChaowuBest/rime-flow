@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_revision_engine import READY, ROOT, SCENARIOS, after, before, view  # noqa: E402
-from test_r3_edit import strip_ms  # noqa: E402
+from test_r3_edit import search_lua, strip_ms  # noqa: E402
 
 BA = 'yongpythonxiegjiaobenbazhgeapiceyixia'
 OLD = '用 python 写个脚本吧这个 API 测一下'
@@ -251,13 +251,17 @@ class SwitchedOffTest(unittest.TestCase):
                 lua.write_bytes(subprocess.run(['git', 'show', f'{BASE}:lua/mixed_split.lua'], cwd=ROOT, capture_output=True,
                                                check=True).stdout)
                 new, old = replay(cases, *flags), replay(cases, *flags, '--lua', str(lua))
+                # The two search scenarios were added after BASE. Check their entire
+                # traces against the revision that introduced the new search behaviour.
+                searches = {i: cases[i] for i in ('search_inside_piece', 'repeat_initial_cycles')}
+                search = replay(searches, *flags, '--lua', search_lua(tmp))
                 # The old filter incorrectly reused a longer prefix after shortening
                 # the segment. Compare those menus with the actual shorter inputs.
                 controls = {k: (k, '') for k in ('y', 'yo', 'yon', 'k')}
                 controls['twin'] = (TWICE, 'Left Left #option:mixed_input_off=1 #pick:把丛飞 space')
                 native = replay(controls, *flags, '--lua', str(lua))
                 for i in cases:
-                    expected = strip_ms(old[i]['trace'])
+                    expected = strip_ms((search if i in searches else old)[i]['trace'])
                     for event in expected:
                         if event['token'] != 'Right' or not event['caret']:
                             continue

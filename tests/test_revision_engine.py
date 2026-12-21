@@ -124,7 +124,8 @@ class RevisionEngineTest(unittest.TestCase):
 
     def test_letter_search_reaches_a_syllable_inside_a_piece(self):
         r = self.case('search_inside_piece')
-        self.assertIn('〔这个〕', after(r['trace'], 'z', since='b')['preedit'])
+        # The input itself contains "bazhege"; inspect the search after entering revision.
+        self.assertIn('〔这个〕', after(r['trace'], 'z', since='Control+r')['preedit'])
 
     def test_revise_after_a_picked_prefix(self):
         r = self.case('prefix_then_revise')

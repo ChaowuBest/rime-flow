@@ -35,12 +35,28 @@ def settings(cut='both', partial=True, early=None):
     return out
 
 
+# a93330e added searches inside merged words; eda0c7c also cycles repeated initials.
+# These three traces exercise those defaults, introduced after both studies.
+SEARCH_BASE = 'eda0c7c7cdf33d428a2fe4c00ce037f0b74cef5f'
+SEARCH_CASES = {'search_inside_piece', 'repeat_initial_cycles', 'ascii_mid_edit'}
+
+
+def search_lua(directory):
+    source = Path(directory) / 'search.lua'
+    source.write_bytes(subprocess.run(['git', 'show', f'{SEARCH_BASE}:lua/mixed_split.lua'],
+                                      cwd=ROOT, capture_output=True, check=True).stdout)
+    return str(source)
+
+
 def replay(variant, cases, extra=''):
     with tempfile.TemporaryDirectory() as tmp:
         src, out = Path(tmp) / 'cases.json', Path(tmp) / 'out.jsonl'
         src.write_text(json.dumps(cases, ensure_ascii=False), encoding='utf-8')
-        cmd = [sys.executable, '-B', 'r3_edit_replay.py', variant, str(src), str(out),
+        source = 'proto' if variant == 'search' else variant
+        cmd = [sys.executable, '-B', 'r3_edit_replay.py', source, str(src), str(out),
                '--lib', str(LIB), '--env', str(ENV)]
+        if variant == 'search':
+            cmd += ['--lua', search_lua(tmp)]
         if os.environ.get('RIME_REVISION_SHARED'):
             cmd += ['--shared', os.environ['RIME_REVISION_SHARED']]
         if extra:
@@ -58,7 +74,8 @@ CASES = [
     {'id': 'neighbour_page1', 'keys': LI, 'script': 'Control+r l'},
     {'id': 'neighbour_escape', 'keys': LI, 'script': 'Control+r l Escape'},
     {'id': 'cut_vs_code', 'keys': VS, 'script': 'Control+r v apostrophe apostrophe #pick:VS_Code space'},
-    {'id': 'cut_miss', 'keys': VS, 'script': 'Control+r v apostrophe apostrophe z Escape'},
+    # z reaches 在 in 我在. Use an initial absent from the entire sentence.
+    {'id': 'cut_miss', 'keys': VS, 'script': 'Control+r v apostrophe apostrophe q Escape'},
     {'id': 'cut_escape', 'keys': VS, 'script': 'Control+r v apostrophe apostrophe Escape Escape'},
     {'id': 'cut_paging', 'keys': VS, 'script': 'Control+r v apostrophe apostrophe Page_Down Page_Up space space'},
     {'id': 'cut_pages', 'keys': VS,
@@ -236,9 +253,11 @@ class R3SwitchedOffTest(unittest.TestCase):
                  if not c.get('only') and not c['id'].startswith('native')]
         new = replay('proto', cases)
         old = replay('base_lua', cases)
+        search = replay('search', cases)
         for c in cases:
             with self.subTest(c['id']):
-                self.assertEqual(strip_ms(new[c['id']]['trace']), strip_ms(old[c['id']]['trace']))
+                expected = search if c['id'] in SEARCH_CASES else old
+                self.assertEqual(strip_ms(new[c['id']]['trace']), strip_ms(expected[c['id']]['trace']))
 
 
 if __name__ == '__main__':

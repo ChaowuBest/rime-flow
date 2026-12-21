@@ -6,9 +6,11 @@
 
 Same script tokens, output and options as revision_replay.py, except that in #pick:TEXT an
 underscore stands for a space (tokens are split on spaces), so #pick:VS_Code picks "VS Code".
-Usage: r3_edit_replay.py VARIANT CASES.json OUT.jsonl [--settings YAML] [--lib --env --shared]
+Usage: r3_edit_replay.py VARIANT CASES.json OUT.jsonl [--settings YAML] [--lib --env --shared] [--lua FILE]
 """
+import argparse
 import sys
+from pathlib import Path
 
 import revision_replay as rr
 import revision_session as rs
@@ -28,8 +30,12 @@ rr.Player.step = step
 
 
 def main():
-    argv = sys.argv[1:]
-    if argv and argv[0] == 'base_lua':
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--lua", type=Path)
+    options, argv = parser.parse_known_args()
+    if options.lua:
+        rs.lua_source = lambda variant, tmp: options.lua
+    elif argv and argv[0] == 'base_lua':
         # revision_replay accepts b1; with r3_edit_bench loaded, b1 would be the older b1 Lua,
         # so route base_lua through a private name that maps to the study's base commit.
         rs.lua_source = lambda variant, tmp: r3_edit_bench.base_lua('base', tmp)
