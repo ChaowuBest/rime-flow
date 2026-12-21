@@ -48,7 +48,7 @@
 
 ### Windows
 
-小狼毫 0.18.0 自带 librime 1.18.0，不用更换引擎。在 Linux 上用 Wine 装好官方小狼毫，再用它的 `rime.dll` 和真实用户目录测试：全新安装、覆盖升级、替换手改文件、带个人词表和卸载都通过，`eval/check_commit.py` 全部通过。Wine 不能代替真实的应用窗口和候选框，也不能说明 Windows 上的耗时。
+小狼毫 0.18.0 自带 librime 1.18.0，不用更换引擎。在 Linux 上用 Wine 装好官方小狼毫，再用它的 `rime.dll` 和真实用户目录测试：全新安装、覆盖升级、替换手改文件、带个人词表和卸载都通过，`eval/check_commit.py` 全部通过。[GitHub Actions](https://github.com/Yongzhaooo/rime-flow/actions/workflows/windows.yml) 在 Windows Server 2022 上用同一个安装包重复安装、打字、覆盖升级和卸载，也已通过。这些测试直接驱动引擎，没有覆盖真实的应用窗口、候选框和 Windows 上的耗时。
 
 ### 个人词
 
