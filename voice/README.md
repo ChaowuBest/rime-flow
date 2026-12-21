@@ -36,7 +36,9 @@ make -C fcitx5 install
 
 ## Windows 实验版
 
-Windows 上语音是小狼毫旁边的托盘程序，操作与上表相同：按住右 Alt 说话，松开出候选，空格、回车或 1 上屏，方向键逐词改，Esc 取消。切换窗口或输入框时候选作废；小狼毫正在显示拼音候选时按触发键不起作用；UI 自动化报告为密码框的输入框不录音。按住时只有“正在听”指示器浮在光标上方，不写进输入框。当前窗口用的是小狼毫时，边说边出的文字、松开后的整句和逐词改选都显示在小狼毫自己的候选框里，逐词改时退格删掉当前词（显示〔已删〕，再按一次恢复），确认后由小狼毫上屏；这需要混输插件里的 `lua/mixed_voice.lua`（随 `tools/install.py` 安装）。其他输入法或英文键盘下改用语音自己的候选窗，它跟随系统光标，浏览器、终端这类不提供系统光标的程序里显示在窗口下方。
+Windows 上行云语音在系统托盘运行。按住右 Alt，麦克风打开后显示“正在听…”，听到的文字随即替换这行提示。预览跟随系统光标，应用没有提供光标时显示在窗口下方。松开并完成识别后才出现整句候选。空格、回车或整句状态下的 1 确认上屏。切换窗口或输入框会取消语音。小狼毫正在显示拼音候选时不启动录音，UI 自动化报告为密码框的输入框也不录音。
+
+使用小狼毫时，整句和逐词候选显示在小狼毫的候选框里，确认后由小狼毫上屏。这需要混输插件的 `lua/mixed_voice.lua`（随 `tools/install.py` 安装）。其他输入法和英文键盘使用行云语音自己的候选窗。两种窗口都保留退格删词前的选项和编号，按数字可直接选回对应词，再按退格恢复原词。小狼毫始终高亮一项，因此用〔已删〕标明删除位置。
 
 需要 Python 3、Rust，以及 MSVC 生成工具或 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)。不装 Visual Studio 时用 llvm-mingw 和 gnullvm 工具链，并把 llvm-mingw 的 `bin` 放进 `PATH`：
 
@@ -119,6 +121,7 @@ let text = session.finish()?;
 ```bash
 export MODEL=模型目录 AUDIO=录音目录
 tests/sandbox.sh 新目录 cases.py confirm        # 还有 focus、failure、terms、rime（需设 RIME）、speed，以及需设 KEEP=1 的 keep、revise
+tests/sandbox.sh 新目录 cases.py panel          # 与 Windows 共用 tests/panel.txt 的改词和恢复用例
 NO_FCITX=1 tests/sandbox.sh 新目录 windows.py niri firefox
 ```
 

@@ -1,10 +1,8 @@
 //! Windows integration: key hook, focus tracking, core process, candidate window, tray icon.
 //! Everything runs on the UI thread except the reader of the core's output.
 //!
-//! Where Weasel is the input method, what was heard shows in Weasel's own candidate window
-//! through `lua/mixed_voice.lua` (see `rime.rs`), from the first partial result to the commit,
-//! and only the listening indicator floats in this program's window; elsewhere that window
-//! shows the candidates too.
+//! During speech one preview line follows the caret. On confirmation, Weasel shows the menu
+//! through `lua/mixed_voice.lua` if available. Other layouts use our own candidate window.
 use crate::config::{self, Config};
 use crate::rime::{self, Op};
 use crate::session::{Action, Key, Session, State, View};
@@ -102,8 +100,6 @@ struct Item {
     highlight: bool,
     muted: bool,
     wrap: bool,
-    /// The listening indicator: a red dot in the inset before the text.
-    dot: bool,
     alert: bool,
 }
 
@@ -144,7 +140,18 @@ struct App {
 
 impl App {
     fn key(&mut self, vk: u16, down: bool) -> bool {
-        let key = classify(vk, self.config.trigger);
+        let mut key = classify(vk, self.config.trigger);
+        // Fcitx checks plain keys. A shortcut such as Ctrl+1 or Shift+Enter belongs to
+        // the application, not to the candidate list. Leave the trigger itself alone.
+        if down
+            && self.session.state() != State::Idle
+            && !matches!(key, Key::Trigger | Key::Modifier | Key::Other)
+            && [VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN]
+                .iter()
+                .any(|k| unsafe { GetAsyncKeyState(i32::from(k.0)) } < 0)
+        {
+            key = Key::Other;
+        }
         // Weasel may still show the last session, or the commit that ends it may be on its way.
         let busy =
             self.session.state() != State::Idle || self.rime_shown || !self.commits.is_empty();
@@ -436,28 +443,20 @@ impl App {
 
     // ---- Weasel's candidate window ----
 
-    /// What was heard goes to Rime from the first partial result on, so Weasel's window shows
-    /// it like typed input; only the status floats here, above the caret, clear of Weasel's
-    /// window below it. Until Rime answers, nothing but the status shows here either.
+    /// A partial replaces the listening prompt. It is never a selectable candidate or
+    /// inline composition. Only the final sentence starts a Weasel probe.
     fn draw(&mut self) {
         let view = self.session.view();
         let window = match self.presenter {
-            Presenter::Panel => return self.draw_panel(view, false),
+            Presenter::Panel => return self.draw_panel(view),
             Presenter::Probe { window, .. } | Presenter::Rime { window } => window,
         };
-        let status = view
-            .as_ref()
-            .filter(|v| !v.status.is_empty())
-            .map(|v| View {
-                status: v.status.clone(),
-                ..View::default()
-            });
-        match view.filter(|v| !v.candidates.is_empty()) {
-            Some(view) => {
+        match &view {
+            Some(view) if !view.candidates.is_empty() => {
                 self.rime_shown = true;
                 self.queue_rime(
                     window,
-                    rime::format(self.session.id, Op::Show, Some(&view), ""),
+                    rime::format(self.session.id, Op::Show, Some(view), ""),
                 );
                 if let Presenter::Probe {
                     since: since @ None,
@@ -473,9 +472,13 @@ impl App {
                 self.rime_shown = false;
                 self.queue_rime(window, rime::format(self.session.id, Op::Clear, None, ""));
             }
-            None => {}
+            Some(_) | None => {}
         }
-        self.draw_panel(status, true);
+        // Keep the last preview until either presenter takes over, without flashing an
+        // empty panel between partial and final. A cancellation always hides it now.
+        if !self.rime_shown || view.is_none() {
+            self.draw_panel(view);
+        }
     }
 
     /// Queues the newest view for Rime in `window`; the message loop writes it.
@@ -531,6 +534,7 @@ impl App {
             .is_some_and(|dir| rime::acknowledged(dir, id));
         if acknowledged {
             self.presenter = Presenter::Rime { window };
+            self.draw_panel(None);
         } else if !force && since.is_some_and(|since| since.elapsed() < ACK_LIMIT) {
             return false;
         } else {
@@ -538,7 +542,7 @@ impl App {
             self.queue_rime(window, rime::format(self.session.id, Op::Clear, None, ""));
             self.rime_shown = false;
             self.presenter = Presenter::Panel;
-            self.draw_panel(self.session.view(), false);
+            self.draw_panel(self.session.view());
         }
         unsafe {
             let _ = KillTimer(Some(self.window), TIMER_ACK);
@@ -548,9 +552,7 @@ impl App {
 
     // ---- own candidate window ----
 
-    /// `above`: only the listening indicator, kept above the caret so it does not cover
-    /// Weasel's window below it.
-    fn draw_panel(&mut self, view: Option<View>, above: bool) {
+    fn draw_panel(&mut self, view: Option<View>) {
         let (Some(view), Some((anchor, caret))) =
             (view, self.target.as_ref().map(|t| (t.anchor, t.caret)))
         else {
@@ -588,33 +590,6 @@ impl App {
         };
         let mut items = Vec::new();
         let (mut width, mut y) = (0, pad);
-        if !view.status.is_empty() {
-            let alert = self.session.state() == State::Failed;
-            let lead = if alert { 0 } else { scale(16) };
-            let text = wide(&view.status);
-            let (w, h) = measure(&text, true);
-            items.push(Item {
-                rect: RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + lead + w,
-                    bottom: y + h,
-                },
-                inset: lead,
-                text,
-                highlight: false,
-                muted: !alert,
-                wrap: true,
-                dot: !alert,
-                alert,
-            });
-            width = width.max(lead + w);
-            y += h + if view.aux.is_empty() && view.candidates.is_empty() {
-                0
-            } else {
-                scale(6)
-            };
-        }
         if !view.aux.is_empty() {
             let text = wide(&view.aux);
             let (w, h) = measure(&text, true);
@@ -630,8 +605,7 @@ impl App {
                 highlight: false,
                 muted: !view.candidates.is_empty(),
                 wrap: true,
-                dot: false,
-                alert: false,
+                alert: self.session.state() == State::Failed,
             });
             width = width.max(w);
             y += h + if view.candidates.is_empty() {
@@ -640,18 +614,14 @@ impl App {
                 scale(6)
             };
         }
-        let numbered = view.candidates.len() > 1;
+        let multiple = view.candidates.len() > 1;
         let (mut x, mut row) = (pad, 0);
         for (i, candidate) in view.candidates.iter().enumerate() {
-            let label = if numbered {
-                format!("{} {candidate}", i + 1)
-            } else {
-                candidate.clone()
-            };
+            let label = format!("{} {candidate}", i + 1);
             let text = wide(&label);
-            let (w, h) = measure(&text, !numbered);
+            let (w, h) = measure(&text, !multiple);
             let (w, h) = (w + 2 * inset, h + inset);
-            if numbered && x > pad && x + w > pad + max_width {
+            if multiple && x > pad && x + w > pad + max_width {
                 x = pad;
                 y += row + scale(4);
                 row = 0;
@@ -667,8 +637,7 @@ impl App {
                 text,
                 highlight: view.cursor == Some(i),
                 muted: false,
-                wrap: !numbered,
-                dot: false,
+                wrap: !multiple,
                 alert: false,
             });
             x += w + gap;
@@ -681,9 +650,7 @@ impl App {
             ReleaseDC(Some(self.popup), dc);
         }
         let (w, h) = (width + 2 * pad, y + pad);
-        let (mut left, mut top) = if caret && above {
-            (anchor.left, anchor.top - h - scale(6))
-        } else if caret {
+        let (mut left, mut top) = if caret {
             (anchor.left, anchor.bottom + scale(4))
         } else {
             (
@@ -691,10 +658,8 @@ impl App {
                 anchor.bottom - h - scale(48),
             )
         };
-        if caret && !above && top + h > work.bottom {
+        if caret && top + h > work.bottom {
             top = anchor.top - h - scale(4); // no room below the caret
-        } else if caret && above && top < work.top {
-            top = anchor.bottom + scale(4); // no room above it
         }
         left = left.clamp(work.left, (work.right - w).max(work.left));
         top = top.clamp(work.top, (work.bottom - h).max(work.top));
@@ -753,7 +718,6 @@ impl App {
             let background = CreateSolidBrush(COLORREF(0x00FF_FFFF));
             let border = CreateSolidBrush(COLORREF(0x00C8_C8C8));
             let accent = CreateSolidBrush(COLORREF(0x00DF_6C2B)); // BGR: #2B6CDF
-            let red = CreateSolidBrush(COLORREF(0x004D_48E5)); // BGR: #E5484D
             FillRect(dc, &client, background);
             if !self.rounded {
                 FrameRect(dc, &client, border); // Windows 11 draws its own around rounded corners
@@ -774,21 +738,9 @@ impl App {
                         0x0020_2020
                     };
                     SetTextColor(dc, COLORREF(color));
-                    if item.dot {
-                        // The inset leads the text here; the dot sits in it.
-                        let d = item.inset / 2;
-                        let top = (rect.top + rect.bottom - d) / 2;
-                        let old_brush = SelectObject(dc, red.into());
-                        let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
-                        let _ = Ellipse(dc, rect.left, top, rect.left + d, top + d);
-                        SelectObject(dc, old_pen);
-                        SelectObject(dc, old_brush);
-                        rect.left += item.inset;
-                    } else {
-                        rect.left += item.inset;
-                        rect.right -= item.inset;
-                        rect.top += item.inset / 2;
-                    }
+                    rect.left += item.inset;
+                    rect.right -= item.inset;
+                    rect.top += item.inset / 2;
                     let flags = DT_NOPREFIX
                         | if item.wrap {
                             DT_WORDBREAK
@@ -799,7 +751,7 @@ impl App {
                 }
                 SelectObject(dc, old);
             }
-            for brush in [background, border, accent, red] {
+            for brush in [background, border, accent] {
                 let _ = DeleteObject(brush.into());
             }
             let _ = EndPaint(self.popup, &ps);

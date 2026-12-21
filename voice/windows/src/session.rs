@@ -68,11 +68,9 @@ impl Piece {
     }
 }
 
-/// What the candidate window shows. `status` is the floating listening indicator or an
-/// error; what was heard so far is already the one candidate, as in the input method's box.
+/// Like Fcitx5's InputPanel: one auxiliary line and, only after final, a candidate list.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct View {
-    pub status: String,
     pub aux: String,
     pub candidates: Vec<String>,
     pub cursor: Option<usize>,
@@ -88,8 +86,6 @@ pub struct Session {
     /// Tells this session's answers from those of an earlier one.
     pub id: u64,
     status: String,
-    /// What was heard so far.
-    heard: String,
 }
 
 impl Session {
@@ -210,7 +206,6 @@ impl Session {
         self.final_len = 0;
         self.focus = None;
         self.status.clear();
-        self.heard.clear();
     }
 
     /// The message stays until the next key press or focus change.
@@ -220,7 +215,6 @@ impl Session {
         }
         self.state = Some(State::Failed);
         self.status = reason;
-        self.heard.clear();
         vec![Action::Draw]
     }
 
@@ -255,7 +249,7 @@ impl Session {
         match kind {
             // Only now is the microphone really open.
             "recording" => self.status = "正在听…".into(),
-            "partial" => self.heard = text.into(),
+            "partial" => self.status = text.into(),
             "error" => return self.fail(format!("语音输入失败：{text}")),
             "final" if text.is_empty() => {
                 let mut actions = Vec::new();
@@ -296,17 +290,11 @@ impl Session {
     pub fn view(&self) -> Option<View> {
         match self.state() {
             State::Idle => None,
-            State::Recording | State::Recognizing | State::Failed
-                if self.status.is_empty() && self.heard.is_empty() =>
-            {
-                None
-            }
-            State::Recording | State::Recognizing | State::Failed => Some(View {
-                status: self.status.clone(),
-                candidates: Vec::from_iter((!self.heard.is_empty()).then(|| self.heard.clone())),
-                cursor: (!self.heard.is_empty()).then_some(0),
-                ..View::default()
-            }),
+            State::Recording | State::Recognizing | State::Failed => (!self.status.is_empty())
+                .then(|| View {
+                    aux: self.status.clone(),
+                    ..View::default()
+                }),
             State::Confirming => Some(match self.focus {
                 None => View {
                     candidates: vec![self.sentence(false)],
@@ -317,7 +305,6 @@ impl Session {
                     aux: self.sentence(true),
                     candidates: self.pieces[at].options.clone(),
                     cursor: self.pieces[at].chosen,
-                    ..View::default()
                 },
             }),
         }
@@ -371,6 +358,37 @@ mod tests {
     }
 
     #[test]
+    fn speech_has_one_preview_and_only_a_final_can_be_accepted() {
+        let mut s = Session::default();
+        s.key(Key::Trigger, true);
+        assert!(s.view().is_none());
+        for (msg, expected) in [
+            ("recording\t1\t", "正在听…"),
+            ("partial\t1\t开", "开"),
+            ("partial\t1\t开放", "开放"),
+        ] {
+            s.message(msg);
+            assert_eq!(
+                s.view(),
+                Some(View {
+                    aux: expected.into(),
+                    ..View::default()
+                })
+            );
+        }
+        s.key(Key::Trigger, false);
+        assert_eq!(s.view().unwrap().aux, "开放");
+        let (kept, actions) = s.key(Key::Space, true);
+        assert!(!kept);
+        assert_eq!(
+            actions,
+            [Action::Send("cancel", 1, String::new()), Action::Draw]
+        );
+        assert!(s.message("final\t1\t开放时间").is_empty());
+        assert!(s.view().is_none());
+    }
+
+    #[test]
     fn unmatched_trigger_release_passes_through() {
         let mut s = Session::default();
         assert_eq!(s.key(Key::Trigger, false), (false, vec![]));
@@ -391,14 +409,11 @@ mod tests {
         );
         assert_eq!(s.message("recording\t1\t"), vec![Action::Draw]);
         assert_eq!(s.message("partial\t1\t帮我"), vec![Action::Draw]);
-        // The status floats; what was heard is already the candidate.
         let view = s.view().unwrap();
-        assert_eq!(
-            (view.status.as_str(), view.candidates),
-            ("正在听…", vec!["帮我".to_string()])
-        );
+        assert_eq!(view.aux, "帮我");
+        assert!(view.candidates.is_empty());
         assert_eq!(s.message("final\t1\t帮我 check 一下"), vec![Action::Draw]);
-        assert_eq!(s.view().unwrap().status, "");
+        assert_eq!(s.view().unwrap().aux, "");
         let (kept, actions) = s.key(Key::Space, true);
         assert!(kept);
         assert!(actions.contains(&Action::Commit("帮我 check 一下".into())));
@@ -447,6 +462,34 @@ mod tests {
     }
 
     #[test]
+    fn fcitx_panel_sequence_at_the_editing_limit() {
+        let tail = format!("{}𠀀", "中".repeat(15));
+        let text = format!("开放时间{tail}");
+        let choices = format!("开放\u{1f}开饭\t时间\u{1f}事件\t{tail}");
+        let mut s = confirming(&text, &choices);
+        for row in include_str!("../../tests/panel.txt").lines() {
+            let mut fields = row.split_whitespace();
+            let key = match fields.next().unwrap() {
+                "right" => Key::Right,
+                "left" => Key::Left,
+                "up" => Key::Up,
+                "down" => Key::Down,
+                "one" => Key::Digit(1),
+                "two" => Key::Digit(2),
+                "backspace" => Key::Backspace,
+                name => panic!("missing key {name}"),
+            };
+            assert_eq!(s.key(key, true), (true, vec![Action::Draw]), "{row}");
+            let view = s.view().unwrap();
+            assert_eq!(view.aux, format!("{}{tail}", fields.next().unwrap()));
+            assert_eq!(view.candidates, fields.collect::<Vec<_>>(), "{row}");
+        }
+        s.key(Key::Escape, true);
+        assert_eq!(s.view().unwrap().candidates, std::slice::from_ref(&text));
+        assert!(s.key(Key::Digit(1), true).1.contains(&Action::Commit(text)));
+    }
+
+    #[test]
     fn long_results_confirm_whole_and_ignore_navigation() {
         let long = "这是一句超过二十个字的很长很长的语音识别结果用来测试";
         let mut s = confirming(long, long);
@@ -467,7 +510,7 @@ mod tests {
         s.message("partial\t2\t听到一半"); // what was heard goes with the error
         s.message("error\t0\tno microphone");
         assert_eq!(s.state(), State::Failed);
-        assert_eq!(s.view().unwrap().status, "语音输入失败：no microphone");
+        assert_eq!(s.view().unwrap().aux, "语音输入失败：no microphone");
         assert!(s.view().unwrap().candidates.is_empty());
         let (kept, _) = s.key(Key::Other, true);
         assert!(!kept);

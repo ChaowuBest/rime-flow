@@ -10,8 +10,8 @@ it draws its own window:
 hold, release, confirm with Space puts the sentence in; moving the focus away while the
 candidate shows puts nothing in and tells the core `reject`; Escape cancels while recognizing.
 Then it runs as installed with the Chinese layout and Weasel (lua/mixed_voice.lua installed),
-and only the listening status floats in the frontend's window: what was heard shows in Weasel's
-window while held, Space commits through Rime, the arrows replace a word, Backspace drops one,
+and the live preview stays out of the input until the final candidate goes to Weasel.
+Space commits through Rime, the arrows replace a word, Backspace drops one,
 and typing on drops the candidate.
 """
 import ctypes, ctypes.wintypes as wt, os, pathlib, subprocess, sys, tempfile, textwrap, time, tkinter as tk
@@ -52,6 +52,11 @@ class INPUT(ctypes.Structure):
 
 
 def key(vk, up=False, extended=False, extra=0):
+    if not up:
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+        if pid.value != os.getpid():
+            raise RuntimeError('test lost focus; refusing to type into another application')
     flags = (2 if up else 0) | (1 if extended else 0)
     event = INPUT(type=1, ki=KEYBDINPUT(wVk=vk, dwFlags=flags, dwExtraInfo=extra))
     assert user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) == 1
@@ -186,7 +191,7 @@ def main():
             check('US layout available', False)
             return 1
         focus(entry)
-        key(0xA5, extended=True); pump(1.0)  # the frontend first waits for Rime to answer
+        key(0xA5, extended=True); pump(1.0)
         check('partial shows while held', panel_visible())
         key(0xA5, up=True, extended=True); pump(0.8)
         check('candidate shows after release', panel_visible())
@@ -209,6 +214,20 @@ def main():
         check('escape cancels while recording', 'cancel\t3' in lines and not panel_visible(), repr(lines))
         check('escape kept from the application', entry.get() == '')
 
+        session(wait=1.0)
+        for vk in (0x27, 0x27, 0x08, 0x32):  # drop check and select Check by number
+            tap(vk); pump(0.2)
+        tap(0x0D); pump(0.5)
+        check('number restores dropped word', entry.get() == '帮我 Check 一下')
+        entry.delete(0, 'end')
+        session(wait=1.0)
+        try:
+            key(0xA2); tap(0x31)
+        finally:
+            key(0xA2, up=True)
+        pump(0.4)
+        check('Ctrl+1 is not a voice commit', not panel_visible() and entry.get() == '')
+
         exposed_alt('unmatched right Alt release reaches Windows')
         key(0xA5, extended=True); pump(0.6)
         check('recording starts after unmatched release', panel_visible())
@@ -223,10 +242,12 @@ def main():
             return 1
         entry.delete(0, 'end'); focus(entry)
         key(0xA5, extended=True); pump(0.6)
-        # Only the indicator floats; what was heard is already in Weasel's window.
-        check('heard text goes to Rime while held', panel_visible() and acknowledged() == '1',
-              repr(panel_visible()))
-        key(0xA5, up=True, extended=True); pump(0.8)
+        check('live preview is not a Rime candidate', panel_visible() and acknowledged() != '1'
+              and entry.get() == '')
+        key(0xA5, up=True, extended=True)
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline and (acknowledged() != '1' or panel_visible()):
+            pump(0.02)
         check('Rime shows the candidate', acknowledged() == '1' and not panel_visible(),
               repr(panel_visible()))
         tap(0x20); pump(0.6)

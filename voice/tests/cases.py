@@ -225,17 +225,11 @@ for line in sys.stdin:
         check(f'20: {key} {marked}', taken and pump(lambda: box.status == marked and box.candidates == candidates)
               and len(box.commits) == count)
 
-    first, second = ['开放', '开饭'], ['时间', '事件']
-    edit('right', '〔开放〕' + text[2:], first)
-    edit('right', '开放〔时间〕' + text[4:], second)
-    edit('two', '开放〔事件〕' + text[4:], second)
-    edit('one', '开放〔时间〕' + text[4:], second)
-    edit('two', '开放〔事件〕' + text[4:], second)
-    edit('up', '开放〔时间〕' + text[4:], second)
-    edit('down', '开放〔事件〕' + text[4:], second)
-    edit('left', '〔开放〕事件' + text[4:], first)
-    edit('backspace', '〔〕事件' + text[4:], first)
-    edit('backspace', '〔开放〕事件' + text[4:], first)
+    # The Windows session replays the same keys, marked sentence and choices.
+    first = ['开放', '开饭']
+    for row in pathlib.Path(__file__).with_name('panel.txt').read_text(encoding='utf-8').splitlines():
+        key, marked, *options = row.split()
+        edit(key, marked + text[4:], options)
     edit('esc', '', [text])
     check('no empty panel update during revision or restore', bool(box.seen) and all(n for _, _, n in box.seen))
     check('20: one still commits the original', box.tap('one') and pump(lambda: box.clean and box.commits[count:] == [text]))
