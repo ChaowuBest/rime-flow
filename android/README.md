@@ -114,7 +114,8 @@ target with a single adb device connected.
 Required Rime data in the app-specific `rime` directory:
 
 - Wanxiang 18.4.0 schema and dictionaries, its Lua directory and `lua/data`;
-- `custom_phrase.dict.yaml` (an empty/minimal file is enough);
+- `custom_phrase.dict.yaml` with about 20 or more entries (a one-entry dictionary can crash librime while it is
+  being rebuilt; 20 entries rebuilt safely in testing);
 - this repository's `lua/mixed_*.lua`, `mixed_terms.dict.yaml` and `mixed-input/{english.tsv,pinyin.tsv,terms.tsv}`;
 - `wanxiang.custom.yaml` with the `lua_translator@*mixed_split` / `mixed_hooks` block and
   `default.custom.yaml` selecting `wanxiang`.

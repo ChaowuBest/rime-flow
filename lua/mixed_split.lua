@@ -20,6 +20,10 @@ local function load(env)
             root .. '/librime_mixed_input.so',
             'librime_mixed_input.so',
         }
+        -- fcitx5-android lists each plugin APK's native library directory here.
+        for dir in (os.getenv('FCITX_ADDON_DIRS') or ''):gmatch('[^:]+') do
+            paths[#paths + 1] = dir .. '/librime_mixed_input.so'
+        end
     end
     for _, path in ipairs(paths) do
         local loader = package.loadlib(path, 'luaopen_rime_mixed_split')
