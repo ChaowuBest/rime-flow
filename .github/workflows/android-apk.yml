@@ -1,12 +1,24 @@
 name: Android APK
 
+# Builds 行云输入法: one APK with fcitx5-android, Rime, Wanxiang and the mixed-input plugin.
 on:
   push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - '.github/workflows/android-apk.yml'
+      - 'android/fcitx5/**'
+      - 'data/**'
+      - 'lua/**'
+      - 'src/**'
+      - 'tools/bootstrap.py'
+      - 'tools/build_*.py'
+      - 'voice/android/**'
+      - 'voice/core/**'
+      - 'Cargo.*'
+      - 'build.rs'
   pull_request:
+    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'voice/android/**', 'voice/core/**', 'data/tech_names.txt', 'Cargo.*']
   workflow_dispatch:
 
 permissions:
@@ -21,92 +33,60 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version code is the commit count
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
           packages: >-
-            platform-tools
-            platforms;android-37.0
-            build-tools;37.0.0
-            ndk;30.0.16248370
-            cmake;4.1.2
+            platforms;android-36
+            build-tools;36.1.0
+            ndk;28.0.13004108
+            cmake;3.31.6
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y extra-cmake-modules gettext
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
 
-      - name: Cache Android build inputs
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.cargo/registry
             ~/.cargo/git
-            voice/android/target/sherpa-onnx-prebuilt
-            .work/android/lua-5.4.9.tar.gz
-          key: android-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'voice/android/Cargo.lock', 'android/trime.patch', 'android/trime-source.lock') }}
+            .work/f5a-build/data
+          key: flow-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'android/fcitx5/source.lock', 'android/fcitx5/flow.patch', 'tools/bootstrap.py') }}
 
-      - name: Configure release signing
-        shell: bash
+      - name: Build APK
         env:
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
+          SIGN_KEY_PWD: ${{ secrets.KEY_STORE_PASSWORD }}
+          SIGN_KEY_ALIAS: ${{ secrets.ALIAS }}
+          GRADLE_ARGS: --no-daemon
         run: |
-          if [[ -n "$SIGNING_KEY" && -n "$KEY_STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
-            umask 077
-            {
-              printf 'keyBase64=%s\n' "$SIGNING_KEY"
-              printf 'storePassword=%s\n' "$KEY_STORE_PASSWORD"
-              printf 'keyAlias=%s\n' "$KEY_ALIAS"
-              printf 'keyPassword=%s\n' "$KEY_PASSWORD"
-            } > "$RUNNER_TEMP/keystore.properties"
-            echo "KEYSTORE_PROPERTIES=$RUNNER_TEMP/keystore.properties" >> "$GITHUB_ENV"
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "Release signing secrets are required for tagged APK builds." >&2
-            exit 1
+          if [[ -z $SIGN_KEY_BASE64 && $GITHUB_REF == refs/tags/* ]]; then
+            echo 'Release signing secrets are required for tagged builds.' >&2; exit 1
           fi
+          android/fcitx5/build.sh
 
-      - name: Build Android APK
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          else
-            version="${BUILD_VERSION_NAME:-3.3.13}"
-          fi
-          BUILD_VERSION_NAME="$version" \
-            BUILD_COMMIT_HASH="$GITHUB_SHA" \
-            android/build-apk.sh
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: rime-flow-android-arm64
-          path: |
-            .work/android-out/rime-flow-android-arm64.apk
-            .work/android-out/rime-flow-android-arm64.apk.sha256
+          path: .work/android-out/rime-flow-android-arm64.apk*
           if-no-files-found: error
 
       - name: Publish tagged release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            .work/android-out/rime-flow-android-arm64.apk
-            .work/android-out/rime-flow-android-arm64.apk.sha256
+          files: .work/android-out/rime-flow-android-arm64.apk*
           fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,3912 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 53f1eb8..66c507d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,7 +13,7 @@ android {
+     namespace = "org.fcitx.fcitx5.android"
+ 
+     defaultConfig {
+-        applicationId = "org.fcitx.fcitx5.android"
++        applicationId = "io.github.yongzhaooo.rimeflow"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+         @Suppress("UnstableApiUsage")
+@@ -27,7 +27,9 @@ android {
+                     // android specific modules
+                     "androidfrontend",
+                     "androidkeyboard",
+-                    "androidnotification"
++                    "androidnotification",
++                    // Rime engine, built in instead of shipped as a plugin APK
++                    "rime"
+                 )
+             }
+         }
+@@ -66,8 +68,13 @@ fcitxComponent {
+         "fcitx5-chinese-addons"
+     )
+     // exclude (delete immediately after install) tables that nobody would use
+-    excludeFiles = listOf("cangjie", "erbi", "qxm", "wanfeng").map {
++    // Rime Flow only offers Rime, so the other Chinese engines and their models are left out.
++    excludeFiles = listOf(
++        "cangjie", "erbi", "qxm", "wanfeng", "db", "wbpy", "wbx", "zrm", "pinyin", "shuangpin"
++    ).map {
+         "usr/share/fcitx5/inputmethod/$it.conf"
++    } + listOf("extb.dict", "sc.dict", "zh_CN.lm", "zh_CN.lm.predict").map {
++        "usr/share/libime/$it"
+     }
+     installPrebuiltAssets = true
+ }
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index fcc089b..8854f16 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -13,6 +13,14 @@
+ 
+     <uses-permission android:name="android.permission.VIBRATE" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <!-- only for downloading the speech model, see VoiceModel -->
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++
++    <uses-feature
++        android:name="android.hardware.microphone"
++        android:required="false" />
+ 
+     <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
+     <queries tools:node="removeAll" />
+@@ -121,6 +129,31 @@
+             android:theme="@style/Theme.DialogTheme"
+             android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
+ 
++        <activity
++            android:name=".input.voice.VoicePermissionActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
++        <activity
++            android:name=".input.switcher.SwitchKeyboardActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
++        <service
++            android:name=".input.switcher.SwitchKeyboardTile"
++            android:exported="true"
++            android:icon="@drawable/ic_switch_keyboard"
++            android:label="@string/switch_keyboard"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
++
+         <service
+             android:name=".input.FcitxInputMethodService"
+             android:directBootAware="true"
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index 96454f1..225ff2c 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -61,6 +61,20 @@ target_link_libraries(native-lib
+         pinyin-customphrase
+         )
+ 
++# Rime engine; schemas and dictionaries are copied into assets by the Rime Flow build script
++set(PLUGIN_RIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../plugin/rime/src/main/cpp")
++set(Rime_VERSION "1.12.0")
++add_library(Rime_static STATIC IMPORTED GLOBAL)
++set_target_properties(Rime_static PROPERTIES
++        IMPORTED_LOCATION "${PREBUILT_DIR}/librime/${ANDROID_ABI}/lib/librime.a"
++        INTERFACE_INCLUDE_DIRECTORIES "${PREBUILT_DIR}/librime/${ANDROID_ABI}/include"
++        INTERFACE_LINK_LIBRARIES "log;${PREBUILT_DIR}/glog/${ANDROID_ABI}/lib/libglog.a;${PREBUILT_DIR}/leveldb/${ANDROID_ABI}/lib/libleveldb.a;${PREBUILT_DIR}/lua/${ANDROID_ABI}/lib/liblua_static.a;${PREBUILT_DIR}/marisa/${ANDROID_ABI}/lib/libmarisa.a;${PREBUILT_DIR}/opencc/${ANDROID_ABI}/lib/libopencc.a;${PREBUILT_DIR}/yaml-cpp/${ANDROID_ABI}/lib/libyaml-cpp.a"
++        )
++set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
++set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
++find_package(ECM MODULE)
++add_subdirectory("${PLUGIN_RIME_DIR}/fcitx5-rime" fcitx5-rime)
++
+ # copy module libraries from dependency lib
+ add_custom_target(copy-fcitx5-modules
+         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
+index 3a2aa0b..e1583f2 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
+@@ -423,6 +423,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+     private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
+         override fun nativeStartup() {
+             DataManager.sync()
++            // the mixed-input plugin keeps its learning records here but cannot create directories
++            context.getExternalFilesDir("data/rime/mixed-input")
++            // created here because the app cannot read a directory that adb created
++            context.getExternalFilesDir("voice-model")
+             val locale = Locales.fcitxLocale
+             val dataDir = DataManager.dataDir.absolutePath
+             val plugins = DataManager.getLoadedPlugins()
+@@ -505,6 +509,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+             // this method runs in same thread with `startupFcitx`
+             // block it will also block fcitx
+             onFirstRun()
++            setEnabledInputMethods(arrayOf("rime"))
+             unregisterFcitxEventHandler(::handleFirstRunReadyEvent)
+         }
+     }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
+index bed1cbf..2b7f224 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
+@@ -36,6 +36,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val pid = int("pid", 0)
+         val editorInfoInspector = bool("editor_info_inspector", false)
+         val needNotifications = bool("need_notifications", true)
++        val offerSwitchTile = bool("offer_switch_tile", true)
++        val showFlowNotice = bool("show_flow_notice", true)
+     }
+ 
+     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
+@@ -54,7 +56,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val keyboardHeightPercentBase = enumList(
+             R.string.keyboard_height_percent_base,
+             "keyboard_height_percent_base",
+-            KeyboardHeightPercentBase.DisplayMetrics
++            KeyboardHeightPercentBase.RealSize
+         )
+     }
+ 
+@@ -63,7 +65,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+             enumList(
+                 R.string.button_haptic_feedback,
+                 "haptic_on_keypress",
+-                InputFeedbackMode.FollowingSystem
++                InputFeedbackMode.Enabled
+             )
+         val hapticOnKeyUp = switch(
+             R.string.button_up_haptic_feedback,
+@@ -137,7 +139,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val focusChangeResetKeyboard =
+             switch(R.string.reset_keyboard_on_focus_change, "reset_keyboard_on_focus_change", true)
+         val expandToolbarByDefault =
+-            switch(R.string.expand_toolbar_by_default, "expand_toolbar_by_default", false)
++            switch(R.string.expand_toolbar_by_default, "expand_toolbar_by_default", true)
+         val inlineSuggestions = switch(R.string.inline_suggestions, "inline_suggestions", true)
+         val toolbarNumRowOnPassword =
+             switch(R.string.toolbar_num_row_on_password, "toolbar_num_row_on_password", true)
+@@ -145,7 +147,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val keepLettersUppercase = switch(
+             R.string.keep_keyboard_letters_uppercase,
+             "keep_keyboard_letters_uppercase",
+-            false
++            true
+         )
+ 
+         val showVoiceInputButton =
+@@ -159,7 +161,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val swipeSymbolDirection = enumList(
+             R.string.swipe_symbol_behavior,
+             "swipe_symbol_behavior",
+-            SwipeSymbolDirection.Down
++            SwipeSymbolDirection.Up
+         )
+         val longPressDelay = int(
+             R.string.keyboard_long_press_delay,
+@@ -173,7 +175,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val spaceKeyLongPressBehavior = enumList(
+             R.string.space_long_press_behavior,
+             "space_long_press_behavior",
+-            SpaceLongPressBehavior.None
++            SpaceLongPressBehavior.Voice
+         )
+         val spaceSwipeMoveCursor =
+             switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
+@@ -193,7 +195,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+                 R.string.keyboard_height,
+                 R.string.portrait,
+                 "keyboard_height_percent",
+-                30,
++                24,
+                 R.string.landscape,
+                 "keyboard_height_percent_landscape",
+                 49,
+@@ -213,7 +215,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+                 R.string.keyboard_side_padding,
+                 R.string.portrait,
+                 "keyboard_side_padding",
+-                0,
++                3,
+                 R.string.landscape,
+                 "keyboard_side_padding_landscape",
+                 0,
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
+index 93ba4d4..26d401a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
+@@ -24,6 +24,8 @@ object ThemeManager {
+     }
+ 
+     val BuiltinThemes = listOf(
++        ThemePreset.FlowLight,
++        ThemePreset.FlowDark,
+         ThemePreset.MaterialLight,
+         ThemePreset.MaterialDark,
+         ThemePreset.PixelLight,
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
+index d3b4948..e3373cc 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
+@@ -9,7 +9,6 @@ import android.content.SharedPreferences
+ import android.os.Build
+ import androidx.annotation.StringRes
+ import androidx.core.content.edit
+-import org.fcitx.fcitx5.android.BuildConfig
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceCategory
+@@ -34,7 +33,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+         return pref
+     }
+ 
+-    val keyBorder = switch(R.string.key_border, "key_border", false)
++    val keyBorder = switch(R.string.key_border, "key_border", true)
+ 
+     val keyBorderStroke = switch(
+         R.string.key_border_stroke, "key_border_stroke", false,
+@@ -71,7 +70,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+             R.string.key_vertical_margin,
+             R.string.portrait,
+             "key_vertical_margin",
+-            7,
++            5,
+             R.string.landscape,
+             "key_vertical_margin_landscape",
+             4,
+@@ -83,7 +82,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+         keyVerticalMarginLandscape = secondary
+     }
+ 
+-    val keyRadius = int(R.string.key_radius, "key_radius", 4, 0, 48, "dp")
++    val keyRadius = int(R.string.key_radius, "key_radius", 6, 0, 48, "dp")
+ 
+     val textEditingButtonRadius =
+         int(R.string.text_editing_button_radius, "text_editing_button_radius", 8, 0, 48, "dp")
+@@ -93,6 +92,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+ 
+     enum class PunctuationPosition(override val stringRes: Int) : ManagedPreferenceEnum {
+         None(R.string.punctuation_pos_none),
++        Top(R.string.punctuation_pos_top),
+         Bottom(R.string.punctuation_pos_bottom),
+         TopRight(R.string.punctuation_pos_top_right);
+     }
+@@ -100,7 +100,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+     val punctuationPosition = enumList(
+         R.string.punctuation_position,
+         "punctuation_position",
+-        PunctuationPosition.Bottom
++        PunctuationPosition.Top
+     )
+ 
+     enum class NavbarBackground(override val stringRes: Int) : ManagedPreferenceEnum {
+@@ -143,7 +143,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+     val lightModeTheme = themePreference(
+         R.string.light_mode_theme,
+         "light_mode_theme",
+-        if (BuildConfig.DEBUG) ThemePreset.MaterialLight else ThemePreset.PixelLight,
++        ThemePreset.FlowLight,
+         enableUiOn = {
+             followSystemDayNightTheme.getValue()
+         })
+@@ -151,7 +151,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+     val darkModeTheme = themePreference(
+         R.string.dark_mode_theme,
+         "dark_mode_theme",
+-        if (BuildConfig.DEBUG) ThemePreset.MaterialDark else ThemePreset.PixelDark,
++        ThemePreset.FlowDark,
+         enableUiOn = {
+             followSystemDayNightTheme.getValue()
+         })
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt
+index 239e22c..5d26c3d 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt
+@@ -6,6 +6,58 @@ package org.fcitx.fcitx5.android.data.theme
+ 
+ object ThemePreset {
+ 
++    val FlowLight = Theme.Builtin(
++        name = "FlowLight",
++        isDark = false,
++        backgroundColor = 0xffeeeeee,
++        barColor = 0xffffffff,
++        keyboardColor = 0xffeeeeee,
++        keyBackgroundColor = 0xffffffff,
++        keyTextColor = 0xff212121,
++        candidateTextColor = 0xff212121,
++        candidateLabelColor = 0xff212121,
++        candidateCommentColor = 0xff6b6b6b,
++        altKeyBackgroundColor = 0xffdcdfdf,
++        altKeyTextColor = 0xff747474,
++        accentKeyBackgroundColor = 0xff429488,
++        accentKeyTextColor = 0xffffffff,
++        keyPressHighlightColor = 0x1f000000,
++        keyShadowColor = 0x00000000,
++        popupBackgroundColor = 0xffffffff,
++        popupTextColor = 0xff212121,
++        spaceBarColor = 0xffffffff,
++        dividerColor = 0x14000000,
++        clipboardEntryColor = 0xffffffff,
++        genericActiveBackgroundColor = 0xff429488,
++        genericActiveForegroundColor = 0xffffffff
++    )
++
++    val FlowDark = Theme.Builtin(
++        name = "FlowDark",
++        isDark = true,
++        backgroundColor = 0xff1b1d1d,
++        barColor = 0xff262929,
++        keyboardColor = 0xff1b1d1d,
++        keyBackgroundColor = 0xff3a3e3e,
++        keyTextColor = 0xfff4f5f7,
++        candidateTextColor = 0xffeceef1,
++        candidateLabelColor = 0xffeceef1,
++        candidateCommentColor = 0xff9ea2a9,
++        altKeyBackgroundColor = 0xff2c3030,
++        altKeyTextColor = 0xffb4baba,
++        accentKeyBackgroundColor = 0xff2f7269,
++        accentKeyTextColor = 0xffffffff,
++        keyPressHighlightColor = 0x33ffffff,
++        keyShadowColor = 0x00000000,
++        popupBackgroundColor = 0xff505359,
++        popupTextColor = 0xfff4f5f7,
++        spaceBarColor = 0xff3a3e3e,
++        dividerColor = 0x1affffff,
++        clipboardEntryColor = 0xff3a3e3e,
++        genericActiveBackgroundColor = 0xff4fae9f,
++        genericActiveForegroundColor = 0xffffffff
++    )
++
+     val MaterialLight = Theme.Builtin(
+         name = "MaterialLight",
+         isDark = false,
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
+index 261d815..90f91cd 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
+@@ -40,6 +40,8 @@ import org.fcitx.fcitx5.android.input.picker.emoticonPicker
+ import org.fcitx.fcitx5.android.input.picker.symbolPicker
+ import org.fcitx.fcitx5.android.input.popup.PopupComponent
+ import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
++import org.fcitx.fcitx5.android.input.voice.VoiceComponent
++import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
+ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+ import org.fcitx.fcitx5.android.utils.unset
+ import org.fcitx.fcitx5.android.utils.windowManager
+@@ -66,6 +68,10 @@ import splitties.views.dsl.core.view
+ import splitties.views.dsl.core.wrapContent
+ import splitties.views.imageDrawable
+ import timber.log.Timber
++import kotlin.math.max
++import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
++import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
+ 
+ @SuppressLint("ViewConstructor")
+ class InputView(
+@@ -95,6 +101,36 @@ class InputView(
+         setOnClickListener(placeholderOnClickListener)
+     }
+ 
++    /**
++     * Chooses another keyboard app. Android and Xiaomi draw such a button themselves, but the
++     * latter only for keyboards on its own list.
++     */
++    private val switchButton = ToolButton(context, R.drawable.ic_switch_keyboard, theme).apply {
++        setIconColor(theme.candidateTextColor)
++        contentDescription = context.getString(R.string.space_behavior_picker)
++        setOnClickListener { InputMethodUtil.showPicker() }
++        setOnLongClickListener {
++            InputMethodUtil.showPicker()
++            true
++        }
++        visibility = GONE
++    }
++
++    private val clipboardButton = ToolButton(context, R.drawable.ic_clipboard_stack, theme).apply {
++        setIconColor(theme.candidateTextColor)
++        contentDescription = context.getString(R.string.clipboard)
++        setOnClickListener { windowManager.attachWindow(ClipboardWindow()) }
++        visibility = GONE
++    }
++
++    private val barDivider = view(::View) {
++        setBackgroundColor(theme.dividerColor)
++    }
++
++    private companion object {
++        const val SWITCH_BAR_HEIGHT = 56
++    }
++
+     private val scope = DynamicScope()
+     private val broadcaster = InputBroadcaster()
+     private val popup = PopupComponent()
+@@ -105,6 +141,7 @@ class InputView(
+     private val commonKeyActionListener = CommonKeyActionListener()
+     private val windowManager = InputWindowManager()
+     private val kawaiiBar = KawaiiBarComponent()
++    private val voice = VoiceComponent()
+     private val horizontalCandidate = HorizontalCandidateComponent()
+     private val keyboardWindow = KeyboardWindow()
+     private val symbolPicker = symbolPicker()
+@@ -126,6 +163,7 @@ class InputView(
+         scope += commonKeyActionListener
+         scope += windowManager
+         scope += kawaiiBar
++        scope += voice
+         scope += horizontalCandidate
+         broadcaster.onScopeSetupFinished(scope)
+     }
+@@ -237,6 +275,11 @@ class InputView(
+                 topOfParent()
+                 centerHorizontally()
+             })
++            // covers the toolbar while listening, so the keys never move under the thumb
++            add(voice.bar, lParams(matchParent, dp(KawaiiBarComponent.HEIGHT)) {
++                topOfParent()
++                centerHorizontally()
++            })
+             add(leftPaddingSpace, lParams {
+                 below(kawaiiBar.view)
+                 startOfParent()
+@@ -248,12 +291,24 @@ class InputView(
+                 bottomOfParent()
+             })
+             add(windowManager.view, lParams {
+-                below(kawaiiBar.view)
++                below(kawaiiBar.view, dp(3))
+                 above(bottomPaddingSpace)
+                 /**
+                  * set start and end constrain in [updateKeyboardSize]
+                  */
+             })
++            add(barDivider, lParams(matchParent, dp(1)) {
++                below(kawaiiBar.view)
++                centerHorizontally()
++            })
++            add(switchButton, lParams(dp(44), dp(44)) {
++                startOfParent(dp(19))
++                bottomOfParent(dp(6))
++            })
++            add(clipboardButton, lParams(dp(44), dp(44)) {
++                endOfParent(dp(19))
++                bottomOfParent(dp(6))
++            })
+             add(bottomPaddingSpace, lParams {
+                 startToEndOf(leftPaddingSpace)
+                 endToStartOf(rightPaddingSpace)
+@@ -262,6 +317,7 @@ class InputView(
+         }
+ 
+         updateKeyboardSize()
++        voice.preload()
+ 
+         add(preedit.ui.root, lParams(matchParent, wrapContent) {
+             above(keyboardView)
+@@ -319,8 +375,14 @@ class InputView(
+     }
+ 
+     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
++        val inset = getNavBarBottomInset(insets)
++        // a taller navigation bar already holds the system's own switch button
++        val showSwitch = inset < dp(36) &&
++                resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
++        switchButton.visibility = if (showSwitch) VISIBLE else GONE
++        clipboardButton.visibility = switchButton.visibility
+         bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+-            bottomMargin = getNavBarBottomInset(insets)
++            bottomMargin = if (showSwitch) max(inset, dp(SWITCH_BAR_HEIGHT)) else inset
+         }
+         return insets
+     }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt
+index fe90eda..ac7ae73 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/KawaiiBarComponent.kt
+@@ -7,7 +7,6 @@ package org.fcitx.fcitx5.android.input.bar
+ import android.graphics.Color
+ import android.os.Build
+ import android.util.Size
+-import android.view.KeyEvent
+ import android.view.View
+ import android.view.ViewGroup
+ import android.view.inputmethod.EditorInfo
+@@ -34,6 +33,7 @@ import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
+ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
++import org.fcitx.fcitx5.android.data.theme.Theme
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
+ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.State.ClickToAttachWindow
+ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.State.ClickToDetachWindow
+@@ -64,6 +64,8 @@ import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
+ import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+ import org.fcitx.fcitx5.android.input.popup.PopupComponent
+ import org.fcitx.fcitx5.android.input.status.StatusAreaWindow
++import org.fcitx.fcitx5.android.input.picker.PickerWindow
++import org.fcitx.fcitx5.android.input.voice.VoiceComponent
+ import org.fcitx.fcitx5.android.input.wm.InputWindow
+ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+ import org.fcitx.fcitx5.android.utils.AppUtil
+@@ -94,6 +96,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
+     private val horizontalCandidate: HorizontalCandidateComponent by manager.must()
+     private val commonKeyActionListener: CommonKeyActionListener by manager.must()
+     private val popup: PopupComponent by manager.must()
++    private val voice: VoiceComponent by manager.must()
+ 
+     private val prefs = AppPrefs.getInstance()
+ 
+@@ -291,11 +294,11 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
+                 onGestureListener = swipeHideKeyboardCallback
+             }
+             buttonsUi.apply {
+-                undoButton.setOnClickListener {
+-                    service.sendCombinationKeyEvents(KeyEvent.KEYCODE_Z, ctrl = true)
++                emojiButton.setOnClickListener {
++                    windowManager.attachWindow(PickerWindow.Key.Emoji)
+                 }
+-                redoButton.setOnClickListener {
+-                    service.sendCombinationKeyEvents(KeyEvent.KEYCODE_Z, ctrl = true, shift = true)
++                voiceButton.setOnClickListener {
++                    voice.toggleTap()
+                 }
+                 cursorMoveButton.setOnClickListener {
+                     windowManager.attachWindow(TextEditingWindow())
+@@ -410,7 +413,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
+     override val view by lazy {
+         ViewAnimator(context).apply {
+             backgroundColor =
+-                if (ThemeManager.prefs.keyBorder.getValue()) Color.TRANSPARENT
++                if (theme is Theme.Custom && ThemeManager.prefs.keyBorder.getValue()) Color.TRANSPARENT
+                 else theme.barColor
+             add(idleUi.root, lParams(matchParent, matchParent))
+             add(candidateUi.root, lParams(matchParent, matchParent))
+@@ -537,7 +540,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
+     }
+ 
+     companion object {
+-        const val HEIGHT = 40
++        const val HEIGHT = 39
+     }
+ 
+     fun onKeyboardLayoutSwitched(isNumber: Boolean) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/IdleUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/IdleUi.kt
+index 14c09e6..575a53a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/IdleUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/IdleUi.kt
+@@ -75,7 +75,7 @@ class IdleUi(
+         iconRotation = menuButtonRotation
+     }
+ 
+-    val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_arrow_drop_down_24, theme)
++    val hideKeyboardButton = ToolButton(ctx, R.drawable.ic_baseline_expand_more_24, theme)
+ 
+     val emptyBar = Space(ctx)
+ 
+@@ -119,7 +119,7 @@ class IdleUi(
+             startOfParent()
+             centerVertically()
+         })
+-        add(hideKeyboardButton, lParams(size, size) {
++        add(hideKeyboardButton, lParams(dp(52), size) {
+             endOfParent()
+             centerVertically()
+         })
+@@ -176,7 +176,7 @@ class IdleUi(
+             hideKeyboardButton.setIcon(R.drawable.ic_baseline_keyboard_voice_24)
+             hideKeyboardButton.contentDescription = ctx.getString(R.string.switch_to_voice_input)
+         } else {
+-            hideKeyboardButton.setIcon(R.drawable.ic_baseline_arrow_drop_down_24)
++            hideKeyboardButton.setIcon(R.drawable.ic_baseline_expand_more_24)
+             hideKeyboardButton.contentDescription = ctx.getString(R.string.hide_keyboard)
+         }
+         hideKeyboardButton.setOnClickListener(callback)
+@@ -207,6 +207,8 @@ class IdleUi(
+ 
+     fun updateState(state: State, fromUser: Boolean = false) {
+         Timber.d("Switch idle ui to $state")
++        // only needed to get back to the toolbar
++        menuButton.visibility = if (state == State.Toolbar && !inPrivate) View.GONE else View.VISIBLE
+         if (
+             !fromUser ||
+             disableAnimation ||
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/ToolButton.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/ToolButton.kt
+index 1f15196..b5a7553 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/ToolButton.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/ToolButton.kt
+@@ -33,7 +33,7 @@ class ToolButton(context: Context) : CustomGestureView(context) {
+     private val image = imageView {
+         isClickable = false
+         isFocusable = false
+-        padding = dp(10)
++        padding = dp(8)
+         scaleType = ImageView.ScaleType.CENTER_INSIDE
+     }
+ 
+@@ -56,6 +56,10 @@ class ToolButton(context: Context) : CustomGestureView(context) {
+         image.imageResource = icon
+     }
+ 
++    fun setIconColor(@ColorInt color: Int) {
++        image.imageTintList = ColorStateList.valueOf(color)
++    }
++
+     fun setPressHighlightColor(@ColorInt color: Int) {
+         background = if (disableAnimation) {
+             circlePressHighlightDrawable(color)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/idle/ButtonsBarUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/idle/ButtonsBarUi.kt
+index 3170536..68002cb 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/idle/ButtonsBarUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/bar/ui/idle/ButtonsBarUi.kt
+@@ -24,28 +24,28 @@ class ButtonsBarUi(override val ctx: Context, private val theme: Theme) : Ui {
+     }
+ 
+     private fun toolButton(@DrawableRes icon: Int) = ToolButton(ctx, icon, theme).also {
+-        val size = ctx.dp(40)
++        val size = ctx.dp(38)
+         root.addView(it, FlexboxLayout.LayoutParams(size, size))
+     }
+ 
+-    val undoButton = toolButton(R.drawable.ic_baseline_undo_24).apply {
+-        contentDescription = ctx.getString(R.string.undo)
+-    }
+-
+-    val redoButton = toolButton(R.drawable.ic_baseline_redo_24).apply {
+-        contentDescription = ctx.getString(R.string.redo)
++    val moreButton = toolButton(R.drawable.ic_menu_grid).apply {
++        contentDescription = ctx.getString(R.string.status_area)
+     }
+ 
+     val cursorMoveButton = toolButton(R.drawable.ic_cursor_move).apply {
+         contentDescription = ctx.getString(R.string.text_editing)
+     }
+ 
++    val emojiButton = toolButton(R.drawable.ic_baseline_tag_faces_24).apply {
++        contentDescription = "Emoji"
++    }
++
+     val clipboardButton = toolButton(R.drawable.ic_clipboard).apply {
+         contentDescription = ctx.getString(R.string.clipboard)
+     }
+ 
+-    val moreButton = toolButton(R.drawable.ic_baseline_more_horiz_24).apply {
+-        contentDescription = ctx.getString(R.string.status_area)
++    val voiceButton = toolButton(R.drawable.ic_baseline_keyboard_voice_24).apply {
++        contentDescription = ctx.getString(R.string.space_behavior_voice)
+     }
+ 
+ }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUi.kt
+index 5dbfb80..1ab6214 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateItemUi.kt
+@@ -44,9 +44,11 @@ class CandidateItemUi(override val ctx: Context, val theme: Theme) : Ui {
+         })
+     }
+ 
+-    fun updateCandidate(candidate: CandidateWord) {
+-        val fg = theme.candidateTextColor
++    fun updateCandidate(candidate: CandidateWord, first: Boolean = false) {
++        val fg = if (first) theme.genericActiveBackgroundColor else theme.candidateTextColor
+         val altFg = theme.candidateCommentColor
++        // AutoScaleTextView draws in one colour
++        text.setTextColor(fg)
+         text.text = buildSpannedString {
+             color(fg) {
+                 append(candidate.text)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateViewHolder.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateViewHolder.kt
+index 8264ba0..6b3179a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateViewHolder.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/CandidateViewHolder.kt
+@@ -16,10 +16,11 @@ class CandidateViewHolder(val ui: CandidateItemUi) : RecyclerView.ViewHolder(ui.
+         private set
+ 
+     fun update(newIndex: Int, newCandidate: CandidateWord) {
++        val firstChanged = (idx == 0) != (newIndex == 0)
+         idx = newIndex
+-        if (candidate != newCandidate) {
++        if (firstChanged || candidate != newCandidate) {
+             candidate = newCandidate
+-            ui.updateCandidate(newCandidate)
++            ui.updateCandidate(newCandidate, first = newIndex == 0)
+         }
+     }
+ 
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/ExpandedCandidateLayout.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/ExpandedCandidateLayout.kt
+index d59cc91..d221559 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/ExpandedCandidateLayout.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/expanded/ExpandedCandidateLayout.kt
+@@ -67,7 +67,7 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
+                         viewId = DownBtnId
+                     )
+                 ),
+-                listOf(BackspaceKey(percentWidth = 1f, KeyDef.Appearance.Variant.Alternative)),
++                listOf(BackspaceKey(percentWidth = 1f, KeyDef.Appearance.Variant.Accent)),
+                 listOf(ReturnKey(percentWidth = 1f))
+             )
+         }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt
+index 6121a82..80f61c3 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/candidates/horizontal/HorizontalCandidateComponent.kt
+@@ -6,6 +6,7 @@
+ package org.fcitx.fcitx5.android.input.candidates.horizontal
+ 
+ import android.content.res.Configuration
++import android.graphics.Color
+ import android.graphics.drawable.ShapeDrawable
+ import android.graphics.drawable.shapes.RectShape
+ import androidx.core.view.updateLayoutParams
+@@ -144,7 +145,7 @@ class HorizontalCandidateComponent :
+             val intrinsicSize = max(1, context.dp(1))
+             intrinsicWidth = intrinsicSize
+             intrinsicHeight = intrinsicSize
+-            paint.color = theme.dividerColor
++            paint.color = Color.TRANSPARENT
+         }
+     }
+ 
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt
+index 84a2144..96ce064 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt
+@@ -179,6 +179,10 @@ abstract class BaseKeyboard(
+                                 true
+                             }
+                         }
++                        GestureType.Up -> {
++                            onAction(KeyAction.SpaceReleaseAction(cancelled = event.y < -dp(32)))
++                            false
++                        }
+                         else -> false
+                     }
+                 }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
+index 3847b97..beb00b3 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
+@@ -9,6 +9,10 @@ import androidx.core.content.ContextCompat
+ import androidx.lifecycle.lifecycleScope
+ import kotlinx.coroutines.launch
+ import org.fcitx.fcitx5.android.core.FcitxAPI
++import org.fcitx.fcitx5.android.core.FcitxKeyMapping
++import org.fcitx.fcitx5.android.core.KeyState
++import org.fcitx.fcitx5.android.core.KeyStates
++import org.fcitx.fcitx5.android.core.KeySym
+ import org.fcitx.fcitx5.android.daemon.launchOnReady
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
+@@ -17,7 +21,6 @@ import org.fcitx.fcitx5.android.input.dependency.context
+ import org.fcitx.fcitx5.android.input.dependency.fcitx
+ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+ import org.fcitx.fcitx5.android.input.dialog.AddMoreInputMethodsPrompt
+-import org.fcitx.fcitx5.android.input.dialog.InputMethodPickerDialog
+ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Reset
+ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Selection
+ import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Stopped
+@@ -29,12 +32,17 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.MoveSelectionAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.PickerSwitchAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.QuickPhraseAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ShowInputMethodPickerAction
++import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SegmentAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SpaceLongPressAction
++import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SpaceReleaseAction
++import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ToggleAsciiAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.SymAction
+ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.UnicodeAction
+ import org.fcitx.fcitx5.android.input.picker.PickerWindow
++import org.fcitx.fcitx5.android.input.voice.VoiceComponent
+ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+ import org.fcitx.fcitx5.android.utils.switchToNextIME
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
+ import org.mechdancer.dependency.Dependent
+ import org.mechdancer.dependency.UniqueComponent
+ import org.mechdancer.dependency.manager.ManagedHandler
+@@ -54,6 +62,7 @@ class CommonKeyActionListener :
+     private val preeditState: PreeditEmptyStateComponent by manager.must()
+     private val horizontalCandidate: HorizontalCandidateComponent by manager.must()
+     private val windowManager: InputWindowManager by manager.must()
++    private val voice: VoiceComponent by manager.must()
+ 
+     private var lastPickerType by AppPrefs.getInstance().internal.lastPickerType
+ 
+@@ -79,13 +88,8 @@ class CommonKeyActionListener :
+         reset()
+     }
+ 
+-    private fun showInputMethodPicker() {
+-        fcitx.launchOnReady {
+-            service.lifecycleScope.launch {
+-                service.showDialog(InputMethodPickerDialog.build(it, service, context))
+-            }
+-        }
+-    }
++    // Rime is the only engine here, so the choice is between keyboard apps
++    private fun showInputMethodPicker() = InputMethodUtil.showPicker()
+ 
+     val listener by lazy {
+         KeyActionListener { action, _ ->
+@@ -170,9 +174,20 @@ class CommonKeyActionListener :
+                         windowManager.attachWindow(key)
+                     }
+                 }
++                is SpaceReleaseAction -> voice.onHoldEnd(action.cancelled)
++                is SegmentAction -> if (!preeditState.isEmpty) service.postFcitxJob {
++                    sendKey(KeySym(FcitxKeyMapping.FcitxKey_apostrophe), KeyStates.Virtual)
++                }
++                is ToggleAsciiAction -> service.postFcitxJob {
++                    // a lone Shift tap is Rime's own language switch
++                    val shift = KeySym(FcitxKeyMapping.FcitxKey_Shift_L)
++                    sendKey(shift, KeyStates.Virtual)
++                    sendKey(shift, KeyStates(KeyState.Virtual, KeyState.Shift), up = true)
++                }
+                 is SpaceLongPressAction -> {
+                     when (spaceKeyLongPressBehavior) {
+                         SpaceLongPressBehavior.None -> {}
++                        SpaceLongPressBehavior.Voice -> voice.onHoldStart()
+                         SpaceLongPressBehavior.Enumerate -> service.postFcitxJob {
+                             enumerateIme()
+                         }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyAction.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyAction.kt
+index 192cfba..acf517a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyAction.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyAction.kt
+@@ -40,4 +40,12 @@ sealed class KeyAction {
+     data class PickerSwitchAction(val key: PickerWindow.Key? = null) : KeyAction()
+ 
+     data object SpaceLongPressAction : KeyAction()
++
++    data class SpaceReleaseAction(val cancelled: Boolean) : KeyAction()
++
++    /** Separates syllables while composing, e.g. xi'an */
++    data object SegmentAction : KeyAction()
++
++    /** Switches Rime between Chinese and direct Latin input */
++    data object ToggleAsciiAction : KeyAction()
+ }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
+index c331341..ca63527 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
+@@ -26,7 +26,7 @@ class SymbolKey(
+ ) : KeyDef(
+     Appearance.Text(
+         displayText = symbol,
+-        textSize = 23f,
++        textSize = 15f,
+         percentWidth = percentWidth,
+         variant = variant
+     ),
+@@ -48,7 +48,7 @@ class AlphabetKey(
+     Appearance.AltText(
+         displayText = character,
+         altText = punctuation,
+-        textSize = 23f,
++        textSize = 18f,
+         variant = variant
+     ),
+     setOf(
+@@ -98,7 +98,7 @@ class CapsKey : KeyDef(
+         src = R.drawable.ic_capslock_none,
+         viewId = R.id.button_caps,
+         percentWidth = 0.15f,
+-        variant = Variant.Alternative
++        variant = Variant.Accent
+     ),
+     setOf(
+         Behavior.Press(KeyAction.CapsAction(false)),
+@@ -111,23 +111,24 @@ class LayoutSwitchKey(
+     displayText: String,
+     val to: String = "",
+     percentWidth: Float = 0.15f,
+-    variant: Variant = Variant.Alternative
++    variant: Variant = Variant.Accent,
++    longPress: KeyAction? = null
+ ) : KeyDef(
+     Appearance.Text(
+         displayText,
+-        textSize = 16f,
+-        textStyle = Typeface.BOLD,
++        textSize = 18f,
+         percentWidth = percentWidth,
+         variant = variant
+     ),
+-    setOf(
+-        Behavior.Press(KeyAction.LayoutSwitchAction(to))
++    setOfNotNull(
++        Behavior.Press(KeyAction.LayoutSwitchAction(to)),
++        longPress?.let { Behavior.LongPress(it) }
+     )
+ )
+ 
+ class BackspaceKey(
+     percentWidth: Float = 0.15f,
+-    variant: Variant = Variant.Alternative
++    variant: Variant = Variant.Accent
+ ) : KeyDef(
+     Appearance.Image(
+         src = R.drawable.ic_baseline_backspace_24,
+@@ -192,6 +193,34 @@ class CommaKey(
+     )
+ )
+ 
++class SegmentKey : KeyDef(
++    Appearance.Text(
++        displayText = "分词",
++        textSize = 15f,
++        percentWidth = 0.15f,
++        variant = Variant.Accent,
++        viewId = R.id.button_segment
++    ),
++    setOf(
++        Behavior.Press(KeyAction.SegmentAction),
++        Behavior.LongPress(KeyAction.CapsAction(false))
++    )
++)
++
++class AsciiModeKey : KeyDef(
++    Appearance.Text(
++        displayText = "中",
++        textSize = 17f,
++        percentWidth = 0.1215f,
++        variant = Variant.Accent,
++        viewId = R.id.button_lang
++    ),
++    setOf(
++        Behavior.Press(KeyAction.ToggleAsciiAction),
++        Behavior.LongPress(KeyAction.ShowInputMethodPickerAction)
++    )
++)
++
+ class LanguageKey : KeyDef(
+     Appearance.Image(
+         src = R.drawable.ic_baseline_language_24,
+@@ -205,13 +234,11 @@ class LanguageKey : KeyDef(
+ )
+ 
+ class SpaceKey : KeyDef(
+-    Appearance.Text(
+-        displayText = " ",
+-        textSize = 13f,
++    Appearance.Image(
++        src = R.drawable.ic_space_voice,
+         percentWidth = 0f,
+         border = Border.Special,
+-        viewId = R.id.button_space,
+-        soundEffect = InputFeedbacks.SoundEffect.SpaceBar
++        viewId = R.id.button_space
+     ),
+     setOf(
+         Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_space))),
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
+index 9bfc478..e8ca9d2 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
+@@ -10,7 +10,6 @@ import android.content.res.ColorStateList
+ import android.content.res.Configuration
+ import android.graphics.Color
+ import android.graphics.Rect
+-import android.graphics.Typeface
+ import android.graphics.drawable.ColorDrawable
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.InsetDrawable
+@@ -285,13 +284,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+         isClickable = false
+         isFocusable = false
+         // TODO hardcoded alt text size
+-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 10.666667f)
+-        setTypeface(typeface, Typeface.BOLD)
++        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 9f)
+         text = def.altText
+         textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+         setTextColor(
+             when (def.variant) {
+-                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
++                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.candidateCommentColor
+                 Variant.Accent -> theme.accentKeyTextColor
+             }
+         )
+@@ -324,6 +322,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+         }
+     }
+ 
++    private fun applyTopAltTextPosition() {
++        altText.visibility = View.VISIBLE
++        altText.updateLayoutParams<ConstraintLayout.LayoutParams> {
++            // reset
++            bottomToBottom = unset; bottomMargin = 0
++            rightMargin = 0
++            // set
++            leftToLeft = parentId
++            rightToRight = parentId
++            topToTop = parentId; topMargin = vMargin
++        }
++        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
++            // reset
++            bottomToTop = unset
++            // set
++            topToTop = parentId; topMargin = 0
++            bottomToBottom = parentId
++        }
++    }
++
+     private fun applyBottomAltTextPosition() {
+         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+             // reset
+@@ -362,6 +380,10 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+                 Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
+                 else -> applyBottomAltTextPosition()
+             }
++            PunctuationPosition.Top -> when (orientation) {
++                Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
++                else -> applyTopAltTextPosition()
++            }
+             PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
+             PunctuationPosition.None -> applyNoAltTextPosition()
+         }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
+index adea1fc..e598875 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
+@@ -9,6 +9,7 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceEnum
+ 
+ enum class SpaceLongPressBehavior(override val stringRes: Int) : ManagedPreferenceEnum {
+     None(R.string.space_behavior_none),
++    Voice(R.string.space_behavior_voice),
+     Enumerate(R.string.space_behavior_enumerate),
+     ToggleActivate(R.string.space_behavior_activate),
+     ShowPicker(R.string.space_behavior_picker);
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/TextKeyboard.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/TextKeyboard.kt
+index 368cf6c..62807b1 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/TextKeyboard.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/TextKeyboard.kt
+@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.core.KeyStates
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+ import org.fcitx.fcitx5.android.data.theme.Theme
++import org.fcitx.fcitx5.android.input.picker.PickerWindow
+ import org.fcitx.fcitx5.android.input.popup.PopupAction
+ import splitties.views.imageResource
+ 
+@@ -30,6 +31,7 @@ class TextKeyboard(
+     companion object {
+         const val Name = "Text"
+ 
++        // Key order and symbols follow the common Chinese phone layout (iFlytek, 26 keys).
+         val Layout: List<List<KeyDef>> = listOf(
+             listOf(
+                 AlphabetKey("Q", "1"),
+@@ -44,43 +46,55 @@ class TextKeyboard(
+                 AlphabetKey("P", "0")
+             ),
+             listOf(
+-                AlphabetKey("A", "@"),
+-                AlphabetKey("S", "*"),
+-                AlphabetKey("D", "+"),
+-                AlphabetKey("F", "-"),
+-                AlphabetKey("G", "="),
+-                AlphabetKey("H", "/"),
+-                AlphabetKey("J", "#"),
+-                AlphabetKey("K", "("),
+-                AlphabetKey("L", ")")
++                AlphabetKey("A", "~"),
++                AlphabetKey("S", "！"),
++                AlphabetKey("D", "@"),
++                AlphabetKey("F", "/"),
++                AlphabetKey("G", "%"),
++                AlphabetKey("H", "“"),
++                AlphabetKey("J", "”"),
++                AlphabetKey("K", "*"),
++                AlphabetKey("L", "？")
+             ),
+             listOf(
++                SegmentKey(),
+                 CapsKey(),
+-                AlphabetKey("Z", "'"),
+-                AlphabetKey("X", ":"),
+-                AlphabetKey("C", "\""),
+-                AlphabetKey("V", "?"),
+-                AlphabetKey("B", "!"),
+-                AlphabetKey("N", "~"),
+-                AlphabetKey("M", "\\"),
++                AlphabetKey("Z", "（"),
++                AlphabetKey("X", "）"),
++                AlphabetKey("C", "-"),
++                AlphabetKey("V", "_"),
++                AlphabetKey("B", "："),
++                AlphabetKey("N", "；"),
++                AlphabetKey("M", "、"),
+                 BackspaceKey()
+             ),
+             listOf(
+-                LayoutSwitchKey("?123", ""),
+-                CommaKey(0.1f, KeyDef.Appearance.Variant.Alternative),
+-                LanguageKey(),
++                LayoutSwitchKey(
++                    "符", PickerWindow.Key.Symbol.name, 0.142f,
++                    longPress = KeyAction.ShowInputMethodPickerAction
++                ),
++                LayoutSwitchKey("123", NumberKeyboard.Name, 0.1215f),
++                SymbolKey(","),
+                 SpaceKey(),
+-                SymbolKey(".", 0.1f, KeyDef.Appearance.Variant.Alternative),
+-                ReturnKey()
++                SymbolKey("."),
++                AsciiModeKey(),
++                ReturnKey(0.142f)
+             )
+         )
++
++        // Rime itself turns these two into Chinese punctuation; the labels say so.
++        private val ChineseLabels = mapOf("," to "，", "." to "。")
++
++        private val LatinSymbols = mapOf(
++            "！" to "!", "“" to "\"", "”" to "\"", "？" to "?", "（" to "(", "）" to ")",
++            "：" to ":", "；" to ";", "、" to "\\"
++        )
+     }
+ 
++    val segment: TextKeyView by lazy { findViewById(R.id.button_segment) }
+     val caps: ImageKeyView by lazy { findViewById(R.id.button_caps) }
+     val backspace: ImageKeyView by lazy { findViewById(R.id.button_backspace) }
+-    val quickphrase: ImageKeyView by lazy { findViewById(R.id.button_quickphrase) }
+-    val lang: ImageKeyView by lazy { findViewById(R.id.button_lang) }
+-    val space: TextKeyView by lazy { findViewById(R.id.button_space) }
++    val lang: TextKeyView by lazy { findViewById(R.id.button_lang) }
+     val `return`: ImageKeyView by lazy { findViewById(R.id.button_return) }
+ 
+     private val showLangSwitchKey = AppPrefs.getInstance().keyboard.showLangSwitchKey
+@@ -93,6 +107,10 @@ class TextKeyboard(
+     private val keepLettersUppercase by AppPrefs.getInstance().keyboard.keepLettersUppercase
+ 
+     init {
++        // the third row keeps the letter grid and leaves a wider gap beside its outer keys
++        segment.layoutMarginRight = 0.055f
++        caps.layoutMarginRight = 0.055f
++        backspace.layoutMarginLeft = 0.055f
+         updateLangSwitchKey(showLangSwitchKey.getValue())
+         showLangSwitchKey.registerOnChangeListener(showLangSwitchKeyListener)
+     }
+@@ -110,12 +128,19 @@ class TextKeyboard(
+         }
+     }
+ 
+-    private var punctuationMapping: Map<String, String> = mapOf()
++    private var chinese = true
++    private val punctuationMapping get() = if (chinese) ChineseLabels else LatinSymbols
+     private fun transformPunctuation(p: String) = punctuationMapping.getOrDefault(p, p)
+ 
+     override fun onAction(action: KeyAction, source: KeyActionListener.Source) {
+         var transformed = action
+         when (action) {
++            // Enter exactly the symbol shown on the key. As a key event Rime could take it as a
++            // candidate number or a paging key.
++            is KeyAction.FcitxKeyAction if action.act.length == 1 &&
++                    action.act[0].lowercaseChar() !in 'a'..'z' && action.act !in ChineseLabels -> {
++                transformed = KeyAction.CommitAction(transformPunctuation(action.act))
++            }
+             is KeyAction.FcitxKeyAction -> when (source) {
+                 KeyActionListener.Source.Keyboard -> {
+                     when (capsState) {
+@@ -160,15 +185,15 @@ class TextKeyboard(
+     }
+ 
+     override fun onPunctuationUpdate(mapping: Map<String, String>) {
+-        punctuationMapping = mapping
+-        updatePunctuationKeys()
++        // labels follow the Chinese/Latin state instead, see onInputMethodUpdate
+     }
+ 
+     override fun onInputMethodUpdate(ime: InputMethodEntry) {
+-        space.mainText.text = buildString {
+-            append(ime.displayName)
+-            ime.subMode.run { label.ifEmpty { name.ifEmpty { null } } }?.let { append(" ($it)") }
+-        }
++        chinese = ime.uniqueName == "rime" && ime.subMode.label != "A"
++        lang.mainText.text = if (chinese) "中" else "英"
++        updateCapsButtonIcon()
++        updateAlphabetKeys()
++        updatePunctuationKeys()
+         if (capsState != CapsState.None) {
+             switchCapsState()
+         }
+@@ -220,6 +245,10 @@ class TextKeyboard(
+     }
+ 
+     private fun updateCapsButtonIcon() {
++        // Chinese needs a syllable separator more than Shift; holding it still gives one capital
++        val showSegment = chinese && capsState == CapsState.None
++        segment.visibility = if (showSegment) View.VISIBLE else View.GONE
++        caps.visibility = if (showSegment) View.GONE else View.VISIBLE
+         caps.img.apply {
+             imageResource = when (capsState) {
+                 CapsState.None -> R.drawable.ic_capslock_none
+@@ -235,10 +264,10 @@ class TextKeyboard(
+ 
+     private fun updateAlphabetKeys() {
+         textKeys.forEach {
+-            if (it.def !is KeyDef.Appearance.AltText) return
++            if (it.def !is KeyDef.Appearance.AltText) return@forEach
+             it.mainText.text = it.def.displayText.let { str ->
+                 if (str.length != 1 || !str[0].isLetter()) return@forEach
+-                if (keepLettersUppercase) str.uppercase() else transformAlphabet(str)
++                if (keepLettersUppercase && chinese) str.uppercase() else transformAlphabet(str)
+             }
+         }
+     }
+@@ -251,7 +280,7 @@ class TextKeyboard(
+             } else {
+                 it.def as KeyDef.Appearance.Text
+                 it.mainText.text = it.def.displayText.let { str ->
+-                    if (str[0].run { isLetter() || isWhitespace() }) return@forEach
++                    if (str !in ChineseLabels) return@forEach
+                     transformPunctuation(str)
+                 }
+             }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt
+new file mode 100644
+index 0000000..75cdfcb
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt
+@@ -0,0 +1,105 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ * SPDX-FileCopyrightText: Copyright 2026 Rime Flow Contributors
++ */
++package org.fcitx.fcitx5.android.input.picker
++
++import org.fcitx.fcitx5.android.input.picker.PickerData.Category
++
++/**
++ * Letters of other languages and further symbols, shown after the original categories.
++ * Every code point is one key; line breaks are only for reading.
++ */
++object FlowSymbols {
++
++    private fun keys(symbols: String): Array<String> {
++        val points = symbols.filterNot { it.isWhitespace() }.codePoints().toArray()
++        return Array(points.size) { String(Character.toChars(points[it])) }
++    }
++
++    private val more = mapOf(
++        "±" to """
++            ≌′″∯∭∰⊥∽⊙⌒⊿
++        """,
++        "①" to """
++            ⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⒈⒉⒊⒋⒌⒍⒎⒏⒐⒑⒒⒓⒔⒕⒖⒗⒘⒙⒚⒛⑽⑾⑿⒀⒁⒂⒃⒄⒅⒆
++            ⒇㊀㊁㊂㊃㊄㊅㊆㊇㊈㊉㊤㊥㊦㊧㊨
++        """,
++        "◇" to """
++            ♩♪♫♬♭♮♯☀☼☽☾☁☂☃♨☎✉✍✎✈✂⚙⚿☑☒⌫⌘⌥⏎☜☝☞☚☟☛☠☹☺☻♻
++            ♲☯☰☱☲☳☴☵☶☷⛩⚹⚝۞◎▪▸◂▴▾◲▢▣⇦⇧⇨⇩⇪⇤⇥‖ϟღ⿰⿱⿲⿳⿴⿵⿶
++            ⿷⿸⿹⿺⿻
++        """,
++    )
++
++    private val added = listOf(
++        // Units and currency
++        Category("℃") to """
++            ℃℉㎡㎥㎜㎝㎞㎎㎏㎖㏄㏎㏑㏒㏕㏂㏘℡℅
++            ₿฿₩₫₱₹₽₺₴₦₪₠￡￠
++            ⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ˣⁿ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₓₙ¼¾
++        """,
++        // Greek
++        Category("αβ") to """
++            αβγδεζηθικλμνξοπρσςτυφχψω
++            ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ
++        """,
++        // Pinyin with tones, zhuyin
++        Category("āǎ") to """
++            āáǎàōóǒòēéěèīíǐìūúǔùǖǘǚǜüêńňǹ
++            ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦㄧㄨㄩˉˊˇ
++            ˋ˙
++        """,
++        // Latin letters of European languages, by base letter
++        Category("àé") to """
++            àáâãäåāăąæçćĉċčďđðèéêëēĕėęěĝğġģĥħìíîïĩīĭ
++            įĳıĵķĺļľłñńņňŋòóôõöōŏőœøŕŗřśŝşšșßţťțŧþùú
++            ûüũūŭůűųŵýÿŷźżž
++            ÀÁÂÃÄÅĀĂĄÆÇĆĈĊČĎĐÐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦİÌÍÎÏĨĪ
++            ĬĮĲĴĶĹĻĽŁÑŃŅŇŊÒÓÔÕÖŌŎŐŒØŔŖŘŚŜŞŠȘẞŢŤȚŦÞÙÚ
++            ÛÜŨŪŬŮŰŲŴÝŸŶŹŻŽ
++        """,
++        // International phonetic alphabet
++        Category("ə") to """
++            iɪeɛæaɑɒɔoʊuʌəɜɚɝɐøœɶyʏɨʉɯɤɵɘ
++            pbtdkɡʔmnŋɲɳɴfvθðszʃʒʂʐɕʑçʝxɣχʁħʕhɦɹrɾʀɻ
++            jɥwʍlɫɬɭʎʟ
++            ˈˌːˑ˥˦˧˨˩
++        """,
++        // Japanese kana
++        Category("あ") to """
++            あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらり
++            るれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽぁぃぅぇぉっゃゅょ
++            ゎ
++            アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリ
++            ルレロワヲンガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポァィゥェォッャュョ
++            ヮヴヵヶー
++        """,
++        // Korean letters
++        Category("ㄱㅏ") to """
++            ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㄲㄸㅃㅆㅉㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅒㅔㅖㅘㅙㅚㅝㅞㅟㅢ
++            ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ
++            ㉠㉡㉢㉣㉤㉥㉦㉧㉨㉩㉪㉫㉬㉭㉮㉯㉰㉱㉲㉳㉴㉵㉶㉷㉸㉹㉺㉻
++            ㈀㈁㈂㈃㈄㈅㈆㈇㈈㈉㈊㈋㈌㈍㈎㈏㈐㈑㈒㈓㈔㈕㈖㈗㈘㈙㈚㈛㈜
++        """,
++        // Russian
++        Category("Яж") to """
++            абвгдеёжзийклмнопрстуфхцчшщъыьэюя
++            АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ
++        """,
++        // Script letters
++        Category("𝒜𝒷") to """
++            𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩
++            𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵
++        """,
++    )
++
++    val All: List<Pair<Category, Array<String>>> by lazy {
++        val greek = 'Α'..'ω'
++        PickerData.Symbol.map { (category, symbols) ->
++            // Greek has a category of its own now
++            val kept = symbols.filterNot { it.length == 1 && it[0] in greek && it != "π" }
++            category to (kept + keys(more[category.label].orEmpty())).distinct().toTypedArray()
++        } + added.map { (category, symbols) -> category to keys(symbols) }
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
+index 248fbb1..2d32d95 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
+@@ -6,7 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
+ 
+ import android.annotation.SuppressLint
+ import android.content.Context
++import android.view.View
+ import androidx.constraintlayout.widget.ConstraintLayout
++import androidx.recyclerview.widget.RecyclerView
+ import androidx.viewpager2.widget.ViewPager2
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.theme.Theme
+@@ -24,20 +26,11 @@ import splitties.views.dsl.core.view
+ import splitties.views.imageResource
+ 
+ @SuppressLint("ViewConstructor")
+-class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
++class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef, vertical: Boolean) :
+     ConstraintLayout(context) {
+ 
+-    class Keyboard(context: Context, theme: Theme, switchKey: KeyDef) : BaseKeyboard(
+-        context, theme, listOf(
+-            listOf(
+-                LayoutSwitchKey("ABC", TextKeyboard.Name),
+-                PunctuationKey(","),
+-                switchKey,
+-                SpaceKey(),
+-                PunctuationKey("."),
+-                ReturnKey()
+-            )
+-        )
++    class Keyboard(context: Context, theme: Theme, keys: List<KeyDef>) : BaseKeyboard(
++        context, theme, listOf(keys)
+     ) {
+ 
+         class PunctuationKey(val symbol: String) : KeyDef(
+@@ -59,29 +52,59 @@ class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
+         }
+     }
+ 
+-    val embeddedKeyboard = Keyboard(context, theme, switchKey)
++    val embeddedKeyboard = Keyboard(
++        context, theme,
++        if (vertical) listOf(
++            LayoutSwitchKey("ABC", TextKeyboard.Name),
++            switchKey,
++            SpaceKey(),
++            BackspaceKey(),
++            ReturnKey()
++        ) else listOf(
++            LayoutSwitchKey("ABC", TextKeyboard.Name),
++            Keyboard.PunctuationKey(","),
++            switchKey,
++            SpaceKey(),
++            Keyboard.PunctuationKey("."),
++            ReturnKey()
++        )
++    )
++
++    /** turns whole pages sideways; null when [list] is used */
++    val pager = if (vertical) null else view(::ViewPager2) { }
+ 
+-    val pager = view(::ViewPager2) { }
++    /** scrolls rows vertically; null when [pager] is used */
++    val list = if (vertical) view(::RecyclerView) { itemAnimator = null } else null
++
++    private val content: View = pager ?: list!!
++
++    /** whether a swipe moves the content; off while a popup keyboard follows the finger */
++    var scrollEnabled = true
++        set(value) {
++            field = value
++            pager?.isUserInputEnabled = value
++            list?.requestDisallowInterceptTouchEvent(!value)
++        }
+ 
+     val tabsUi = PickerTabsUi(context, theme)
+ 
+     val paginationUi = PickerPaginationUi(context, theme)
+ 
+     init {
+-        add(pager, lParams {
++        add(content, lParams {
+             topOfParent()
+             centerHorizontally()
+             above(embeddedKeyboard)
+         })
+         add(embeddedKeyboard, lParams {
+-            below(pager)
++            below(content)
+             centerHorizontally()
+             bottomOfParent()
+             matchConstraintPercentHeight = 0.25f
+         })
+-        add(paginationUi.root, lParams(matchConstraints, dp(2)) {
++        if (!vertical) add(paginationUi.root, lParams(matchConstraints, dp(2)) {
+             centerHorizontally()
+-            below(pager, dp(-1))
++            below(content, dp(-1))
+         })
+     }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
+index b1a0f3e..25247e9 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
+@@ -59,16 +59,20 @@ class PickerPageUi(
+         val rowCount: Int,
+         val textSize: Float,
+         val autoScale: Boolean,
+-        val showBackspace: Boolean
++        val showBackspace: Boolean,
++        val rowHeightDp: Int = 0
+     ) {
+         // symbol: 10/10/8, backspace on bottom right
+         High(28, 10, 3, 19f, false, true),
+ 
+-        // emoji: 7/7/6, backspace on bottom right
+-        Medium(20, 7, 3, 23.7f, false, true),
++        // emoji: rows of 8 in one vertical list
++        Medium(8, 8, 1, 25f, false, false, rowHeightDp = 40),
+ 
+-        // emoticon: 4/4/4, no backspace
+-        Low(12, 4, 3, 19f, true, false)
++        // emoticon: rows of 4 in one vertical list
++        Low(4, 4, 1, 19f, true, false, rowHeightDp = 44);
++
++        /** pages are single rows that scroll vertically, instead of screens that turn sideways */
++        val vertical get() = rowHeightDp > 0
+     }
+ 
+     private val popupOnKeyPress by AppPrefs.getInstance().keyboard.popupOnKeyPress
+@@ -96,7 +100,7 @@ class PickerPageUi(
+ 
+     private val backspaceAppearance = Appearance.Image(
+         src = R.drawable.ic_baseline_backspace_24,
+-        variant = Variant.Alternative,
++        variant = Variant.Accent,
+         border = if (bordered) Border.On else Border.Off,
+         viewId = R.id.button_backspace
+     )
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
+index 2966da4..4fccd95 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
+@@ -11,6 +11,7 @@ import org.fcitx.fcitx5.android.data.RecentlyUsed
+ import org.fcitx.fcitx5.android.data.theme.Theme
+ import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
+ import org.fcitx.fcitx5.android.input.popup.PopupActionListener
++import splitties.dimensions.dp
+ 
+ class PickerPagesAdapter(
+     val theme: Theme,
+@@ -25,17 +26,20 @@ class PickerPagesAdapter(
+ 
+     class ViewHolder(val ui: PickerPageUi) : RecyclerView.ViewHolder(ui.root)
+ 
++    /** two rows when rows scroll vertically, otherwise one screen */
++    private val recentPages = if (density.vertical) 0..1 else 0..0
++
+     /**
+      * list<`Category` to `[start, end]`>, starting with empty "RecentlyUsed" category
+      */
+     private val categories: MutableList<Pair<PickerData.Category, IntRange>> = mutableListOf(
+-        PickerData.RecentlyUsedCategory to IntRange(0, 0)
++        PickerData.RecentlyUsedCategory to recentPages
+     )
+ 
+     /**
+      * list<page of symbols>, starting with empty "RecentlyUsed" page
+      */
+-    private val pages: MutableList<List<String>> = mutableListOf(listOf())
++    private val pages: MutableList<List<String>> = recentPages.map { emptyList<String>() }.toMutableList()
+ 
+     private fun buildCategories(data: List<Pair<PickerData.Category, Array<String>>>) {
+         data.forEach { (cat, arr) ->
+@@ -53,10 +57,10 @@ class PickerPagesAdapter(
+     private fun rebuildCategories() {
+         categories.clear()
+         // empty "RecentlyUsed" category
+-        categories.add(PickerData.RecentlyUsedCategory to IntRange(0, 0))
++        categories.add(PickerData.RecentlyUsedCategory to recentPages)
+         pages.clear()
+         // empty "RecentlyUsed" page
+-        pages.add(emptyList())
++        recentPages.forEach { _ -> pages.add(emptyList()) }
+         buildCategories(rawData)
+     }
+ 
+@@ -69,10 +73,13 @@ class PickerPagesAdapter(
+             lastInvalidateKey = newKey
+             rebuildCategories()
+             notifyDataSetChanged()
++        } else if (density.vertical) {
++            // rows stay bound while the list is on screen, so that keys do not move under a finger
++            notifyItemRangeChanged(recentPages.first, recentPages.count())
+         }
+     }
+ 
+-    private val recentlyUsed = RecentlyUsed(recentlyUsedFileName, density.pageSize)
++    private val recentlyUsed = RecentlyUsed(recentlyUsedFileName, density.pageSize * recentPages.count())
+ 
+     fun insertRecent(text: String) {
+         if (text.length == 1 && text[0].code.let { it in Digit || it in FullWidthDigit }) return
+@@ -98,13 +105,20 @@ class PickerPagesAdapter(
+     override fun getItemCount() = pages.size
+ 
+     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+-        return ViewHolder(PickerPageUi(parent.context, theme, density, bordered))
++        val ui = PickerPageUi(parent.context, theme, density, bordered)
++        if (density.vertical) {
++            ui.root.layoutParams = RecyclerView.LayoutParams(
++                RecyclerView.LayoutParams.MATCH_PARENT,
++                parent.context.dp(density.rowHeightDp)
++            )
++        }
++        return ViewHolder(ui)
+     }
+ 
+     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+-        if (position == 0) {
++        if (position in recentPages) {
+             // RecentlyUsed content should be displayed as-is, without popups
+-            holder.ui.setItems(recentlyUsed.items)
++            holder.ui.setItems(recentlyUsed.items.drop(position * density.pageSize))
+         } else {
+             holder.ui.setItems(pages[position], policy)
+         }
+@@ -112,7 +126,7 @@ class PickerPagesAdapter(
+ 
+     override fun onViewAttachedToWindow(holder: ViewHolder) {
+         holder.ui.keyActionListener = keyActionListener
+-        holder.ui.popupActionListener = if (holder.bindingAdapterPosition == 0) {
++        holder.ui.popupActionListener = if (holder.bindingAdapterPosition in recentPages) {
+             // prevent popup on RecentlyUsed page
+             null
+         } else {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
+index 957634b..1c4add5 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
+@@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
+ 
+ import android.content.Context
+ import android.graphics.Typeface
++import android.view.ViewGroup
++import android.widget.HorizontalScrollView
++import android.widget.LinearLayout
+ import androidx.annotation.DrawableRes
+ import androidx.core.view.isVisible
+ import org.fcitx.fcitx5.android.data.theme.Theme
+@@ -15,19 +18,14 @@ import org.fcitx.fcitx5.android.utils.alpha
+ import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
+ import org.fcitx.fcitx5.android.utils.rippleDrawable
+ import splitties.resources.drawable
+-import splitties.views.dsl.constraintlayout.after
+-import splitties.views.dsl.constraintlayout.before
+-import splitties.views.dsl.constraintlayout.centerVertically
+-import splitties.views.dsl.constraintlayout.constraintLayout
+-import splitties.views.dsl.constraintlayout.endOfParent
+-import splitties.views.dsl.constraintlayout.lParams
+-import splitties.views.dsl.constraintlayout.startOfParent
+ import splitties.views.dsl.core.Ui
+ import splitties.views.dsl.core.add
+ import splitties.views.dsl.core.imageView
+ import splitties.views.dsl.core.lParams
++import splitties.views.dsl.core.matchParent
+ import splitties.views.dsl.core.textView
+ import splitties.views.dsl.core.view
++import splitties.views.dsl.core.wrapContent
+ import splitties.views.gravityCenter
+ import splitties.views.imageDrawable
+ 
+@@ -93,10 +91,28 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+ 
+     private var onTabClick: (TabUi.(Int) -> Unit)? = null
+ 
+-    override val root = constraintLayout { }
++    /** more tabs than this scroll sideways, with the next one half visible as a hint */
++    private val maxFixedTabs = 11
++    private val scrollingTabsPerScreen = 7.5f
++
++    private val strip = LinearLayout(ctx)
++
++    override val root = object : HorizontalScrollView(ctx) {
++        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
++            val width = MeasureSpec.getSize(widthMeasureSpec)
++            val perScreen =
++                if (tabs.size > maxFixedTabs) scrollingTabsPerScreen else tabs.size.toFloat()
++            tabs.forEach { it.root.layoutParams.width = (width / perScreen).toInt() }
++            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
++        }
++    }.apply {
++        isHorizontalScrollBarEnabled = false
++        isFillViewport = true
++        addView(strip, ViewGroup.LayoutParams(wrapContent, matchParent))
++    }
+ 
+     fun setTabs(categories: List<PickerData.Category>) {
+-        tabs.forEach { root.removeView(it.root) }
++        strip.removeAllViews()
+         selected = -1
+         tabs = Array(categories.size) {
+             val category = categories[it]
+@@ -107,13 +123,7 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+                 setActive(false)
+             }
+         }
+-        tabs.forEachIndexed { i, tabUi ->
+-            root.add(tabUi.root, root.lParams {
+-                centerVertically()
+-                if (i == 0) startOfParent() else after(tabs[i - 1].root)
+-                if (i == tabs.size - 1) endOfParent() else before(tabs[i + 1].root)
+-            })
+-        }
++        tabs.forEach { strip.addView(it.root, LinearLayout.LayoutParams(0, root.matchParent)) }
+     }
+ 
+     fun activateTab(index: Int) {
+@@ -121,8 +131,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+         if (selected >= 0) {
+             tabs[selected].setActive(false)
+         }
+-        tabs[index].setActive(true)
++        val tab = tabs[index]
++        tab.setActive(true)
+         selected = index
++        // keep the neighbours reachable, too
++        root.post {
++            root.smoothScrollTo(tab.root.left - (root.width - tab.root.width) / 2, 0)
++        }
+     }
+ 
+     private fun onTabClick(tabUi: TabUi) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
+index 20ccfba..944054b 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
+@@ -5,6 +5,8 @@
+ package org.fcitx.fcitx5.android.input.picker
+ 
+ import androidx.core.content.ContextCompat
++import androidx.recyclerview.widget.LinearLayoutManager
++import androidx.recyclerview.widget.RecyclerView
+ import androidx.transition.Transition
+ import androidx.viewpager2.widget.ViewPager2
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
+@@ -90,11 +92,11 @@ class PickerWindow(
+                 }
+                 is PopupAction.ShowKeyboardAction -> {
+                     // prevent ViewPager from consuming swipe gesture when popup keyboard shown
+-                    pickerLayout.pager.isUserInputEnabled = false
++                    pickerLayout.scrollEnabled = false
+                 }
+                 is PopupAction.DismissAction -> {
+                     // restore ViewPager scrolling
+-                    pickerLayout.pager.isUserInputEnabled = true
++                    pickerLayout.scrollEnabled = true
+                 }
+                 else -> {}
+             }
+@@ -102,7 +104,7 @@ class PickerWindow(
+         }
+     }
+ 
+-    override fun onCreateView() = PickerLayout(context, theme, switchKey).apply {
++    override fun onCreateView() = PickerLayout(context, theme, switchKey, density.vertical).apply {
+         pickerLayout = this
+         val bordered = followKeyBorder && keyBorder
+         pickerPagesAdapter = PickerPagesAdapter(
+@@ -112,10 +114,30 @@ class PickerWindow(
+         tabsUi.apply {
+             setTabs(pickerPagesAdapter.getCategoryList())
+             setOnTabClickListener { i ->
+-                pager.setCurrentItem(pickerPagesAdapter.getRangeOfCategoryIndex(i).first, false)
++                val first = pickerPagesAdapter.getRangeOfCategoryIndex(i).first
++                pager?.setCurrentItem(first, false)
++                list?.apply {
++                    stopScroll()
++                    (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(first, 0)
++                }
+             }
+         }
+-        pager.apply {
++        list?.apply {
++            val rows = LinearLayoutManager(context)
++            layoutManager = rows
++            adapter = pickerPagesAdapter
++            rows.scrollToPositionWithOffset(pickerPagesAdapter.getRangeOfCategoryIndex(1).first, 0)
++            tabsUi.activateTab(1)
++            addOnScrollListener(object : RecyclerView.OnScrollListener() {
++                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
++                    val top = rows.findFirstVisibleItemPosition()
++                    if (top == RecyclerView.NO_POSITION) return
++                    tabsUi.activateTab(pickerPagesAdapter.getCategoryIndexOfPage(top))
++                    if (dy != 0) popup.dismissAll()
++                }
++            })
++        }
++        pager?.apply {
+             adapter = pickerPagesAdapter
+             // show first symbol category by default, rather than recently used
+             val range = pickerPagesAdapter.getRangeOfCategoryIndex(1)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
+index 61067dd..d075a44 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
+@@ -12,7 +12,7 @@ import org.fcitx.fcitx5.android.input.keyboard.TextPickerSwitchKey
+ 
+ fun symbolPicker(): PickerWindow = PickerWindow(
+     key = PickerWindow.Key.Symbol,
+-    data = PickerData.Symbol,
++    data = FlowSymbols.All,
+     density = PickerPageUi.Density.High,
+     switchKey = ImageLayoutSwitchKey(R.drawable.ic_number_pad, NumberKeyboard.Name)
+ )
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt
+index ac8fb7e..30aed19 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt
+@@ -22,22 +22,22 @@ val PopupPreset: Map<String, Array<String>> = hashMapOf(
+     "i" to arrayOf("8", "I", "î", "ï", "ī", "í", "ǐ", "ì", "į", "ı"),
+     "o" to arrayOf("9", "O", "ô", "ö", "ō", "ó", "ǒ", "ò", "œ", "ø", "õ"),
+     "p" to arrayOf("0", "P"),
+-    "a" to arrayOf("@", "A", "â", "ä", "ā", "á", "ǎ", "à", "æ", "ã", "å", "ą"),
+-    "s" to arrayOf("*", "S", "ß", "ś", "š", "ş"),
+-    "d" to arrayOf("+", "D", "ð"),
+-    "f" to arrayOf("-", "F"),
+-    "g" to arrayOf("=", "G", "ğ"),
+-    "h" to arrayOf("/", "H"),
+-    "j" to arrayOf("#", "J"),
+-    "k" to arrayOf("(", "K", "[", "{"),
+-    "l" to arrayOf(")", "L", "]", "}", "ł"),
+-    "z" to arrayOf("'", "Z", "`", "ž", "ź", "ż"),
+-    "x" to arrayOf(":", "X", "×"),
+-    "c" to arrayOf("\"", "C", "ç", "ć", "č"),
+-    "v" to arrayOf("?", "V", "¿", "ü", "ǖ", "ǘ", "ǚ", "ǜ"),
+-    "b" to arrayOf("!", "B", "¡"),
+-    "n" to arrayOf("~", "N", "ñ", "ń"),
+-    "m" to arrayOf("\\", "M"),
++    "a" to arrayOf("~", "A", "â", "ä", "ā", "á", "ǎ", "à", "æ", "ã", "å", "ą"),
++    "s" to arrayOf("！", "S", "ß", "ś", "š", "ş"),
++    "d" to arrayOf("@", "D", "ð"),
++    "f" to arrayOf("/", "F"),
++    "g" to arrayOf("%", "G", "ğ"),
++    "h" to arrayOf("“", "H"),
++    "j" to arrayOf("”", "J"),
++    "k" to arrayOf("*", "K", "[", "{"),
++    "l" to arrayOf("？", "L", "]", "}", "ł"),
++    "z" to arrayOf("（", "Z", "`", "ž", "ź", "ż"),
++    "x" to arrayOf("）", "X", "×"),
++    "c" to arrayOf("-", "C", "ç", "ć", "č"),
++    "v" to arrayOf("_", "V", "¿", "ü", "ǖ", "ǘ", "ǚ", "ǜ"),
++    "b" to arrayOf("：", "B", "¡"),
++    "n" to arrayOf("；", "N", "ñ", "ń"),
++    "m" to arrayOf("、", "M"),
+     //
+     // Upper case Latin
+     //
+@@ -51,22 +51,22 @@ val PopupPreset: Map<String, Array<String>> = hashMapOf(
+     "I" to arrayOf("8", "i", "Î", "Ï", "Ī", "Í", "Ǐ", "Ì", "Į", "ı"),
+     "O" to arrayOf("9", "o", "Ô", "Ö", "Ō", "Ó", "Ǒ", "Ò", "Œ", "Ø", "Õ"),
+     "P" to arrayOf("0", "p"),
+-    "A" to arrayOf("@", "a", "Â", "Ä", "Ā", "Á", "Ǎ", "À", "Æ", "Ã", "Å", "Ą"),
+-    "S" to arrayOf("*", "s", "ẞ", "Ś", "Š", "Ş"),
+-    "D" to arrayOf("+", "d", "Ð"),
+-    "F" to arrayOf("-", "f"),
+-    "G" to arrayOf("=", "g", "Ğ"),
+-    "H" to arrayOf("/", "h"),
+-    "J" to arrayOf("#", "j"),
+-    "K" to arrayOf("(", "k", "[", "{"),
+-    "L" to arrayOf(")", "l", "]", "}", "Ł"),
+-    "Z" to arrayOf("'", "z", "`", "Ž", "Ź", "Ż"),
+-    "X" to arrayOf(":", "x", "×"),
+-    "C" to arrayOf("\"", "c", "Ç", "Ć", "Č"),
+-    "V" to arrayOf("?", "v", "¿", "Ü", "Ǖ", "Ǘ", "Ǚ", "Ǜ"),
+-    "B" to arrayOf("!", "b", "¡"),
+-    "N" to arrayOf("~", "n", "Ñ", "Ń"),
+-    "M" to arrayOf("\\", "m"),
++    "A" to arrayOf("~", "a", "Â", "Ä", "Ā", "Á", "Ǎ", "À", "Æ", "Ã", "Å", "Ą"),
++    "S" to arrayOf("！", "s", "ẞ", "Ś", "Š", "Ş"),
++    "D" to arrayOf("@", "d", "Ð"),
++    "F" to arrayOf("/", "f"),
++    "G" to arrayOf("%", "g", "Ğ"),
++    "H" to arrayOf("“", "h"),
++    "J" to arrayOf("”", "j"),
++    "K" to arrayOf("*", "k", "[", "{"),
++    "L" to arrayOf("？", "l", "]", "}", "Ł"),
++    "Z" to arrayOf("（", "z", "`", "Ž", "Ź", "Ż"),
++    "X" to arrayOf("）", "x", "×"),
++    "C" to arrayOf("-", "c", "Ç", "Ć", "Č"),
++    "V" to arrayOf("_", "v", "¿", "Ü", "Ǖ", "Ǘ", "Ǚ", "Ǜ"),
++    "B" to arrayOf("：", "b", "¡"),
++    "N" to arrayOf("；", "n", "Ñ", "Ń"),
++    "M" to arrayOf("、", "m"),
+     //
+     // Upper case Cyrillic
+     //
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
+new file mode 100644
+index 0000000..1cc14db
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
+@@ -0,0 +1,67 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ * SPDX-FileCopyrightText: Copyright 2026 Rime Flow Contributors
++ */
++package org.fcitx.fcitx5.android.input.status
++
++import android.content.Context
++import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.core.Action
++
++/**
++ * Plain names for the switches of the Wanxiang schema, which only bring their terse states
++ * ("提示关 → 提示开"), and the choice of the few that are worth a place on the first screen.
++ */
++object RimeOptions {
++
++    private val titles = mapOf(
++        "ascii_mode" to R.string.flow_option_ascii_mode,
++        "ascii_punct" to R.string.flow_option_ascii_punct,
++        "full_shape" to R.string.flow_option_full_shape,
++        "emoji" to R.string.flow_option_emoji,
++        "english_chinese" to R.string.flow_option_english_chinese,
++        "user_predict_off" to R.string.flow_option_user_predict_off,
++        "raw_input" to R.string.flow_option_raw_input,
++        "s2s" to R.string.flow_option_s2s,
++        "abbrev" to R.string.flow_option_abbrev,
++        "comment_off" to R.string.flow_option_comment_off,
++        "super_tips" to R.string.flow_option_super_tips,
++        "charset_filter" to R.string.flow_option_charset_filter,
++        "char_priority" to R.string.flow_option_char_priority,
++        "english" to R.string.flow_option_english,
++        "mixed_input_off" to R.string.flow_option_mixed_input_off,
++    )
++
++    private val common = listOf("s2s", "ascii_punct", "mixed_input_off")
++
++    private val states = mapOf(
++        "中标" to "中文", "英标" to "英文",
++        "通繁" to "繁体", "港繁" to "香港繁体", "臺繁" to "台湾繁体",
++        "大字集" to "显示", "小字集" to "隐藏",
++        "词组先" to "词组优先", "单字先" to "单字优先",
++        "原编码" to "不带声调"
++    )
++
++    /** "fcitx-rime-wanxiang-emoji" or "fcitx-rime-wanxiang-select-s2s" */
++    private fun optionOf(action: Action): String? =
++        action.name.takeIf { it.startsWith("fcitx-rime-") }?.substringAfterLast('-')
++
++    fun common(actions: Array<Action>): List<Action> =
++        common.mapNotNull { option -> actions.find { optionOf(it) == option } }
++
++    fun entry(context: Context, action: Action): StatusAreaEntry.Fcitx {
++        val title = titles[optionOf(action)]?.let(context::getString)
++            ?: return StatusAreaEntry.fromAction(action)
++        val state = action.shortText.substringBefore(" → ")
++        val on = state.endsWith('开') || state == "英译中"
++        val off = state.endsWith('关') || state == "关闭预测"
++        val value = when {
++            on -> context.getString(R.string.flow_option_on)
++            off -> context.getString(R.string.flow_option_off)
++            else -> states[state] ?: state
++        }
++        return StatusAreaEntry.Fcitx(
++            action, "$title\n$value", 0, on, if (on || off) title else value
++        )
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
+index 464cde9..cbff6e2 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
+@@ -12,7 +12,9 @@ sealed class StatusAreaEntry(
+     val label: String,
+     @DrawableRes
+     val icon: Int,
+-    val active: Boolean
++    val active: Boolean,
++    /** shown instead of an icon; the first character of [label] by default */
++    val iconText: String = label
+ ) {
+     class Android(label: String, icon: Int, val type: Type) :
+         StatusAreaEntry(label, icon, false) {
+@@ -20,12 +22,18 @@ sealed class StatusAreaEntry(
+             InputMethod,
+             ReloadConfig,
+             Keyboard,
+-            ThemeList
++            ThemeList,
++            AllOptions
+         }
+     }
+ 
+-    class Fcitx(val action: Action, label: String, icon: Int, active: Boolean) :
+-        StatusAreaEntry(label, icon, active)
++    class Fcitx(
++        val action: Action,
++        label: String,
++        icon: Int,
++        active: Boolean,
++        iconText: String = label
++    ) : StatusAreaEntry(label, icon, active, iconText)
+ 
+     companion object {
+         private fun drawableFromIconName(icon: String) = when (icon) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
+index 2c0bd71..36711e3 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
+@@ -104,7 +104,7 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
+         } else {
+             icon.visibility = View.GONE
+             textIcon.visibility = View.VISIBLE
+-            textIcon.text = getFirstCharacter(entry.label)
++            textIcon.text = getFirstCharacter(entry.iconText)
+             textIcon.setTextColor(contentColor)
+         }
+         bkgDrawable.paint.color =
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
+index 5e0c372..7f0f758 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
+@@ -26,6 +26,7 @@ import org.fcitx.fcitx5.android.input.dependency.fcitx
+ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+ import org.fcitx.fcitx5.android.input.dependency.theme
+ import org.fcitx.fcitx5.android.input.editorinfo.EditorInfoWindow
++import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.AllOptions
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.InputMethod
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.Keyboard
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ReloadConfig
+@@ -55,13 +56,31 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+ 
+     private val editorInfoInspector by AppPrefs.getInstance().internal.editorInfoInspector
+ 
+-    private val staticEntries by lazy {
++    private val commonEntries by lazy {
+         arrayOf(
+             StatusAreaEntry.Android(
+                 context.getString(R.string.theme),
+                 R.drawable.ic_baseline_palette_24,
+                 ThemeList
+             ),
++            StatusAreaEntry.Android(
++                context.getString(R.string.virtual_keyboard),
++                R.drawable.ic_baseline_keyboard_24,
++                Keyboard
++            )
++        )
++    }
++
++    private val allOptionsEntry by lazy {
++        StatusAreaEntry.Android(
++            context.getString(R.string.flow_all_options),
++            R.drawable.ic_baseline_more_horiz_24,
++            AllOptions
++        )
++    }
++
++    private val expertEntries by lazy {
++        arrayOf(
+             StatusAreaEntry.Android(
+                 context.getString(R.string.input_method_options),
+                 R.drawable.ic_baseline_language_24,
+@@ -71,15 +90,14 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+                 context.getString(R.string.reload_config),
+                 R.drawable.ic_baseline_sync_24,
+                 ReloadConfig
+-            ),
+-            StatusAreaEntry.Android(
+-                context.getString(R.string.virtual_keyboard),
+-                R.drawable.ic_baseline_keyboard_24,
+-                Keyboard
+             )
+         )
+     }
+ 
++    /** whether the rarely used options are shown, too; starts over with each visit */
++    private var showAll = false
++    private var actions: Array<Action> = emptyArray()
++
+     private fun activateAction(action: Action) {
+         fcitx.launchOnReady {
+             it.activateAction(action.id)
+@@ -152,6 +170,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+                         }
+                         Keyboard -> AppUtil.launchMainToKeyboard(context)
+                         ThemeList -> AppUtil.launchMainToThemeList(context)
++                        AllOptions -> {
++                            showAll = true
++                            updateEntries()
++                        }
+                     }
+                 }
+             }
+@@ -173,10 +195,18 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+     }
+ 
+     override fun onStatusAreaUpdate(actions: Array<Action>) {
+-        adapter.entries = arrayOf(
+-            *staticEntries,
+-            *Array(actions.size) { StatusAreaEntry.fromAction(actions[it]) }
+-        )
++        this.actions = actions
++        updateEntries()
++    }
++
++    private fun updateEntries() {
++        val common = RimeOptions.common(actions)
++        // other input methods bring only a few actions of their own; do not hide those
++        val rest = if (common.isEmpty() || showAll) actions.filter { it !in common } else emptyList()
++        val entries = commonEntries.toMutableList<StatusAreaEntry>()
++        (common + rest).mapTo(entries) { RimeOptions.entry(context, it) }
++        if (showAll) entries.addAll(expertEntries) else entries.add(allOptionsEntry)
++        adapter.entries = entries.toTypedArray()
+     }
+ 
+     override fun onCreateView() = view
+@@ -207,6 +237,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+     override fun onCreateBarExtension() = barExtension
+ 
+     override fun onAttached() {
++        showAll = false
+         fcitx.launchOnReady {
+             val data = it.statusArea()
+             service.lifecycleScope.launch {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
+new file mode 100644
+index 0000000..275a6ec
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
+@@ -0,0 +1,38 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.switcher
++
++import android.app.Activity
++import android.view.MotionEvent
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
++
++/** Transparent: Android shows the chooser only for the focused app or the current keyboard. */
++class SwitchKeyboardActivity : Activity() {
++    private var requested = false
++
++    override fun onWindowFocusChanged(hasFocus: Boolean) {
++        super.onWindowFocusChanged(hasFocus)
++        if (!hasFocus) return
++        // focus comes back once the chooser is closed
++        if (requested) {
++            finish()
++        } else {
++            requested = true
++            // the server learns about the new focus slightly later than this window does
++            window.decorView.postDelayed(InputMethodUtil::showPicker, 150)
++        }
++    }
++
++    // never leave an invisible window over other apps, whatever happened to the chooser
++    override fun onTouchEvent(event: MotionEvent): Boolean {
++        finish()
++        return true
++    }
++
++    override fun onStop() {
++        super.onStop()
++        finish()
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt
+new file mode 100644
+index 0000000..dd2c147
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt
+@@ -0,0 +1,54 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.switcher
++
++import android.annotation.SuppressLint
++import android.app.Activity
++import android.app.PendingIntent
++import android.app.StatusBarManager
++import android.content.ComponentName
++import android.content.Intent
++import android.graphics.drawable.Icon
++import android.os.Build
++import android.service.quicksettings.TileService
++import androidx.annotation.RequiresApi
++import org.fcitx.fcitx5.android.R
++
++/**
++ * Quick settings tile that opens the system's keyboard chooser from any keyboard. Xiaomi's own
++ * switch panel lists only a few hardcoded keyboards, so users could leave this one but not return.
++ */
++@RequiresApi(Build.VERSION_CODES.N)
++class SwitchKeyboardTile : TileService() {
++    override fun onClick() = unlockAndRun(::openChooser)
++
++    @SuppressLint("StartActivityAndCollapseDeprecated")
++    private fun openChooser() {
++        val intent = Intent(this, SwitchKeyboardActivity::class.java)
++            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++            startActivityAndCollapse(
++                PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
++            )
++        } else {
++            @Suppress("DEPRECATION")
++            startActivityAndCollapse(intent)
++        }
++    }
++
++    companion object {
++        /** Lets the system ask whether to add the tile. [onAnswer] gets a `TILE_ADD_REQUEST_*`. */
++        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++        fun requestAdd(activity: Activity, onAnswer: (Int) -> Unit) {
++            activity.getSystemService(StatusBarManager::class.java).requestAddTileService(
++                ComponentName(activity, SwitchKeyboardTile::class.java),
++                activity.getString(R.string.switch_keyboard),
++                Icon.createWithResource(activity, R.drawable.ic_switch_keyboard),
++                activity.mainExecutor,
++                onAnswer
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt
+new file mode 100644
+index 0000000..feb420b
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt
+@@ -0,0 +1,31 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.voice
++
++/** JNI bridge to the Rust offline voice engine (voice/android). */
++object NativeVoice {
++    init {
++        System.loadLibrary("rime_flow_voice_android")
++    }
++
++    external fun engineInit(
++        modelDir: String,
++        rimeDir: String,
++        threads: Int,
++        hotwordScore: Float,
++    ): String?
++
++    external fun start(id: Long): Boolean
++
++    external fun accept(id: Long, samples: ShortArray): String?
++
++    external fun release(id: Long): Boolean
++
++    external fun afterRelease(id: Long, samples: ShortArray): Boolean
++
++    external fun finish(id: Long): String?
++
++    external fun cancel(id: Long)
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
+new file mode 100644
+index 0000000..016d6a9
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
+@@ -0,0 +1,435 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.voice
++
++import android.Manifest
++import android.annotation.SuppressLint
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.graphics.Color
++import android.graphics.drawable.GradientDrawable
++import android.media.AudioFormat
++import android.media.AudioRecord
++import android.media.MediaRecorder
++import android.os.SystemClock
++import android.text.TextUtils
++import android.view.Gravity
++import android.view.View
++import android.view.inputmethod.EditorInfo
++import android.widget.Chronometer
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.core.content.ContextCompat
++import androidx.core.view.isVisible
++import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.fcitx.fcitx5.android.core.CapabilityFlags
++import org.fcitx.fcitx5.android.data.InputFeedbacks
++import org.fcitx.fcitx5.android.data.theme.Theme
++import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
++import org.fcitx.fcitx5.android.input.dependency.inputMethodService
++import org.fcitx.fcitx5.android.input.dependency.theme
++import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
++import org.fcitx.fcitx5.android.input.keyboard.KeyAction
++import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
++import org.fcitx.fcitx5.android.utils.toast
++import org.mechdancer.dependency.Dependent
++import org.mechdancer.dependency.UniqueComponent
++import org.mechdancer.dependency.manager.ManagedHandler
++import org.mechdancer.dependency.manager.managedHandler
++import org.mechdancer.dependency.manager.must
++import splitties.dimensions.dp
++import java.io.File
++
++class VoiceComponent : UniqueComponent<VoiceComponent>(), Dependent, InputBroadcastReceiver,
++    ManagedHandler by managedHandler() {
++    private val service by manager.inputMethodService()
++    private val commonKeyActionListener: CommonKeyActionListener by manager.must()
++    private val theme by manager.theme()
++    private val status by lazy {
++        VoiceBar(service, theme, ::cancel, ::onBarAction).also { it.onAttached = ::watchModel }
++    }
++    val bar: View get() = status
++
++    private class Session(val hold: Boolean) {
++        @Volatile var released = false
++        var listening = false
++        var job: Job? = null
++    }
++
++    private var active: Session? = null
++
++    // The JNI bridge owns one process-wide utterance, even across input view rebuilds.
++    private companion object {
++        val audio = Dispatchers.IO.limitedParallelism(1)
++        const val RATE = 16_000
++        const val FRAME = RATE / 50
++    }
++
++    /** Loads the model ahead of the first use; does nothing when it is not installed. */
++    fun preload() {
++        service.lifecycleScope.launch(audio) {
++            VoiceModel.ensure(service)
++            prepareEngine()
++        }
++    }
++
++    override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
++        if (active != null) cancel()
++        // picks up a download that was interrupted or waited for a network
++        if (VoiceModel.state.value != VoiceModel.State.Ready) preload()
++    }
++
++    /** Shows the download in the keyboard: once when it starts, and whenever voice is requested. */
++    private fun watchModel(): Job = service.lifecycleScope.launch {
++        var previous: VoiceModel.State? = null
++        VoiceModel.state.collect { state ->
++            val started = state is VoiceModel.State.Downloading &&
++                    previous !is VoiceModel.State.Downloading
++            val waiting = previous is VoiceModel.State.Downloading || previous == VoiceModel.State.Metered
++            previous = state
++            when {
++                started -> status.model(state, briefly = !status.showsModel)
++                state == VoiceModel.State.Ready -> {
++                    if (waiting) {
++                        status.model(state, briefly = true)
++                        preload()
++                    }
++                }
++                status.showsModel -> status.model(state, briefly = false)
++            }
++        }
++    }
++
++    private fun onBarAction() {
++        if (status.showsModel) requestModel(allowMetered = VoiceModel.state.value == VoiceModel.State.Metered)
++        else toggleTap()
++    }
++
++    private fun requestModel(allowMetered: Boolean = false) {
++        VoiceModel.ensure(service, byUser = true, allowMetered = allowMetered)
++        status.model(VoiceModel.state.value, briefly = false)
++    }
++
++    private fun prepareEngine(): String? = try {
++        val files = service.getExternalFilesDir(null)
++        if (VoiceModel.state.value != VoiceModel.State.Ready) "语音模型还没有下载完"
++        else NativeVoice.engineInit(
++            VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 2.0f
++        )?.let { "语音模型无法加载" }
++    } catch (e: LinkageError) {
++        "语音组件不可用"
++    } catch (e: Exception) {
++        "无法加载语音模型"
++    }
++
++    fun toggleTap() {
++        if (active == null) start(hold = false) else stop()
++    }
++
++    fun onHoldStart() {
++        if (active == null) start(hold = true)
++    }
++
++    fun onHoldEnd(cancelled: Boolean) {
++        if (active?.hold == true) {
++            if (cancelled) cancel() else stop()
++        }
++    }
++
++    fun cancel() {
++        active?.job?.cancel()
++        active = null
++        status.hide()
++    }
++
++    private fun stop() {
++        val session = active ?: return
++        if (!session.listening) {
++            cancel()
++            return
++        }
++        session.released = true
++        status.recognizing()
++    }
++
++    private fun start(hold: Boolean) {
++        if (VoicePrivacyPolicy.isPrivate(service.currentInputEditorInfo)) {
++            service.toast("密码框不允许语音输入")
++            return
++        }
++        if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
++            service.toast("需要麦克风权限，授权后返回键盘再试")
++            service.startActivity(Intent(service, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++            return
++        }
++        VoiceModel.ensure(service)
++        if (VoiceModel.state.value != VoiceModel.State.Ready) {
++            requestModel()
++            return
++        }
++        val session = Session(hold)
++        active = session
++        status.preparing()
++        session.job = service.lifecycleScope.launch {
++            var error: String? = null
++            try {
++                val result = withContext(audio) {
++                    prepareEngine()?.let {
++                        error = it
++                        return@withContext null
++                    }
++                    ensureActive()
++                    check(NativeVoice.start(1L))
++                    try {
++                        record(session)
++                        ensureActive()
++                        NativeVoice.finish(1L)?.substringBefore('\u001e').orEmpty()
++                    } finally {
++                        NativeVoice.cancel(1L)
++                    }
++                }
++                if (active !== session) return@launch
++                when {
++                    result == null -> {}
++                    result.isBlank() -> error = "没有听清，请再试一次"
++                    else -> commonKeyActionListener.listener.onKeyAction(
++                        // ends any composition first, so the text lands after it
++                        KeyAction.CommitAction(result), KeyActionListener.Source.Keyboard
++                    )
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                error = "录音失败，请检查麦克风"
++            } finally {
++                if (active === session) {
++                    active = null
++                    if (error == null) status.hide() else status.showError(error)
++                }
++            }
++        }
++    }
++
++    @SuppressLint("MissingPermission") // Checked before starting; a revoked permission fails the session.
++    private suspend fun record(session: Session) {
++        val channel = AudioFormat.CHANNEL_IN_MONO
++        val format = AudioFormat.ENCODING_PCM_16BIT
++        val minBytes = AudioRecord.getMinBufferSize(RATE, channel, format)
++        check(minBytes > 0)
++        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, channel, format, maxOf(minBytes, FRAME * 16))
++        try {
++            currentCoroutineContext().ensureActive()
++            recorder.startRecording()
++            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
++            service.lifecycleScope.launch {
++                if (active === session) {
++                    session.listening = true
++                    status.listening(session.hold)
++                }
++            }
++            val buffer = ShortArray(FRAME)
++            val context = currentCoroutineContext()
++            var speechSeen = false
++            var quietFrames = 0
++            var frames = 0
++            var draining = false
++            while (true) {
++                var filled = 0
++                while (filled < FRAME) {
++                    context.ensureActive()
++                    val count = recorder.read(buffer, filled, FRAME - filled)
++                    check(count > 0)
++                    filled += count
++                }
++                val releasedBefore = session.released
++                val partial = if (!releasedBefore) NativeVoice.accept(1L, buffer) else null
++                if (partial != null && !session.released) {
++                    service.lifecycleScope.launch {
++                        if (active === session && !session.released) status.preview(partial)
++                    }
++                }
++                if (!session.hold && !session.released) {
++                    val speaking = buffer.sumOf { it.toLong() * it } > 500L * 500 * FRAME
++                    if (speaking) speechSeen = true
++                    quietFrames = if (speaking) 0 else quietFrames + 1
++                    frames++
++                    if ((speechSeen && quietFrames >= 40) || (!speechSeen && frames >= 500)) {
++                        session.released = true
++                        service.lifecycleScope.launch {
++                            if (active === session) status.recognizing()
++                        }
++                    }
++                }
++                if (session.released) {
++                    if (!draining) {
++                        NativeVoice.release(1L)
++                        draining = true
++                    }
++                    // Feed each post-release frame exactly once. When the release happened
++                    // after this frame was accepted, pass an empty frame only so the tail
++                    // detector advances for the already-accepted boundary frame.
++                    val tailSamples = if (releasedBefore) buffer else ShortArray(0)
++                    if (NativeVoice.afterRelease(1L, tailSamples)) break
++                }
++            }
++        } finally {
++            recorder.release()
++        }
++    }
++}
++
++/** Occupies the existing candidate row; never moves the keys under the user's thumb. */
++@SuppressLint("ViewConstructor")
++private class VoiceBar(
++    context: Context,
++    theme: Theme,
++    private val cancelVoice: () -> Unit,
++    onAction: () -> Unit
++) : LinearLayout(context) {
++    private fun label(size: Float, color: Int) = TextView(context).apply {
++        textSize = size
++        setTextColor(color)
++        gravity = Gravity.CENTER
++        isSingleLine = true
++    }
++
++    private val state = label(16f, theme.candidateTextColor).apply {
++        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
++        ellipsize = TextUtils.TruncateAt.END
++    }
++    private val clock = Chronometer(context).apply {
++        setTextColor(theme.candidateCommentColor)
++        textSize = 14f
++        gravity = Gravity.CENTER
++    }
++    private val dismiss = label(15f, theme.candidateCommentColor).apply {
++        setOnClickListener { cancelVoice() }
++    }
++    private val action = label(14f, theme.genericActiveForegroundColor).apply {
++        setOnClickListener { onAction() }
++        background = GradientDrawable().apply {
++            setColor(theme.genericActiveBackgroundColor)
++            cornerRadius = context.dp(16f)
++        }
++    }
++
++    /** Runs while the bar is on screen. */
++    var onAttached: (() -> Job)? = null
++    private var attachedJob: Job? = null
++
++    var showsModel = false
++        private set
++
++    init {
++        visibility = GONE
++        gravity = Gravity.CENTER_VERTICAL
++        isClickable = true
++        setBackgroundColor(theme.barColor)
++        setPadding(context.dp(4), 0, context.dp(10), 0)
++        addView(dismiss, context.dp(56), LayoutParams.MATCH_PARENT)
++        addView(state, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
++        addView(clock, context.dp(56), LayoutParams.MATCH_PARENT)
++        addView(action, context.dp(84), context.dp(32))
++    }
++
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        attachedJob = onAttached?.invoke()
++    }
++
++    override fun onDetachedFromWindow() {
++        attachedJob?.cancel()
++        super.onDetachedFromWindow()
++    }
++
++    private val autoHide = Runnable { hide() }
++
++    override fun onWindowVisibilityChanged(visibility: Int) {
++        super.onWindowVisibilityChanged(visibility)
++        // never keep the microphone open behind a hidden keyboard
++        if (visibility != VISIBLE && !showsModel) cancelVoice()
++    }
++
++    private fun message(text: String, button: String?) {
++        removeCallbacks(autoHide)
++        visibility = VISIBLE
++        clock.stop()
++        clock.isVisible = false
++        state.text = text
++        dismiss.text = "关闭"
++        action.isVisible = button != null
++        action.isEnabled = true
++        action.text = button
++    }
++
++    fun showError(message: String) {
++        showsModel = false
++        message(message, "重试")
++        postDelayed(autoHide, 2000)
++    }
++
++    fun model(model: VoiceModel.State, briefly: Boolean) {
++        if (model == VoiceModel.State.Idle) return
++        showsModel = true
++        when (model) {
++            is VoiceModel.State.Downloading -> message("正在下载语音模型 ${model.percent}%", null)
++            is VoiceModel.State.Failed -> message(model.message, "重试")
++            VoiceModel.State.Metered ->
++                message("语音模型 ${VoiceModel.totalMegabytes} MB，正用移动网络", "继续下载")
++            VoiceModel.State.Ready -> message("语音可以用了，按住空格说话", null)
++            VoiceModel.State.Idle -> {}
++        }
++        if (briefly || model == VoiceModel.State.Ready) postDelayed(autoHide, 4000)
++    }
++
++    fun preparing() {
++        showsModel = false
++        removeCallbacks(autoHide)
++        visibility = VISIBLE
++        dismiss.text = "取消"
++        state.text = "正在准备麦克风…"
++        clock.isVisible = false
++        action.isVisible = false
++    }
++
++    fun listening(hold: Boolean) {
++        state.text = if (hold) "正在听，上滑取消" else "正在听"
++        clock.isVisible = true
++        clock.base = SystemClock.elapsedRealtime()
++        clock.start()
++        action.isVisible = !hold
++        action.text = "结束"
++        // Route voice-state feedback through the same user preference and Android
++        // global/view settings as key feedback; do not vibrate independently.
++        InputFeedbacks.hapticFeedback(this, longPress = true)
++    }
++
++    fun preview(text: String) {
++        state.text = if (text.isBlank()) "正在听" else "正在听 · ${text.takeLast(8)}"
++    }
++
++    fun recognizing() {
++        clock.stop()
++        clock.isVisible = false
++        action.isVisible = false
++        state.text = "正在识别…"
++    }
++
++    fun hide() {
++        showsModel = false
++        removeCallbacks(autoHide)
++        clock.stop()
++        visibility = GONE
++        state.text = ""
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
+new file mode 100644
+index 0000000..f48b832
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
+@@ -0,0 +1,318 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.voice
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.content.Context
++import android.net.ConnectivityManager
++import android.os.Build
++import android.os.SystemClock
++import androidx.core.app.NotificationCompat
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withTimeoutOrNull
++import org.fcitx.fcitx5.android.utils.notificationManager
++import timber.log.Timber
++import java.io.File
++import java.io.FileOutputStream
++import java.io.IOException
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++
++/**
++ * Downloads the offline speech model (X-ASR 480 ms, Apache-2.0) the first time it is needed.
++ *
++ * The hosts are only a transport: every file is pinned by SHA-256. Hugging Face is unreachable
++ * from mainland China and ModelScope is slow elsewhere, so the sources race instead of guessing
++ * a region.
++ */
++object VoiceModel {
++    sealed interface State {
++        data object Ready : State
++        data object Idle : State
++
++        /** Mobile data; waits for the user's consent. */
++        data object Metered : State
++        data class Downloading(val percent: Int) : State
++        data class Failed(val message: String) : State
++    }
++
++    private class Item(val name: String, val size: Long, val sha256: String)
++
++    private val items = listOf(
++        Item("tokens.txt", 58_806, "b818a60878b9aae978cbb8ad594acbd403d76d1af2e31ef4197c84e2dbdba27c"),
++        Item("bpe.model", 119_265, "f87a38025a5fdd1e4e9591f6a44bb81295097ce0b80df6f4ab9f44e52c64ca5f"),
++        Item("joiner.int8.onnx", 2_581_422, "aedb7fa697b2ab43f20499826fff7c997eea7d67db77be97769aeeeb726e63b3"),
++        Item("decoder.onnx", 11_309_084, "a1cbc9eac2d5e3fb6617a218c67ad6daaa7f4e0fd225f08b2c22ab0413c8c257"),
++        Item("encoder.int8.onnx", 155_278_641, "908596dcc137a73b95be908ca55e88caa1b3dbbe8027c171615f4b0609c5eb1e")
++    )
++    private val total = items.sumOf { it.size }
++    val totalMegabytes = (total / 1_000_000).toInt()
++
++    private const val MODEL =
++        "sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8"
++
++    private val sources = listOf(
++        "https://www.modelscope.cn/models/bujidc/$MODEL-2026-06-05/resolve/master/",
++        "https://www.modelscope.cn/models/yangchen1258/$MODEL-2026-06-05/resolve/master/",
++        "https://www.modelscope.cn/models/liaowenbin/$MODEL/resolve/master/",
++        "https://huggingface.co/lorneluo/$MODEL-2026-06-05/resolve/main/",
++        "https://hf-mirror.com/lorneluo/$MODEL-2026-06-05/resolve/main/"
++    )
++
++    private const val PROBE_BYTES = 512 * 1024
++    private const val SLOW_WINDOW_MS = 15_000L
++    private const val SLOW_BYTES = 100_000 * SLOW_WINDOW_MS / 1000
++    private const val RETRY_DELAY_MS = 60_000L
++
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    private val _state = MutableStateFlow<State>(State.Idle)
++    val state = _state.asStateFlow()
++
++    private var job: Job? = null
++    private var failedAt = 0L
++
++    fun directory(context: Context) = File(context.getExternalFilesDir(null), "voice-model")
++
++    private fun missing(dir: File) = items.filter { File(dir, it.name).length() != it.size }
++
++    /**
++     * Starts the download unless the model is there or a download is running.
++     * @param byUser the user asked for it: retry at once
++     * @param allowMetered the user agreed to use mobile data
++     */
++    @Synchronized
++    fun ensure(context: Context, byUser: Boolean = false, allowMetered: Boolean = false) {
++        if (_state.value == State.Ready || job?.isActive == true) return
++        val app = context.applicationContext
++        val dir = app.getExternalFilesDir("voice-model") ?: return
++        val todo = missing(dir)
++        if (todo.isEmpty()) {
++            _state.value = State.Ready
++            return
++        }
++        val now = SystemClock.elapsedRealtime()
++        if (!byUser && _state.value is State.Failed && now - failedAt < RETRY_DELAY_MS) return
++        val network = app.getSystemService(ConnectivityManager::class.java)
++        if (network.activeNetworkInfo?.isConnected != true) {
++            fail(app, "没有网络，联网后自动下载")
++            return
++        }
++        if (network.isActiveNetworkMetered && !allowMetered) {
++            _state.value = State.Metered
++            return
++        }
++        val needed = todo.sumOf { it.size - File(dir, it.name + ".part").length() }
++        if (dir.usableSpace < needed + 50_000_000) {
++            fail(app, "存储空间不足，语音模型需要 $totalMegabytes MB")
++            return
++        }
++        _state.value = State.Downloading(percent(dir))
++        job = scope.launch {
++            try {
++                download(app, dir, network, allowMetered)
++                _state.value = State.Ready
++                notify(app, "语音模型已就绪，按住空格说话", null)
++            } catch (e: MeteredException) {
++                _state.value = State.Metered
++                notify(app, "已切换到移动网络，语音模型下载已暂停", null)
++            } catch (e: Exception) {
++                Timber.w(e, "Voice model download failed")
++                fail(app, "语音模型下载失败，请检查网络")
++            }
++        }
++    }
++
++    private class MeteredException : IOException()
++
++    private fun fail(context: Context, message: String) {
++        val wasRunning = _state.value is State.Downloading
++        failedAt = SystemClock.elapsedRealtime()
++        _state.value = State.Failed(message)
++        if (wasRunning) notify(context, message, null)
++    }
++
++    private fun percent(dir: File): Int {
++        val done = items.sumOf {
++            val file = File(dir, it.name)
++            if (file.length() == it.size) it.size else File(dir, it.name + ".part").length()
++        }
++        return (done * 100 / total).toInt().coerceIn(0, 99)
++    }
++
++    private suspend fun download(
++        context: Context, dir: File, network: ConnectivityManager, allowMetered: Boolean
++    ) {
++        notify(context, "正在下载语音模型", percent(dir))
++        val ranked = rank()
++        Timber.i("Voice model sources: ${ranked.map { URL(it).host }}")
++        var shown = -1
++        var checkedAt = 0L
++        val progress = fun() {
++            val time = SystemClock.elapsedRealtime()
++            if (time - checkedAt < 500) return
++            checkedAt = time
++            if (!allowMetered && network.isActiveNetworkMetered) throw MeteredException()
++            val now = percent(dir)
++            if (now != shown) {
++                shown = now
++                _state.value = State.Downloading(now)
++                notify(context, "正在下载语音模型", now)
++            }
++        }
++        for (item in missing(dir)) {
++            var last: IOException? = null
++            // The second round accepts slow sources: the user's own link may be the slow part.
++            val done = listOf(true, false).any { strict ->
++                ranked.any { source ->
++                    try {
++                        fetch(source + item.name, item, dir, strict, progress)
++                        true
++                    } catch (e: MeteredException) {
++                        throw e
++                    } catch (e: IOException) {
++                        Timber.w("${URL(source).host} ${item.name}: $e")
++                        last = e
++                        false
++                    }
++                }
++            }
++            if (!done) throw last ?: IOException("no source")
++        }
++    }
++
++    /**
++     * Orders the sources by how fast they deliver a small part of the largest file. Does not wait
++     * for blocked hosts to time out: whatever has not answered shortly after the first goes last.
++     */
++    private suspend fun rank(): List<String> {
++        val finished = Channel<String>(Channel.UNLIMITED)
++        sources.forEach { source ->
++            scope.launch { if (probe(source)) finished.send(source) }
++        }
++        val ranked = mutableListOf<String>()
++        withTimeoutOrNull(20_000) { ranked += finished.receive() }
++        withTimeoutOrNull(1_500) { while (true) ranked += finished.receive() }
++        return ranked + (sources - ranked.toSet())
++    }
++
++    private fun probe(source: String): Boolean = try {
++        val connection = open(source + items.last().name, 0, PROBE_BYTES - 1L)
++        try {
++            connection.inputStream.use { input ->
++                val buffer = ByteArray(64 * 1024)
++                var size = 0
++                while (size < PROBE_BYTES) {
++                    val count = input.read(buffer)
++                    if (count < 0) break
++                    size += count
++                }
++                size >= PROBE_BYTES
++            }
++        } finally {
++            connection.disconnect()
++        }
++    } catch (e: IOException) {
++        false
++    }
++
++    private fun open(url: String, from: Long, to: Long? = null): HttpURLConnection {
++        val connection = URL(url).openConnection() as HttpURLConnection
++        connection.connectTimeout = 8_000
++        connection.readTimeout = 15_000
++        connection.setRequestProperty("User-Agent", "voice-model-download")
++        connection.setRequestProperty("Accept-Encoding", "identity")
++        if (from > 0 || to != null) {
++            connection.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
++        }
++        val code = connection.responseCode
++        if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
++            connection.disconnect()
++            throw IOException("HTTP $code")
++        }
++        return connection
++    }
++
++    private fun fetch(url: String, item: Item, dir: File, strict: Boolean, progress: () -> Unit) {
++        val part = File(dir, item.name + ".part")
++        if (part.length() > item.size) part.delete()
++        if (part.length() < item.size) {
++            val connection = open(url, part.length())
++            try {
++                val resumed = connection.responseCode == HttpURLConnection.HTTP_PARTIAL
++                connection.inputStream.use { input ->
++                    FileOutputStream(part, resumed).use { output ->
++                        val buffer = ByteArray(64 * 1024)
++                        var size = if (resumed) part.length() else 0L
++                        var windowStart = SystemClock.elapsedRealtime()
++                        var windowBytes = 0L
++                        while (true) {
++                            val count = input.read(buffer)
++                            if (count < 0) break
++                            size += count
++                            if (size > item.size) throw IOException("file is too long")
++                            output.write(buffer, 0, count)
++                            progress()
++                            windowBytes += count
++                            val elapsed = SystemClock.elapsedRealtime() - windowStart
++                            if (elapsed >= SLOW_WINDOW_MS) {
++                                if (strict && windowBytes < SLOW_BYTES) throw IOException("too slow")
++                                windowStart += elapsed
++                                windowBytes = 0
++                            }
++                        }
++                    }
++                }
++            } finally {
++                connection.disconnect()
++            }
++            if (part.length() != item.size) throw IOException("connection ended early")
++        }
++        val digest = MessageDigest.getInstance("SHA-256")
++        part.inputStream().use { input ->
++            val buffer = ByteArray(256 * 1024)
++            while (true) {
++                val count = input.read(buffer)
++                if (count < 0) break
++                digest.update(buffer, 0, count)
++            }
++        }
++        if (digest.digest().joinToString("") { "%02x".format(it) } != item.sha256) {
++            part.delete()
++            throw IOException("checksum mismatch")
++        }
++        if (!part.renameTo(File(dir, item.name))) throw IOException("cannot save ${item.name}")
++    }
++
++    private const val CHANNEL = "voice_model"
++    private const val NOTIFICATION = 0x766d
++
++    private fun notify(context: Context, text: String, percent: Int?) {
++        val manager = context.notificationManager
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            manager.createNotificationChannel(
++                NotificationChannel(CHANNEL, "语音模型下载", NotificationManager.IMPORTANCE_LOW)
++            )
++        }
++        val builder = NotificationCompat.Builder(context, CHANNEL)
++            .setSmallIcon(if (percent != null) android.R.drawable.stat_sys_download else android.R.drawable.stat_sys_download_done)
++            .setContentTitle(if (percent == null) text else "$text $percent%")
++            .setOnlyAlertOnce(true)
++            .setOngoing(percent != null)
++        if (percent != null) {
++            builder.setContentText("共 $totalMegabytes MB，下载完即可离线使用")
++                .setProgress(100, percent, false)
++        }
++        manager.notify(NOTIFICATION, builder.build())
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt
+new file mode 100644
+index 0000000..a577d5a
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt
+@@ -0,0 +1,36 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.voice
++
++import android.Manifest
++import android.app.Activity
++import android.content.pm.PackageManager
++import android.os.Bundle
++import androidx.core.app.ActivityCompat
++
++/** Small transparent activity used only to obtain the microphone permission. */
++class VoicePermissionActivity : Activity() {
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
++            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST)
++        } else {
++            finish()
++        }
++    }
++
++    override fun onRequestPermissionsResult(
++        requestCode: Int,
++        permissions: Array<out String>,
++        grantResults: IntArray,
++    ) {
++        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
++        if (requestCode == REQUEST) finish()
++    }
++
++    companion object {
++        private const val REQUEST = 1001
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePrivacyPolicy.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePrivacyPolicy.kt
+new file mode 100644
+index 0000000..fcd7e1c
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePrivacyPolicy.kt
+@@ -0,0 +1,25 @@
++package org.fcitx.fcitx5.android.input.voice
++
++import android.text.InputType
++import android.view.inputmethod.EditorInfo
++
++/** Editors that must not open the microphone. */
++internal object VoicePrivacyPolicy {
++    fun isPrivate(info: EditorInfo?): Boolean =
++        info?.let { isPrivate(it.inputType, it.imeOptions) } ?: false
++
++    fun isPrivate(inputType: Int, imeOptions: Int): Boolean {
++        if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return true
++        val inputClass = inputType and InputType.TYPE_MASK_CLASS
++        val variation = inputType and InputType.TYPE_MASK_VARIATION
++        return when (inputClass) {
++            InputType.TYPE_CLASS_TEXT ->
++                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
++                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
++                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
++
++            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
++            else -> false
++        }
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
+index 67e56b0..7592205 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
+@@ -21,6 +21,12 @@ class AboutFragment : PaddingPreferenceFragment() {
+ 
+     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
++            addPreference(R.string.flow_about, R.string.flow_about_summary) {
++                showFlowNotice(requireActivity())
++            }
++            addPreference(R.string.flow_project_page, Const.flowRepo) {
++                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
++            }
+             addPreference(R.string.privacy_policy) {
+                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
+             }
+@@ -30,7 +36,7 @@ class AboutFragment : PaddingPreferenceFragment() {
+             ) {
+                 navigateWithAnim(SettingsRoute.License)
+             }
+-            addPreference(R.string.source_code, R.string.github_repo) {
++            addPreference(R.string.source_code, "fcitx5-android") {
+                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.githubRepo)))
+             }
+             addPreference(R.string.license, Const.licenseSpdxId) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
+new file mode 100644
+index 0000000..41e8fc1
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
+@@ -0,0 +1,25 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.ui.main
++
++import android.app.Activity
++import android.content.Intent
++import android.net.Uri
++import androidx.appcompat.app.AlertDialog
++import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.utils.Const
++
++/** Says what this app is derived from, what it sends, and where its source is. */
++fun showFlowNotice(activity: Activity, onClosed: () -> Unit = {}) {
++    AlertDialog.Builder(activity)
++        .setTitle(R.string.app_name)
++        .setMessage(R.string.flow_notice)
++        .setPositiveButton(android.R.string.ok, null)
++        .setNeutralButton(R.string.flow_project_page) { _, _ ->
++            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
++        }
++        .setOnDismissListener { if (!activity.isChangingConfigurations) onClosed() }
++        .show()
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
+index b7a8ee1..6ea8a6a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
+@@ -25,13 +25,16 @@ import org.fcitx.fcitx5.android.BuildConfig
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
++import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
+ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+ import org.fcitx.fcitx5.android.ui.setup.SetupActivity
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
+ import org.fcitx.fcitx5.android.utils.navigateWithAnim
+ import org.fcitx.fcitx5.android.utils.parcelable
+ import org.fcitx.fcitx5.android.utils.startActivity
+ import splitties.dimensions.dp
+ import splitties.views.topPadding
++import timber.log.Timber
+ 
+ class MainActivity : AppCompatActivity() {
+ 
+@@ -41,6 +44,7 @@ class MainActivity : AppCompatActivity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        org.fcitx.fcitx5.android.input.voice.VoiceModel.ensure(this)
+         enableEdgeToEdge()
+         val binding = ActivityMainBinding.inflate(layoutInflater)
+         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
+@@ -73,10 +77,22 @@ class MainActivity : AppCompatActivity() {
+                 viewModel.enableToolbarShadow()
+             }
+         }
+-        processIntent(intent)
+-        checkNotificationPermission()
++        if (showFlowNotice) {
++            // the setup and permission questions follow once this is closed
++            showFlowNotice(this) {
++                showFlowNotice = false
++                processIntent(intent)
++                checkNotificationPermission()
++                offerSwitchTile()
++            }
++        } else {
++            processIntent(intent)
++            checkNotificationPermission()
++        }
+     }
+ 
++    private var showFlowNotice by AppPrefs.getInstance().internal.showFlowNotice
++
+     override fun onNewIntent(intent: Intent) {
+         super.onNewIntent(intent)
+         processIntent(intent)
+@@ -155,6 +171,27 @@ class MainActivity : AppCompatActivity() {
+         needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
+     }
+ 
++    private var offerSwitchTile by AppPrefs.getInstance().internal.offerSwitchTile
++
++    override fun onResume() {
++        super.onResume()
++        offerSwitchTile()
++    }
++
++    private fun offerSwitchTile() {
++        if (showFlowNotice) return
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !offerSwitchTile) return
++        // one question at a time: first the setup, then notifications
++        val askingNotifications = needNotifications &&
++                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
++        if (askingNotifications || SetupActivity.shouldShowUp() || !InputMethodUtil.isEnabled()) return
++        SwitchKeyboardTile.requestAdd(this) { answer ->
++            Timber.d("Switch keyboard tile: $answer")
++            // the user or the system answered; the settings page still offers it
++            offerSwitchTile = false
++        }
++    }
++
+     override fun onStop() {
+         viewModel.fcitx.runIfReady {
+             save()
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
+index f1273cb..c511e5d 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
+@@ -4,19 +4,23 @@
+  */
+ package org.fcitx.fcitx5.android.ui.main
+ 
++import android.app.StatusBarManager
+ import android.content.Intent
+ import android.net.Uri
++import android.os.Build
+ import android.os.Bundle
+ import android.view.Menu
+ import android.view.MenuInflater
+ import android.view.MenuItem
+ import android.view.View
++import android.widget.Toast
+ import androidx.annotation.DrawableRes
+ import androidx.annotation.StringRes
+ import androidx.core.view.MenuProvider
+ import androidx.lifecycle.Lifecycle
+ import androidx.preference.PreferenceCategory
+ import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
+ import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+ import org.fcitx.fcitx5.android.utils.Const
+@@ -24,6 +28,7 @@ import org.fcitx.fcitx5.android.utils.addCategory
+ import org.fcitx.fcitx5.android.utils.addPreference
+ import org.fcitx.fcitx5.android.utils.item
+ import org.fcitx.fcitx5.android.utils.navigateWithAnim
++import org.fcitx.fcitx5.android.utils.toast
+ 
+ class MainFragment : PaddingPreferenceFragment() {
+ 
+@@ -54,6 +59,23 @@ class MainFragment : PaddingPreferenceFragment() {
+         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = false
+     }
+ 
++    private fun addSwitchTile() {
++        val context = requireContext()
++        val manually = { context.toast(R.string.switch_keyboard_add_manually, Toast.LENGTH_LONG) }
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
++            manually()
++            return
++        }
++        SwitchKeyboardTile.requestAdd(requireActivity()) { answer ->
++            when (answer) {
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED,
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> context.toast(R.string.done)
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {}
++                else -> manually()
++            }
++        }
++    }
++
+     private fun PreferenceCategory.addDestinationPreference(
+         @StringRes title: Int,
+         @DrawableRes icon: Int,
+@@ -94,6 +116,13 @@ class MainFragment : PaddingPreferenceFragment() {
+                     R.drawable.ic_baseline_keyboard_24,
+                     SettingsRoute.VirtualKeyboard
+                 )
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++                    addPreference(
++                        R.string.switch_keyboard_add,
++                        R.string.switch_keyboard_add_summary,
++                        R.drawable.ic_switch_keyboard
++                    ) { addSwitchTile() }
++                }
+                 addDestinationPreference(
+                     R.string.candidates_window,
+                     R.drawable.ic_baseline_list_alt_24,
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt b/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
+index d596e17..38613ce 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
+@@ -9,8 +9,10 @@ import org.fcitx.fcitx5.android.BuildConfig
+ object Const {
+     const val versionName = "${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
+     const val githubRepo = "https://github.com/fcitx5-android/fcitx5-android"
+-    const val licenseSpdxId = "LGPL-2.1-or-later"
+-    const val licenseUrl = "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+-    const val privacyPolicyUrl = "https://fcitx5-android.github.io/privacy/"
++    const val flowRepo = "https://github.com/Yongzhaooo/rime-flow"
++    // fcitx5-android itself is LGPL-2.1-or-later; the bundled Rime plugin makes the whole app GPL
++    const val licenseSpdxId = "GPL-3.0-or-later"
++    const val licenseUrl = "https://www.gnu.org/licenses/gpl-3.0"
++    const val privacyPolicyUrl = "$flowRepo/blob/main/android/README.md#隐私"
+     const val faqUrl = "https://fcitx5-android.github.io/faq/"
+ }
+\ No newline at end of file
+diff --git a/app/src/main/res/drawable/ic_baseline_backspace_24.xml b/app/src/main/res/drawable/ic_baseline_backspace_24.xml
+index 1bb49cc..fd64075 100644
+--- a/app/src/main/res/drawable/ic_baseline_backspace_24.xml
++++ b/app/src/main/res/drawable/ic_baseline_backspace_24.xml
+@@ -1,10 +1,19 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
+-    android:autoMirrored="true"
++    android:tint="#000000"
+     android:viewportWidth="24"
+     android:viewportHeight="24">
+     <path
+-        android:fillColor="#ffffff"
+-        android:pathData="M22,3L7,3c-0.69,0 -1.23,0.35 -1.59,0.88L0,12l5.41,8.11c0.36,0.53 0.9,0.89 1.59,0.89h15c1.1,0 2,-0.9 2,-2L24,5c0,-1.1 -0.9,-2 -2,-2zM19,15.59L17.59,17 14,13.41 10.41,17 9,15.59 12.59,12 9,8.41 10.41,7 14,10.59 17.59,7 19,8.41 15.41,12 19,15.59z" />
++        android:pathData="M8.2,5.2h12.6a2.2,2.2 0 0 1 2.2,2.2v9.2a2.2,2.2 0 0 1 -2.2,2.2h-12.6a2,2 0 0 1 -1.5,-0.7l-5.1,-5.4a1,1 0 0 1 0,-1.4l5.1,-5.4a2,2 0 0 1 1.5,-0.7z"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.6"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++    <path
++        android:pathData="M11.2,9.1l5.8,5.8M17,9.1l-5.8,5.8"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.6"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_baseline_expand_more_24.xml b/app/src/main/res/drawable/ic_baseline_expand_more_24.xml
+index a39aaf0..f0c5578 100644
+--- a/app/src/main/res/drawable/ic_baseline_expand_more_24.xml
++++ b/app/src/main/res/drawable/ic_baseline_expand_more_24.xml
+@@ -1,9 +1,13 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
++    android:tint="#000000"
+     android:viewportWidth="24"
+     android:viewportHeight="24">
+     <path
+-        android:fillColor="#ffffff"
+-        android:pathData="M16.59,8.59L12,13.17 7.41,8.59 6,10l6,6 6,-6z" />
++        android:pathData="M4,8.4l7.1,7a1.3,1.3 0 0 0 1.8,0l7.1,-7"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_baseline_keyboard_return_24.xml b/app/src/main/res/drawable/ic_baseline_keyboard_return_24.xml
+index 194dfbf..140cc6d 100644
+--- a/app/src/main/res/drawable/ic_baseline_keyboard_return_24.xml
++++ b/app/src/main/res/drawable/ic_baseline_keyboard_return_24.xml
+@@ -1,9 +1,13 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
++    android:tint="#000000"
+     android:viewportWidth="24"
+     android:viewportHeight="24">
+     <path
+-        android:fillColor="#ffffff"
+-        android:pathData="M19,7v4H5.83l3.58,-3.59L8,6l-6,6 6,6 1.41,-1.41L5.83,13H21V7z" />
++        android:pathData="M23,6.8v5.2h-21.6M6.6,6.7l-5.3,5.3l5.3,5.3"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.6"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_baseline_keyboard_voice_24.xml b/app/src/main/res/drawable/ic_baseline_keyboard_voice_24.xml
+index 267f265..eeec186 100644
+--- a/app/src/main/res/drawable/ic_baseline_keyboard_voice_24.xml
++++ b/app/src/main/res/drawable/ic_baseline_keyboard_voice_24.xml
+@@ -1,9 +1,10 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="24dp"
+     android:height="24dp"
++    android:tint="#000000"
+     android:viewportWidth="24"
+     android:viewportHeight="24">
+     <path
+-        android:fillColor="#ffffff"
+-        android:pathData="M12,15c1.66,0 2.99,-1.34 2.99,-3L15,6c0,-1.66 -1.34,-3 -3,-3S9,4.34 9,6v6c0,1.66 1.34,3 3,3zM17.3,12c0,3 -2.54,5.1 -5.3,5.1S6.7,15 6.7,12L5,12c0,3.42 2.72,6.23 6,6.72L11,22h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z" />
++        android:fillColor="@android:color/white"
++        android:pathData="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM11,5c0,-0.55 0.45,-1 1,-1s1,0.45 1,1v6c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V5zM17,11c0,2.76 -2.24,5 -5,5s-5,-2.24 -5,-5H5c0,3.53 2.61,6.43 6,6.92V21h2v-3.08c3.39,-0.49 6,-3.39 6,-6.92h-2z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_clipboard_stack.xml b/app/src/main/res/drawable/ic_clipboard_stack.xml
+new file mode 100644
+index 0000000..b8fc43f
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_clipboard_stack.xml
+@@ -0,0 +1,25 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:tint="#000000"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:pathData="M3.7,7.2h10.8a2.4,2.4 0 0 1 2.4,2.4v10.8a2.4,2.4 0 0 1 -2.4,2.4h-10.8a2.4,2.4 0 0 1 -2.4,-2.4v-10.8a2.4,2.4 0 0 1 2.4,-2.4z"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.7"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++    <path
++        android:pathData="M7.1,7.2v-3.6a2.4,2.4 0 0 1 2.4,-2.4h10.8a2.4,2.4 0 0 1 2.4,2.4v10.8a2.4,2.4 0 0 1 -2.4,2.4h-3.4"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.7"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++    <path
++        android:pathData="M5.6,12.8h7M5.6,17.2h7"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.7"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_launcher_background.xml b/app/src/main/res/drawable/ic_launcher_background.xml
+index 5635a79..07ff527 100644
+--- a/app/src/main/res/drawable/ic_launcher_background.xml
++++ b/app/src/main/res/drawable/ic_launcher_background.xml
+@@ -3,46 +3,7 @@
+     android:height="108dp"
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+-    <group
+-        android:scaleX="1.2"
+-        android:scaleY="1.2"
+-        android:translateX="-10.8"
+-        android:translateY="-10.8">
+-        <path
+-            android:fillColor="#696969"
+-            android:pathData="M0,0h108v108h-108z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m40,69.8h28a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1H40a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m35.3,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m43.9,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m52.5,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m61.1,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m69.7,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m35.3,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m43.9,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m52.5,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m61.1,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m69.7,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-    </group>
++    <path
++        android:fillColor="#08776c"
++        android:pathData="M0,0h108v108h-108z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_launcher_foreground.xml b/app/src/main/res/drawable/ic_launcher_foreground.xml
+index ac08e1c..50dbb50 100644
+--- a/app/src/main/res/drawable/ic_launcher_foreground.xml
++++ b/app/src/main/res/drawable/ic_launcher_foreground.xml
+@@ -1,39 +1,12 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:aapt="http://schemas.android.com/aapt"
+     android:width="108dp"
+     android:height="108dp"
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+-    <path android:pathData="M43.702,55.287 L96.415,108H108V64.83L66.558,23.26Z">
+-        <aapt:attr name="android:fillColor">
+-            <gradient
+-                android:endX="85"
+-                android:endY="85"
+-                android:startX="54"
+-                android:startY="54"
+-                android:type="linear">
+-                <item
+-                    android:color="#44000000"
+-                    android:offset="0.0" />
+-                <item
+-                    android:color="#00000000"
+-                    android:offset="1.0" />
+-            </gradient>
+-        </aapt:attr>
+-    </path>
+     <path
+         android:fillColor="#ffffff"
+-        android:pathData="m40.999,25.834v23.334c-0.001,3.667 9.333,11.334 13,11.334 3.667,0 13,-7.667 13,-11.334V25.834c0,-1 -1.333,-2.333 -2.333,-2.333H43.499c-1,0 -2.5,1.333 -2.5,2.333z" />
++        android:pathData="M37,70a13,13 0,0 1,-1.5 -25.9a18,18 0,0 1,34.6 -3.3a14.7,14.7 0,0 1,1.9 29.2z" />
+     <path
+-        android:fillColor="#020000"
+-        android:pathData="m43.499,22.5c-0.944,0 -1.673,0.479 -2.301,1.054C40.57,24.13 40,24.834 40,25.834v23.333c-0,1.341 0.722,2.604 1.716,3.92 0.994,1.316 2.319,2.659 3.76,3.884 1.441,1.226 2.993,2.33 4.458,3.147 1.464,0.817 2.801,1.382 4.066,1.382 1.265,0 2.601,-0.565 4.065,-1.382 1.464,-0.817 3.017,-1.923 4.458,-3.148 1.441,-1.226 2.766,-2.567 3.76,-3.883C67.276,51.771 68,50.508 68,49.168v-23.333c0,-0.944 -0.498,-1.662 -1.085,-2.249 -0.587,-0.587 -1.303,-1.085 -2.248,-1.085zM43.499,24.501h21.168c0.056,0 0.504,0.169 0.834,0.498 0.33,0.33 0.498,0.78 0.498,0.835v23.333c0,0.492 -0.442,1.563 -1.313,2.715 -0.871,1.153 -2.109,2.415 -3.46,3.564 -1.351,1.149 -2.819,2.191 -4.136,2.926 -1.317,0.735 -2.522,1.128 -3.091,1.128 -0.568,0 -1.775,-0.393 -3.092,-1.128 -1.317,-0.735 -2.785,-1.776 -4.136,-2.926 -1.351,-1.149 -2.589,-2.412 -3.46,-3.564 -0.871,-1.153 -1.313,-2.223 -1.313,-2.715v-23.333c0,0 0.179,-0.464 0.551,-0.805 0.372,-0.341 0.893,-0.529 0.949,-0.529z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m49.667,45.835a1,1 0,0 0,-0.923 1.388l2.667,6.333a1,1 0,0 0,0.922 0.613h3.333a1,1 0,0 0,0.923 -0.613l2.666,-6.333a1,1 0,0 0,-0.922 -1.388zM51.173,47.834h5.655l-1.825,4.333h-2.007z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m51.25,31.924 l-8.001,3.668a1,1 0,0 0,-0.492 1.325,1 1,0 0,0 1.325,0.492l8.001,-3.666a1,1 0,0 0,0.492 -1.326,1 1,0 0,0 -1.325,-0.492z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m56.75,31.924a1,1 0,0 0,-1.326 0.492,1 1,0 0,0 0.493,1.326l8,3.666a1,1 0,0 0,1.326 -0.492,1 1,0 0,0 -0.493,-1.325z" />
++        android:fillColor="#08776c"
++        android:pathData="M42,57h24a2,2 0,0 1,0 4h-24a2,2 0,0 1,0 -4z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml b/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
+index bf969d6..9527e09 100644
+--- a/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
++++ b/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
+@@ -4,15 +4,7 @@
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+     <path
+-        android:fillColor="#000000"
+-        android:pathData="m50.29,47.15a0.82,0.86 90,0 0,-0.79 1.14l2.29,5.2a0.82,0.86 90,0 0,0.79 0.5l2.86,0a0.82,0.86 90,0 0,0.79 -0.5l2.29,-5.2a0.82,0.86 90,0 0,-0.79 -1.14zM51.58,48.79l4.85,0l-1.56,3.56l-1.72,0z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m51.64,35.73 l-6.86,3.01a0.82,0.86 90,0 0,-0.42 1.09,0.82 0.86,90 0,0 1.14,0.4l6.86,-3.01a0.82,0.86 90,0 0,0.42 -1.09,0.82 0.86,90 0,0 -1.14,-0.4z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m56.36,35.73a0.82,0.86 90,0 0,-1.14 0.4,0.82 0.86,90 0,0 0.42,1.09l6.86,3.01a0.82,0.86 90,0 0,1.14 -0.4,0.82 0.86,90 0,0 -0.42,-1.09z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m45,28c-0.81,0 -1.43,0.39 -1.97,0.87 -0.54,0.47 -1.03,1.05 -1.03,1.87L42,48L38,48c-2.2,0 -3.98,1.8 -3.98,4l-0.02,20c0,2.2 1.8,4 4,4h32c2.2,0 4,-1.8 4,-4L74,52c0,-2.2 -1.8,-4 -4,-4L66,48L66,30.74c0,-0.77 -0.43,-1.36 -0.93,-1.85C64.57,28.41 63.95,28 63.14,28ZM44.99,29.64c0,-0 0,0 0.01,0l0,0h18.14c0.05,0 0.43,0.14 0.71,0.41 0.28,0.27 0.43,0.64 0.43,0.69v19.14c0,0.4 -0.38,1.28 -1.13,2.23 -0.75,0.95 -1.81,1.98 -2.97,2.93 -1.16,0.94 -2.42,1.8 -3.54,2.4 -1.13,0.6 -2.16,0.93 -2.65,0.93 -0.49,0 -1.52,-0.32 -2.65,-0.93 -1.13,-0.6 -2.39,-1.46 -3.54,-2.4 -1.16,-0.94 -2.22,-1.98 -2.97,-2.93 -0.75,-0.95 -1.12,-1.82 -1.12,-2.23L43.71,30.74c0,0 0.15,-0.38 0.47,-0.66 0.31,-0.27 0.74,-0.42 0.81,-0.43zM40,54h4L44,58h-4zM64,54h4L68,58h-4zM62,55.7L62,58L58.95,58c-0.99,0.71 1.96,-1.41 2.36,-1.72 0.24,-0.19 0.47,-0.39 0.7,-0.59zM46,55.7c0.23,0.2 0.46,0.39 0.69,0.58 0.77,0.6 1.55,1.17 2.36,1.72h-3.05zM40,60h4v4h-4zM46,60h4v4h-4zM52,60h2,2v4h-4zM58,60h4v4h-4zM64,60h4v4h-4zM46,68h16v4L46,72Z" />
++        android:fillColor="#ffffff"
++        android:fillType="evenOdd"
++        android:pathData="M37,70a13,13 0,0 1,-1.5 -25.9a18,18 0,0 1,34.6 -3.3a14.7,14.7 0,0 1,1.9 29.2zM42,57h24a2,2 0,0 1,0 4h-24a2,2 0,0 1,0 -4z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_menu_grid.xml b/app/src/main/res/drawable/ic_menu_grid.xml
+new file mode 100644
+index 0000000..40f0723
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_menu_grid.xml
+@@ -0,0 +1,23 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:tint="#000000"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.8"
++        android:pathData="M5.5,4h4a1.5,1.5 0 0 1 1.5,1.5v4a1.5,1.5 0 0 1 -1.5,1.5h-4a1.5,1.5 0 0 1 -1.5,-1.5v-4a1.5,1.5 0 0 1 1.5,-1.5z" />
++    <path
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.8"
++        android:pathData="M5.5,13h4a1.5,1.5 0 0 1 1.5,1.5v4a1.5,1.5 0 0 1 -1.5,1.5h-4a1.5,1.5 0 0 1 -1.5,-1.5v-4a1.5,1.5 0 0 1 1.5,-1.5z" />
++    <path
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.8"
++        android:pathData="M14.5,4h4a1.5,1.5 0 0 1 1.5,1.5v4a1.5,1.5 0 0 1 -1.5,1.5h-4a1.5,1.5 0 0 1 -1.5,-1.5v-4a1.5,1.5 0 0 1 1.5,-1.5z" />
++    <path
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.8"
++        android:pathData="M14.5,13h4a1.5,1.5 0 0 1 1.5,1.5v4a1.5,1.5 0 0 1 -1.5,1.5h-4a1.5,1.5 0 0 1 -1.5,-1.5v-4a1.5,1.5 0 0 1 1.5,-1.5z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_space_voice.xml b/app/src/main/res/drawable/ic_space_voice.xml
+new file mode 100644
+index 0000000..85700c5
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_space_voice.xml
+@@ -0,0 +1,25 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="48dp"
++    android:height="32dp"
++    android:tint="#000000"
++    android:viewportWidth="48"
++    android:viewportHeight="32">
++    <path
++        android:pathData="M21.35,3.7a2.65,2.65 0 0 1 5.3,0v4.8a2.65,2.65 0 0 1 -5.3,0z"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.1"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:strokeAlpha="0.5" />
++    <path
++        android:pathData="M19.7,7.6v1.1a4.3,4.3 0 0 0 8.6,0v-1.1M24,13v2.2M21.2,15.2h5.6"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.1"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:strokeAlpha="0.5" />
++    <path
++        android:pathData="M1.4,13.6v5.1h45.2v-5.1"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.5" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_switch_keyboard.xml b/app/src/main/res/drawable/ic_switch_keyboard.xml
+new file mode 100644
+index 0000000..c0dce21
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_switch_keyboard.xml
+@@ -0,0 +1,19 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:tint="#000000"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:pathData="M4,2.7h16a2.7,2.7 0 0 1 2.7,2.7v13.2a2.7,2.7 0 0 1 -2.7,2.7h-16a2.7,2.7 0 0 1 -2.7,-2.7v-13.2a2.7,2.7 0 0 1 2.7,-2.7z"
++        android:strokeColor="@android:color/white"
++        android:strokeWidth="1.7"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++    <path
++        android:pathData="M6.4,7.6h2.3v2.3h-2.3zM10.85,7.6h2.3v2.3h-2.3zM15.3,7.6h2.3v2.3h-2.3zM6.4,11.1h2.3v2.3h-2.3zM10.85,11.1h2.3v2.3h-2.3zM15.3,11.1h2.3v2.3h-2.3z"
++        android:fillColor="@android:color/white" />
++    <path
++        android:pathData="M6.4,15.6h11.2v1.8h-11.2z"
++        android:fillColor="@android:color/white" />
++</vector>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index c225eeb..e3a707f 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Speichern</string>
+     <string name="input_methods">Eingabemethoden</string>
+     <string name="add_input_method">Eingabemethode hinzufügen</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 39b18a1..6daf9ff 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (depuración)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Guardar</string>
+     <string name="input_methods">Métodos de entrada</string>
+     <string name="add_input_method">Añadir método de entrada</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index c591c27..12c69f5 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (デバッグ)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">保存</string>
+     <string name="input_methods">インプットメソッド</string>
+     <string name="add_input_method">インプットメソッドの追加</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index ca797e4..cdc77f6 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (디버그)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">저장</string>
+     <string name="input_methods">입력기</string>
+     <string name="add_input_method">입력기 추가</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 0e0ad61..b8bebab 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Отладка)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Сохранить</string>
+     <string name="input_methods">Методы ввода</string>
+     <string name="add_input_method">Добавить метод ввода</string>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 40ef2c9..422de7b 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">小企鹅输入法</string>
+-    <string name="app_name_debug">小企鹅输入法 (调试)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">保存</string>
+     <string name="input_methods">输入法</string>
+     <string name="add_input_method">添加输入法</string>
+@@ -122,6 +122,7 @@
+     <string name="punctuation_position">标点位置</string>
+     <string name="punctuation_pos_bottom">底部（仅限竖屏）</string>
+     <string name="punctuation_pos_top_right">右上</string>
++    <string name="punctuation_pos_top">顶部（仅限竖屏）</string>
+     <string name="punctuation_pos_none">无</string>
+     <string name="expand_toolbar_by_default">默认展开工具栏</string>
+     <string name="popup_on_key_press">按键时弹出显示字符</string>
+@@ -199,6 +200,7 @@
+     <string name="toolbar_num_row_on_password">输入密码时在工具栏上显示数字行</string>
+     <string name="space_long_press_behavior">空格键长按行为</string>
+     <string name="space_behavior_none">无</string>
++    <string name="space_behavior_voice">语音输入</string>
+     <string name="space_behavior_enumerate">轮换输入法</string>
+     <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
+     <string name="space_behavior_picker">显示输入法选择对话框</string>
+@@ -321,4 +323,30 @@
+     <string name="keyboard_height_percent_base">键盘高度百分比</string>
+     <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
+     <string name="real_size">真实尺寸 (Display.getRealSize)</string>
++    <string name="switch_keyboard">切换输入法</string>
++    <string name="switch_keyboard_add">把“切换输入法”加到控制中心</string>
++    <string name="switch_keyboard_add_summary">用别的输入法时，也能随时切回来</string>
++    <string name="switch_keyboard_add_manually">请下拉控制中心，点编辑，把“切换输入法”拖进去</string>
++    <string name="flow_about">关于行云输入法</string>
++    <string name="flow_about_summary">基于 fcitx5-android 二次开发，非官方版本，遵循 GPL-3.0 许可证</string>
++    <string name="flow_project_page">项目主页</string>
++    <string name="flow_notice">行云输入法基于开源项目 fcitx5-android（小企鹅输入法安卓版）二次开发，不是其官方版本，遇到问题请不要反馈给原项目。\n\n感谢 fcitx5-android、Rime、万象拼音、sherpa-onnx、X-ASR 和所有开源贡献者。\n\n打字和语音识别都在手机上完成，输入内容不会上传。联网只用于下载语音模型（169 MB，移动网络下会先询问）。\n\n本应用遵循 GPL-3.0 许可证，源码、修改说明和反馈入口都在项目主页：\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">中英模式</string>
++    <string name="flow_option_ascii_punct">标点</string>
++    <string name="flow_option_full_shape">字符宽度</string>
++    <string name="flow_option_emoji">表情候选</string>
++    <string name="flow_option_english_chinese">中英翻译</string>
++    <string name="flow_option_user_predict_off">联想预测</string>
++    <string name="flow_option_raw_input">拼音显示</string>
++    <string name="flow_option_s2s">简体繁体</string>
++    <string name="flow_option_abbrev">简码</string>
++    <string name="flow_option_comment_off">候选注音</string>
++    <string name="flow_option_super_tips">快捷提示</string>
++    <string name="flow_option_charset_filter">生僻字</string>
++    <string name="flow_option_char_priority">候选顺序</string>
++    <string name="flow_option_english">英文候选</string>
++    <string name="flow_option_mixed_input_off">中英混输</string>
++    <string name="flow_all_options">全部功能</string>
++    <string name="flow_option_on">开</string>
++    <string name="flow_option_off">关</string>
+ </resources>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index fa9bc4e..fce5a85 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">小企鵝輸入法</string>
+-    <string name="app_name_debug">小企鵝輸入法 (除錯)</string>
++    <string name="app_name_release">行雲輸入法</string>
++    <string name="app_name_debug">行雲輸入法 (Debug)</string>
+     <string name="save">儲存</string>
+     <string name="input_methods">輸入法</string>
+     <string name="add_input_method">新增輸入法</string>
+@@ -122,6 +122,7 @@
+     <string name="punctuation_position">標點符號的位置</string>
+     <string name="punctuation_pos_bottom">底部（僅限直向）</string>
+     <string name="punctuation_pos_top_right">右上</string>
++    <string name="punctuation_pos_top">頂部（僅限直向）</string>
+     <string name="punctuation_pos_none">無</string>
+     <string name="expand_toolbar_by_default">預設展開工具列</string>
+     <string name="popup_on_key_press">按鍵時彈出顯示字元</string>
+@@ -199,6 +200,7 @@
+     <string name="toolbar_num_row_on_password">輸入密碼時在工具欄上顯示數字列</string>
+     <string name="space_long_press_behavior">空格鍵長按行為</string>
+     <string name="space_behavior_none">無</string>
++    <string name="space_behavior_voice">語音輸入</string>
+     <string name="space_behavior_enumerate">輪換輸入法</string>
+     <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
+     <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
+@@ -316,4 +318,30 @@
+     <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
+     <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
+     <string name="preferred_voice_input">首選語音輸入</string>
++    <string name="switch_keyboard">切換輸入法</string>
++    <string name="switch_keyboard_add">把「切換輸入法」加到控制中心</string>
++    <string name="switch_keyboard_add_summary">用別的輸入法時，也能隨時切回來</string>
++    <string name="switch_keyboard_add_manually">請下拉控制中心，點編輯，把「切換輸入法」拖進去</string>
++    <string name="flow_about">關於行雲輸入法</string>
++    <string name="flow_about_summary">基於 fcitx5-android 二次開發，非官方版本，遵循 GPL-3.0 授權</string>
++    <string name="flow_project_page">專案首頁</string>
++    <string name="flow_notice">行雲輸入法基於開源專案 fcitx5-android（小企鵝輸入法安卓版）二次開發，不是其官方版本，遇到問題請不要回報給原專案。\n\n感謝 fcitx5-android、Rime、萬象拼音、sherpa-onnx、X-ASR 和所有開源貢獻者。\n\n打字和語音辨識都在手機上完成，輸入內容不會上傳。連網只用於下載語音模型（169 MB，行動網路下會先詢問）。\n\n本應用遵循 GPL-3.0 授權，原始碼、修改說明和回報入口都在專案首頁：\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">中英模式</string>
++    <string name="flow_option_ascii_punct">標點</string>
++    <string name="flow_option_full_shape">字元寬度</string>
++    <string name="flow_option_emoji">表情候選</string>
++    <string name="flow_option_english_chinese">中英翻譯</string>
++    <string name="flow_option_user_predict_off">聯想預測</string>
++    <string name="flow_option_raw_input">拼音顯示</string>
++    <string name="flow_option_s2s">簡體繁體</string>
++    <string name="flow_option_abbrev">簡碼</string>
++    <string name="flow_option_comment_off">候選注音</string>
++    <string name="flow_option_super_tips">快捷提示</string>
++    <string name="flow_option_charset_filter">生僻字</string>
++    <string name="flow_option_char_priority">候選順序</string>
++    <string name="flow_option_english">英文候選</string>
++    <string name="flow_option_mixed_input_off">中英混輸</string>
++    <string name="flow_all_options">全部功能</string>
++    <string name="flow_option_on">開</string>
++    <string name="flow_option_off">關</string>
+ </resources>
+diff --git a/app/src/main/res/values/keyboard_26_ids.xml b/app/src/main/res/values/keyboard_26_ids.xml
+index e296d9f..919ee93 100644
+--- a/app/src/main/res/values/keyboard_26_ids.xml
++++ b/app/src/main/res/values/keyboard_26_ids.xml
+@@ -3,6 +3,7 @@
+     <item name="button_caps" type="id"/>
+     <item name="button_backspace" type="id"/>
+     <item name="button_quickphrase" type="id"/>
++    <item name="button_segment" type="id"/>
+     <item name="button_lang" type="id"/>
+     <item name="button_space" type="id"/>
+     <item name="button_punctuation" type="id"/>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fe1fd3a..2043942 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Save</string>
+     <string name="input_methods">Input Methods</string>
+     <string name="add_input_method">Add Input Method</string>
+@@ -122,6 +122,7 @@
+     <string name="punctuation_position">Punctuation position</string>
+     <string name="punctuation_pos_bottom">Bottom (Portrait only)</string>
+     <string name="punctuation_pos_top_right">Top Right</string>
++    <string name="punctuation_pos_top">Top (Portrait only)</string>
+     <string name="punctuation_pos_none">None</string>
+     <string name="expand_toolbar_by_default">Expand toolbar by default</string>
+     <string name="popup_on_key_press">Popup on key press</string>
+@@ -199,6 +200,7 @@
+     <string name="toolbar_num_row_on_password">Show number row on toolbar when inputting password</string>
+     <string name="space_long_press_behavior">Space key long press behavior</string>
+     <string name="space_behavior_none">None</string>
++    <string name="space_behavior_voice">Voice input</string>
+     <string name="space_behavior_enumerate">Enumerate input methods</string>
+     <string name="space_behavior_activate">Toggle input method activate state</string>
+     <string name="space_behavior_picker">Show input method picker dialog</string>
+@@ -321,4 +323,30 @@
+     <string name="keyboard_height_percent_base">Keyboard height percent base</string>
+     <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
+     <string name="real_size">Real size (Display.getRealSize)</string>
++    <string name="switch_keyboard">Switch keyboard</string>
++    <string name="switch_keyboard_add">Add “Switch keyboard” to quick settings</string>
++    <string name="switch_keyboard_add_summary">Reach this keyboard from any other one</string>
++    <string name="switch_keyboard_add_manually">Pull down quick settings, tap edit, and drag “Switch keyboard” in</string>
++    <string name="flow_about">About Rime Flow</string>
++    <string name="flow_about_summary">A modified, unofficial build of fcitx5-android, licensed under GPL-3.0</string>
++    <string name="flow_project_page">Project page</string>
++    <string name="flow_notice">Rime Flow (行云输入法) is a modified version of the open source project fcitx5-android. It is not an official build, so please do not report its problems there.\n\nThanks to fcitx5-android, Rime, Wanxiang, sherpa-onnx, X-ASR and every open source contributor.\n\nTyping and speech recognition run on this device and your input is never uploaded. The network is used only to download the speech model (169 MB; you are asked first on mobile data).\n\nLicensed under GPL-3.0. Source code, the list of changes and feedback:\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">Language</string>
++    <string name="flow_option_ascii_punct">Punctuation</string>
++    <string name="flow_option_full_shape">Width</string>
++    <string name="flow_option_emoji">Emoji candidates</string>
++    <string name="flow_option_english_chinese">Translation</string>
++    <string name="flow_option_user_predict_off">Prediction</string>
++    <string name="flow_option_raw_input">Pinyin display</string>
++    <string name="flow_option_s2s">Script</string>
++    <string name="flow_option_abbrev">Short codes</string>
++    <string name="flow_option_comment_off">Candidate pinyin</string>
++    <string name="flow_option_super_tips">Tips</string>
++    <string name="flow_option_charset_filter">Rare characters</string>
++    <string name="flow_option_char_priority">Order</string>
++    <string name="flow_option_english">English candidates</string>
++    <string name="flow_option_mixed_input_off">Mixed input</string>
++    <string name="flow_all_options">All options</string>
++    <string name="flow_option_on">On</string>
++    <string name="flow_option_off">Off</string>
+ </resources>
+diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
+index 51ae91d..533bbda 100644
+--- a/build-logic/convention/src/main/kotlin/Versions.kt
++++ b/build-logic/convention/src/main/kotlin/Versions.kt
+@@ -17,7 +17,8 @@ object Versions {
+     const val defaultBuildTools = "36.1.0"
+ 
+     // NOTE: increase this value to bump version code
+-    const val baseVersionCode = 11
++    // Rime Flow passes its commit count so that every build upgrades the previous one
++    val baseVersionCode = System.getenv("BUILD_VERSION_CODE")?.toIntOrNull() ?: 11
+     const val baseVersionName = "0.1.3"
+ 
+     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

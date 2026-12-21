@@ -1,160 +1,109 @@
-# Rime Flow for Android
+# 行云输入法 for Android
 
-Rime Flow uses Trime as its Android frontend. The source is tracked as [trime.patch](trime.patch)
-against Trime v3.3.13, generated from the local downstream branch in `.work/android/trime-fork`.
-Run [`build-trime.sh`](build-trime.sh) to recreate the exact patched checkout; the lock files
-record the upstream commit, patch hash and local fork commit. The remote fork has not been
-published yet.
+一个 APK，装好就能用，不需要另装插件或用电脑推词库。它由固定版本的
+[fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 加一份小补丁构建，内置 Rime、
+万象词库和本项目的混输插件。包名 `io.github.yongzhaooo.rimeflow`，可以和 Trime 版、官方 Fcitx5 并存。
 
-The keyboard provides:
+语音离线识别，模型首次使用时自动下载，见[语音](#语音)。暂停维护的 Trime 版见 [trime.md](trime.md)。
 
-- a bundled `librime_mixed_input.so` loaded by the existing Lua translator;
-- a light 26-key layout with secondary symbols, a centered space bar and toolbar shortcuts
-  for clipboard, saved phrases and voice;
-- a bottom bar places the keyboard/input-method switcher at the left and the clipboard panel at the right;
-- voice input with the offline Rust engine (`voice/android`, backed by the reusable `voice/core`
-  session API) and X-ASR model: tapping the
-  microphone starts listening until you tap 结束 or pause for 0.8 seconds. Tap the space bar
-  for a space or hold it until the keyboard says 正在听, then release to finish. The toolbar
-  shows the elapsed time and a transcription preview. Both modes commit the final sentence
-  directly; 取消 discards it. Leaving the editor cancels the recording.
+## 二次开发说明
 
-The APK does not include Wanxiang dictionaries or the X-ASR model. First-time setup requires
-prepared data. `android/starter/public-starter.dict.yaml` is only a four-entry placeholder and is
-not wired into a schema yet; it is not a usable software/AI/engineering starter vocabulary.
-Pass it explicitly to the first-install script only as a placeholder. Personal files are never
-part of the APK or starter dictionary.
+行云输入法基于 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android)（小企鹅输入法安卓版）二次开发，
+**不是官方版本**。遇到问题请在[本仓库](https://github.com/Yongzhaooo/rime-flow/issues)反馈，不要打扰原项目。
+首次打开 App 和“关于”页会显示同样的说明。
 
-## Automated APK builds
+| 组成 | 用途 | 许可 |
+| --- | --- | --- |
+| [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) | 键盘、候选和输入法框架 | LGPL-2.1-or-later |
+| [librime](https://github.com/rime/librime)、[librime-lua](https://github.com/hchunhui/librime-lua) | 输入引擎 | BSD-3-Clause |
+| [fcitx5-rime](https://github.com/fcitx/fcitx5-rime) | 连接 Rime 与 Fcitx | LGPL-2.1-or-later、GPL-2.0-or-later |
+| [万象拼音](https://github.com/amzxyz/rime-wanxiang) v18.4.0 | 内置中文词库和方案，本项目附加了少量配置 | CC BY 4.0 |
+| [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) | 英文术语 | MIT |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 与 X-ASR 模型 | 离线语音识别，模型另行下载 | Apache-2.0 |
+| 本项目的混输插件、语音前端和补丁 | 中英混输、就地改词、语音 | GPL-3.0-or-later |
 
-`.github/workflows/android-apk.yml` builds the arm64 release APK on every push to `main`,
-pull request and tag. It installs Android SDK 37, NDK 30.0.16248370 and JDK 21, builds Lua
-5.4.9 and the two Rust libraries for Android, recreates the pinned Trime checkout with
-`android/build-trime.sh`, and runs `android/build-apk.sh`. The APK and its `.sha256` file are
-uploaded as the `rime-flow-android-arm64` artifact; tagged builds attach them to the GitHub
-Release.
+组合后的 App 按 [GPL-3.0-or-later](../LICENSE) 分发，其余第三方库见 App 内“关于 → 开源许可”。源码就是固定的上游版本
+（[source.lock](fcitx5/source.lock)）加本仓库的补丁和插件，按[构建](#构建)可以自己编出 APK。再次修改并分发时，
+请保留这些署名，换掉包名、名称和签名，并按 GPL-3.0 公开源码。
 
-A tag build requires the repository Actions secrets `SIGNING_KEY` (base64 of the release
-keystore), `KEY_STORE_PASSWORD`, `ALIAS`, and `KEY_PASSWORD`. Without them, pull request builds
-fall back to debug signing and cannot be used as upgradeable releases. The keystore itself is
-never stored in the repository or printed by the workflow.
+## 隐私
 
-## Build
+打字、候选学习和语音识别都在手机上完成，输入内容、录音和剪贴板不会上传，也没有统计或崩溃上报。联网权限只用于下载
+语音模型，下载站能看到你的 IP 地址。麦克风只在按住空格或点麦克风时使用。
 
-Environment used for the port: Android SDK 37, NDK 30.0.16248370, JDK 21, Rust with
-`aarch64-linux-android`. Build Lua 5.4.9 as a static library for Android first (the Rime plugin
-links it internally so Android's linker namespace cannot hide the host's Lua symbols), then pass
-`MIXED_LUA54_LIB` when building the root crate.
+## 改了什么
 
-The CI workflow performs the steps in one command from the repository root:
+补丁在 [fcitx5/flow.patch](fcitx5/flow.patch)，只包含：
 
-```bash
-android/build-apk.sh
-```
+- 名称、包名、图标和版本号；
+- 把 Rime 编进主程序，去掉用不到的拼音、五笔引擎和模型；
+- 首次启动默认启用 Rime；
+- 上滑输入键面副字符（上游默认下滑），按键振动默认开启（上游默认跟随系统）；
+- 键位参照讯飞输入法 26 键：副字符在字母上方，左下是“符”“123”，中文状态下 Shift 的位置是“分词”
+  （长按输入一个大写字母），右下是“中”或“英”，点按切换；
+- “符”里除常用标点外，标签往左滑还有单位、希腊字母、带调拼音和注音、欧洲语言字母、音标、日文假名、韩文字母、
+  俄文和花体（`input/picker/FlowSymbols.kt`）。用过的会出现在最左边的“最近使用”；韩文只有字母，不能拼成整字；
+- 表情和颜文字改成上下连续滑动（上游按页左右翻），表情每行 8 个，删除键在底排；
+- 工具栏第一个按钮打开的面板只放主题、键盘、简繁、标点和混输，万象方案的其余开关收在“全部功能”里，
+  并换成看得懂的名称（`input/status/RimeOptions.kt`）；
+- 滑出的符号和数字直接上屏，不会被 Rime 当成选词或翻页；
+- 工具栏常驻，去掉撤销和重做，加入表情和麦克风；
+- 默认主题 FlowLight / FlowDark 跟随系统深浅色：白色字母键、青绿色功能键，配色、键宽、行距和圆角按用户在用的
+  讯飞皮肤截图量取（1440×3200、600 dpi）；
+- 键盘底部左侧是切换输入法（点按或长按，长按“符”也可以），右侧是剪贴板。导航栏较高（36 dp 以上）或横屏时不显示
+  这一条，因为原生 Android 会在那里画自己的切换键。
 
-It downloads and verifies Lua 5.4.9, builds `librime_mixed_input.so` and
-`librime_flow_voice_android.so` for `aarch64-linux-android`, obtains the sherpa-onnx Android
-libraries, applies `android/trime.patch`, copies the four JNI libraries into
-`app/src/main/jniLibs/arm64-v8a`, and runs Gradle with `BUILD_ABI=arm64-v8a`. The result is
-`.work/android-out/rime-flow-android-arm64.apk`.
+小米自带的切换面板只列出系统写死的几个输入法（讯飞、搜狗、百度的小米版等），不会出现行云输入法。从别的输入法切过来，
+用控制中心的“切换输入法”按钮：Android 13 及以上首次打开 App 时由系统弹窗询问是否添加，设置页也能再次添加；
+Android 7 到 12 需在控制中心的编辑页手动拖入。
 
-The individual steps are:
+内置的 Rime 配置在 [fcitx5/rime/](fcitx5/rime)。
 
-```bash
-cargo build --locked --release --target aarch64-linux-android
-(cd voice/android && cargo build --locked --release --target aarch64-linux-android)
-android/build-trime.sh --source-dir .work/android/trime-src
-cd .work/android/trime-src
-# copy arm64 libraries into app/src/main/jniLibs/arm64-v8a
-BUILD_ABI=arm64-v8a ./gradlew :app:assembleRelease
-```
+## 语音
 
-The release build uses release signing when `keystore.properties` or `KEYSTORE_PROPERTIES` is
-available, and otherwise falls back to local debug signing for development. R8 minification stays
-off so JNI class names are stable. The resulting APK is
-`app/build/outputs/apk/release/*.apk`.
+按住空格说话，松开上屏，上滑取消；也可以点工具栏的麦克风，说完停顿或点“结束”。密码框和隐私模式下不录音。
 
-## User-customizable skins
+模型是 X-ASR 480 ms（Apache-2.0，共 169 MB），缺少时在 Wi-Fi 下自动下载，进度显示在键盘顶部和通知栏；用移动网络时
+先询问。中断后从断点继续。联网权限只用于下载模型，录音和文字不会上传。
 
-Trime themes are ordinary user-owned YAML files. Put a file named `<id>.trime.yaml` in the
-app-specific Rime directory, for example:
+下载源是 ModelScope（3 个仓库）、Hugging Face 和 hf-mirror，都由第三方维护。App 先各取一小段测速，从最快的下载，
+失败或太慢就换下一个。hf-mirror 会把大文件转到 Hugging Face 的服务器，所以国内主要靠 ModelScope。每个文件的大小和
+SHA-256 写死在 `VoiceModel.kt` 里，校验不符就删掉换源。换模型或增减下载源都改这个文件。
 
-```text
-/sdcard/Android/data/com.osfans.trime/files/rime/my-skin.trime.yaml
-```
-
-The theme picker lists user themes before bundled themes. A user file with the same id overrides
-the bundled theme. The YAML can define the keyboard rows, key widths, colors, toolbar, candidate
-area and background using the normal Trime theme schema. Select it from Trime's theme settings;
-no Kotlin or APK change is required. Invalid YAML falls back to the deployed/default theme; the
-load error is logged and does not break the keyboard.
-
-Keep custom themes separate from `public-starter.dict.yaml` and personal Rime dictionaries.
-APK upgrades do not replace user theme files.
-
-## Update an existing installation
-
-For the same package and signing key, update only the APK. Select the intended device explicitly:
+没有网络时也可以手动放入，文件名须与 `VoiceModel.kt` 一致。目录必须由 App 自己创建，用 adb 建的目录 App 读不到：
 
 ```bash
-adb -s <serial> install -r <apk>
+adb push <模型目录>/. /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model/
 ```
 
-Check that the default input method, microphone permission and personal vocabulary are intact.
-If Android rejects the signature, stop. Do not uninstall or clear app data to get past the error.
-This build uses `com.osfans.trime`, so it conflicts with the official app. Back up and verify
-an export of personal data before any package or signing-key migration.
+arm64 包在 x86 模拟器里加载语音库会崩溃（转译环境的问题），测语音请用 `BUILD_ABI=x86_64` 的包。
 
-## First installation on an empty profile
+## 构建
 
-**Do not run `android/setup-device.sh` on a daily-use installation.** It refuses a populated
-Rime or model directory, sets the default IME and grants permissions. Use it only on an empty
-target with a single adb device connected.
+推送到 `main` 且改到相关文件时，[GitHub Actions](../.github/workflows/android-apk.yml) 自动构建并上传
+`rime-flow-android-arm64`；推送 `v*` 标签时附到 Release。版本号取提交数，新包可以直接覆盖旧包。
+正式签名密钥只在 GitHub Secrets 里。本地包用别的密钥签名，只适合试用，换成 CI 包时要先卸载。
+签名使用仓库的 `SIGNING_KEY`、`KEY_STORE_PASSWORD` 和 `ALIAS`，密钥口令须与密钥库口令相同。
 
-Required Rime data in the app-specific `rime` directory:
+本地构建需要 `ANDROID_HOME`（NDK 28.0.13004108、CMake 3.31.6、Build Tools 36.1.0、Platform 36）、
+JDK 21、带 Android 目标的 Rust、gettext 和 extra-cmake-modules：
 
-- Wanxiang 18.4.0 schema and dictionaries, its Lua directory and `lua/data`;
-- `custom_phrase.dict.yaml` (an empty/minimal file is enough);
-- this repository's `lua/mixed_*.lua`, `mixed_terms.dict.yaml` and `mixed-input/{english.tsv,pinyin.tsv,terms.tsv}`;
-- `wanxiang.custom.yaml` with the `lua_translator@*mixed_split` / `mixed_hooks` block and
-  `default.custom.yaml` selecting `wanxiang`.
-
-The voice model is the six X-ASR files at `<app files>/voice-model/` (encoder/decoder/joiner,
-`tokens.txt`, `bpe.model`, README). The app asks for `RECORD_AUDIO` on first use if it was not
-granted with adb.
+本地签名通过 `SIGN_KEY_FILE`、`SIGN_KEY_PWD`、`SIGN_KEY_ALIAS` 传入，不设则得到未签名的包。
 
 ```bash
-android/setup-device.sh <apk> <rime-dir> <model-dir> [starter-dict]
+android/fcitx5/build.sh                    # arm64 APK，输出到 .work/android-out/
+BUILD_ABI=x86_64 android/fcitx5/build.sh   # 模拟器
 ```
 
-For an existing installation, use the non-destructive upgrade path instead:
+改补丁时，用 `build.sh --prepare` 得到源码树，在 `.work/f5a-src` 里改完后运行：
 
 ```bash
-android/upgrade-device.sh <apk> <rime-dir> <model-dir> [starter-dict]
+git -C .work/f5a-src add -N app/src/main/java app/src/main/res
+git -C .work/f5a-src diff --ignore-submodules --binary > android/fcitx5/flow.patch
 ```
 
-The first-install script refuses populated Rime/model directories. `--allow-existing` is an
-explicit public-file overlay mode and never deletes or overwrites personal terms, user
-databases, custom patches or themes. The upgrade script updates only project-owned public
-files (`lua/mixed_*.lua`, `mixed-input/{english.tsv,pinyin.tsv,librime_mixed_input.so}`) and the
-model directory; it never performs a recursive delete and preserves `mixed-input/terms.tsv`,
-user dictionaries, custom patches and user themes.
+## 个人数据
 
-A debug build uses the `.debug` suffix and separate storage. The setup script targets the
-release package only.
-
-## Known limits
-
-- Android voice commits the whole recognized sentence; the desktop per-word
-  selection UI has not been ported yet. Cleanup and the `terms.tsv` hotword/choice pipeline are
-  shared with the desktop core.
-- Baseline `e29d35b07f` was installed and tried on an Android 17 arm64 phone. On an Android 15
-  x86_64 emulator, public speech samples exercised hold, tap, silence detection and direct commit.
-  This does not measure microphone accuracy or haptic feedback on other phones.
-- Wanxiang files are not packaged into the APK. The setup script copies them from a local
-  Wanxiang installation.
-- The local downstream fork exists in `.work/android/trime-fork`; the remote fork has not been
-  published. The patch and lock files remain the build path.
-- Keyboard and voice haptics preserve explicit vibration duration/amplitude preferences and use
-  Android view/global settings when the default duration is selected; different device vendors
-  still need a real-device vibration regression.
+用户目录是 `/sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime`。同名文件优先于内置文件，
+升级不会改动这里。个人词表要和 `english.tsv`、`pinyin.tsv` 一起放在其中的 `mixed-input/`。
+卸载 App 会删除整个目录，请先备份。

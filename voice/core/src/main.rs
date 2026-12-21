@@ -13,6 +13,7 @@ mod bpe;
 mod clean;
 mod keep;
 mod mic;
+mod names;
 mod revise;
 mod tail;
 mod terms;
@@ -95,7 +96,7 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
         }
     }
     if let Some(recognized) = utterance.finish(cancelled).filter(|_| !cancelled()) {
-        let text = clean::candidate(&recognized);
+        let text = names::write(&clean::candidate(&recognized), &asr.terms());
         // Before the answer goes out, because the user's choice may come back at once. Keep the
         // raw recognition separate so automatic cleanup is not recorded as a user correction.
         if let Some(keeper) = keeper.filter(|_| !recognized.is_empty()) {
@@ -226,7 +227,7 @@ fn replay(
         }
         let clock = std::time::Instant::now();
         let recognized = utterance.finish(|| false).unwrap_or_default();
-        let text = clean::candidate(&recognized);
+        let text = names::write(&clean::candidate(&recognized), &asr.terms());
         let spent = clock.elapsed().as_millis();
         let pieces = lexicon.pieces(&text, &asr.terms());
         let pieces: Vec<_> = pieces

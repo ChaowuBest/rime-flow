@@ -5,7 +5,7 @@
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
-use rime_flow_voice::clean;
+use rime_flow_voice::{clean, names};
 use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -34,7 +34,7 @@ fn read_frame(env: &JNIEnv, samples: &JShortArray) -> Option<Vec<f32>> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_engineInit(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_engineInit(
     mut env: JNIEnv,
     _class: JClass,
     model_dir: JString,
@@ -76,7 +76,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_engineInit(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_start(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_start(
     _env: JNIEnv,
     _class: JClass,
     _id: jlong,
@@ -91,7 +91,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_start(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_accept(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_accept(
     env: JNIEnv,
     _class: JClass,
     _id: jlong,
@@ -119,7 +119,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_accept(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_release(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_release(
     _env: JNIEnv,
     _class: JClass,
     _id: jlong,
@@ -132,7 +132,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_release(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_afterRelease(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_afterRelease(
     env: JNIEnv,
     _class: JClass,
     _id: jlong,
@@ -151,7 +151,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_afterRelease(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_finish(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_finish(
     env: JNIEnv,
     _class: JClass,
     _id: jlong,
@@ -160,7 +160,10 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_finish(
         return std::ptr::null_mut();
     };
     let recognized = session.core.finish().unwrap_or_default();
-    let text = clean::candidate(&recognized);
+    let text = names::write(
+        &clean::candidate(&recognized),
+        &ASR.get().map(|a| a.terms()).unwrap_or_default(),
+    );
     let pieces = match LEXICON.get() {
         Some(lexicon) => lexicon.pieces(&text, &ASR.get().map(|a| a.terms()).unwrap_or_default()),
         None => Vec::new(),
@@ -173,7 +176,7 @@ pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_finish(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_osfans_trime_voice_NativeVoice_cancel(
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_cancel(
     _env: JNIEnv,
     _class: JClass,
     _id: jlong,
