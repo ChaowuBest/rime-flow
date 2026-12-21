@@ -26,6 +26,8 @@ python3 -B eval/env.py --src <万象目录> --gram .work/wanxiang-lts-zh-hans.gr
 python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/rime-data --env .work/env/stock
 ```
 
+不想自己编译的 Windows 用户直接用[安装包](../windows/README.md)。`windows/build.sh` 在 Linux 上交叉编译插件并打包，`windows/check.py` 用小狼毫自带的引擎检查已安装的目录。
+
 Windows 未传 `--lib` 时 `eval/check_commit.py` 默认使用 `C:\Program Files\Rime\weasel-0.17.4\rime.dll`。
 
 ## Linux 与 Fcitx5

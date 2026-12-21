@@ -169,6 +169,8 @@ def main():
         run(args, basics)
         run(args, remembered, settings='\nmixed_input:\n  remember: true\n')
         run(args, personal, terms, pack)
+        # The sentence model must not trade the user's own names for common words.
+        run(args, personal, terms, pack, several=True)
         run(args, without_personal)
         run(args, sentences, several=True)
     print('Commits, switches, learning and personal terms passed.')

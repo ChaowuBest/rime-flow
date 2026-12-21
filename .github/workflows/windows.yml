@@ -1,0 +1,85 @@
+name: Windows package
+
+# Builds the Windows zip on Linux, then installs it over the official Weasel on Windows.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['.github/workflows/windows.yml', 'windows/**', 'data/**', 'lua/**', 'src/**', 'tools/bootstrap.py', 'tools/build_*.py', 'tools/install.py', 'tools/prepare.py', 'eval/rime.py', 'eval/typo_rime.py', 'Cargo.*', 'build.rs']
+  pull_request:
+    paths: ['.github/workflows/windows.yml', 'windows/**', 'lua/**', 'src/**', 'tools/install.py', 'Cargo.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: astral-sh/setup-uv@v6
+      - run: windows/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rime-flow-windows-x64
+          path: .work/windows-out/rime-flow-windows-x64.zip*
+          if-no-files-found: error
+
+  install:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      RIME_FLOW_NO_PAUSE: '1'
+      PYTHONUTF8: '1'
+      WEASEL_SHA256: f2eebdc008df4516a3392fb581885974a1af4a66aef8609bbdc9f7910b9943a8
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rime-flow-windows-x64
+      - name: Install Weasel
+        run: |
+          Invoke-WebRequest https://github.com/rime/weasel/releases/download/0.18.0/weasel-0.18.0.0-installer.exe -OutFile weasel.exe
+          if ((Get-FileHash weasel.exe).Hash -ne $env:WEASEL_SHA256) { throw 'checksum mismatch' }
+          Start-Process .\weasel.exe /S -Wait
+      - name: Install, type, upgrade, uninstall
+        run: |
+          Expand-Archive rime-flow-windows-x64.zip -DestinationPath $env:RUNNER_TEMP
+          $package = "$env:RUNNER_TEMP\rime-flow-windows-x64"
+          $server = (Get-ItemProperty HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel).WeaselRoot + '\WeaselServer.exe'
+          function Step($bat, $mode) {
+            & "$package\$bat.bat"; if ($LASTEXITCODE) { throw "$bat failed" }
+            Start-Sleep 3
+            if (-not (Get-Process WeaselServer -ErrorAction SilentlyContinue)) { throw 'Weasel is not running again' }
+            & $server /quit; Start-Sleep 3
+            python windows/check.py @mode; if ($LASTEXITCODE) { throw "typing after $bat failed" }
+          }
+          Step 安装 @()
+          Step 安装 @()
+          Step 卸载 @('plain')
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: install
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rime-flow-windows-x64
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: rime-flow-windows-x64.zip*
+          fail_on_unmatched_files: true

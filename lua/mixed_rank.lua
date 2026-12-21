@@ -17,10 +17,68 @@ local OFF = 'sentence_rank_off'
 local SCAN, KEEP, HOST = 14, 3, 0.3
 -- Taken off a repaired sentence, so that a near tie goes to the letters as typed.
 local REPAIRED = 2
+-- Added to sentences with a word of the user's own packs when Rime put that word first: the
+-- model has never seen such names and would trade them for common words that sound the same.
+local OWN = 30
 -- Text longer than this is left to the host, so that one key never waits for the model.
 local MOST_BYTES = 90
 
 local score
+-- The words of the dictionaries added under `translator/packs`, by pack name.
+local packs = {}
+
+local function pack_words(name)
+    if packs[name] then return packs[name] end
+    local words = {}
+    packs[name] = words
+    for _, root in ipairs({ rime_api.get_user_data_dir(), rime_api.get_shared_data_dir() }) do
+        local f = io.open(root .. '/' .. name .. '.dict.yaml', 'r')
+        if f then
+            if f:seek('end') <= 4 * 1024 * 1024 then
+                f:seek('set')
+                local body = false
+                for line in f:lines() do
+                    if body then
+                        local word = line:match('^([\228-\233][\128-\191][^%z\1-\127]+)')
+                        if word and #word <= 24 then words[word] = true end
+                    elseif line:find('^%.%.%.') then
+                        body = true
+                    end
+                end
+            end
+            f:close()
+            break
+        end
+    end
+    return words
+end
+
+local function own_lists(config)
+    local lists = {}
+    for i = 0, config:get_list_size('translator/packs') - 1 do
+        local name = config:get_string('translator/packs/@' .. i)
+        local words = name and name:find('^[%w_%-]+$') and pack_words(name)
+        if words and next(words) then lists[#lists + 1] = words end
+    end
+    return lists
+end
+
+-- The longest of the user's own words in `text`, or nil.
+local function own_word(text, lists)
+    if #lists == 0 then return nil end
+    local at = {}
+    for i in utf8.codes(text) do at[#at + 1] = i end
+    at[#at + 1] = #text + 1
+    for n = 8, 2, -1 do
+        for i = 1, #at - n do
+            local word = text:sub(at[i], at[i + n] - 1)
+            for _, words in ipairs(lists) do
+                if words[word] then return word end
+            end
+        end
+    end
+    return nil
+end
 
 local function load()
     if score ~= nil then return score end
@@ -58,14 +116,17 @@ local function kind(cand)
 end
 
 -- The given rows best first, or nil to leave the order alone.
-local function ranked(rows, slots, kinds)
-    local texts, order, host = {}, {}, nil
+local function ranked(rows, slots, kinds, lists)
+    local texts, order, host, own = {}, {}, nil, nil
     for i, at in ipairs(slots) do
         local cand = rows[at]
         texts[i] = cand.text
         local phrase = kinds[at] == 'typed' and cand:get_genuine():to_phrase()
         local weight = phrase and phrase.weight
-        if weight then host = math.max(host or weight, weight) end
+        if weight then
+            if not host then own = own_word(cand.text, lists) end
+            host = math.max(host or weight, weight)
+        end
         order[i] = { cand = cand, at = i, weight = weight }
     end
     local n, out = 0, score(table.concat(texts, '\n'))
@@ -76,6 +137,7 @@ local function ranked(rows, slots, kinds)
         -- Rime has no comparable score for a repaired sentence; it gets the best one here.
         o.value = tonumber(line) * utf8.len(o.cand.text) + HOST * (o.weight or host or 0)
                   - (o.weight and 0 or REPAIRED)
+                  + (own and o.cand.text:find(own, 1, true) and OWN or 0)
     end
     if n ~= #order then return nil end
     table.sort(order, function(a, b)
@@ -85,7 +147,7 @@ local function ranked(rows, slots, kinds)
     return order
 end
 
-local function rerank(source, fn)
+local function rerank(source, fn, lists)
     local rows, kinds, slots, stop, more = {}, {}, {}, nil, nil
     local english = false
     for cand in source do
@@ -104,7 +166,7 @@ local function rerank(source, fn)
             break -- a whole word leads
         end
     end
-    local order = #slots > 1 and ranked(rows, slots, kinds)
+    local order = #slots > 1 and ranked(rows, slots, kinds, lists)
     local n = 0
     for i, cand in ipairs(rows) do
         if kinds[i] then
@@ -125,6 +187,7 @@ function M.wrap(inner)
         if inner.init then inner.init(env) end
         local n = env.engine.schema.config:get_int('translator/max_sentences') or 1
         env.rank = n > 1 and load() and true or false
+        env.own = env.rank and own_lists(env.engine.schema.config) or {}
     end
     function W.fini(env)
         if inner.fini then inner.fini(env) end
@@ -138,7 +201,7 @@ function M.wrap(inner)
     function W.func(input, env)
         local ctx = env.engine.context
         if not env.rank or ctx:get_option(OFF) then return inner.func(input, env) end
-        rerank(coroutine.wrap(function() inner.func(input, env) end), yield)
+        rerank(coroutine.wrap(function() inner.func(input, env) end), yield, env.own)
     end
     return W
 end
