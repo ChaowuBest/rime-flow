@@ -5,7 +5,7 @@
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
-use rime_flow_voice::clean;
+use rime_flow_voice::{clean, names};
 use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -160,7 +160,10 @@ pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_fin
         return std::ptr::null_mut();
     };
     let recognized = session.core.finish().unwrap_or_default();
-    let text = clean::candidate(&recognized);
+    let text = names::write(
+        &clean::candidate(&recognized),
+        &ASR.get().map(|a| a.terms()).unwrap_or_default(),
+    );
     let pieces = match LEXICON.get() {
         Some(lexicon) => lexicon.pieces(&text, &ASR.get().map(|a| a.terms()).unwrap_or_default()),
         None => Vec::new(),

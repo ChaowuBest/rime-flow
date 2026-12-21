@@ -18,7 +18,7 @@ on:
       - 'Cargo.*'
       - 'build.rs'
   pull_request:
-    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'voice/android/**', 'voice/core/**', 'Cargo.*']
+    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'voice/android/**', 'voice/core/**', 'data/tech_names.txt', 'Cargo.*']
   workflow_dispatch:
 
 permissions:

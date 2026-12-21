@@ -3,6 +3,7 @@
 mod asr;
 mod bpe;
 pub mod clean;
+pub mod names;
 mod revise;
 mod tail;
 mod terms;

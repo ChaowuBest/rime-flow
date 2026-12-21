@@ -37,7 +37,7 @@ CSPELL_FILES = {
     'computing-acronyms.txt': 'd561a54ff81ebac98e2563f371ed6629768a57344e46907c18c8c06ce87d3d1e',
     'software-tools.txt': 'ca8c70256dc3774b954bd9e81209bb71e559d7fe814a1922fbd8d80178100231',
 }
-ENGLISH_SHA = '46d454a4ea306a461c1bdb251a55af2494e2e21dc512c70bc481095f9e410353'
+ENGLISH_SHA = '329c0e582c643080f0ba3ed96b6b8a5abf3c213c8696c592a8140d068199c441'
 PINYIN_SHA = 'a840a6ba0cf1d927ee60865fea62113d83c9ba229481a7286db5300394c274bf'
 
 
@@ -155,7 +155,8 @@ def main():
     build(args.data_dir, 'english.tsv', ENGLISH_SHA,
           [sys.executable, '-B', str(ROOT / 'tools/build_english.py'),
            str(wanxiang / 'dicts/en.dict.yaml'), '--terms',
-           *(str(cspell / name) for name in CSPELL_FILES)], args.force)
+           *(str(cspell / name) for name in CSPELL_FILES),
+           '--spelling', str(ROOT / 'data/tech_names.txt')], args.force)
     build(args.data_dir, 'pinyin.tsv', PINYIN_SHA,
           [sys.executable, '-B', str(ROOT / 'tools/build_pinyin.py'),
            str(wanxiang / 'dicts/zi.dict.yaml'), str(wanxiang / 'dicts/jichu.dict.yaml'),

@@ -1254,6 +1254,117 @@ index 368cf6c..62807b1 100644
                      transformPunctuation(str)
                  }
              }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt
+new file mode 100644
+index 0000000..75cdfcb
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/FlowSymbols.kt
+@@ -0,0 +1,105 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ * SPDX-FileCopyrightText: Copyright 2026 Rime Flow Contributors
++ */
++package org.fcitx.fcitx5.android.input.picker
++
++import org.fcitx.fcitx5.android.input.picker.PickerData.Category
++
++/**
++ * Letters of other languages and further symbols, shown after the original categories.
++ * Every code point is one key; line breaks are only for reading.
++ */
++object FlowSymbols {
++
++    private fun keys(symbols: String): Array<String> {
++        val points = symbols.filterNot { it.isWhitespace() }.codePoints().toArray()
++        return Array(points.size) { String(Character.toChars(points[it])) }
++    }
++
++    private val more = mapOf(
++        "±" to """
++            ≌′″∯∭∰⊥∽⊙⌒⊿
++        """,
++        "①" to """
++            ⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⒈⒉⒊⒋⒌⒍⒎⒏⒐⒑⒒⒓⒔⒕⒖⒗⒘⒙⒚⒛⑽⑾⑿⒀⒁⒂⒃⒄⒅⒆
++            ⒇㊀㊁㊂㊃㊄㊅㊆㊇㊈㊉㊤㊥㊦㊧㊨
++        """,
++        "◇" to """
++            ♩♪♫♬♭♮♯☀☼☽☾☁☂☃♨☎✉✍✎✈✂⚙⚿☑☒⌫⌘⌥⏎☜☝☞☚☟☛☠☹☺☻♻
++            ♲☯☰☱☲☳☴☵☶☷⛩⚹⚝۞◎▪▸◂▴▾◲▢▣⇦⇧⇨⇩⇪⇤⇥‖ϟღ⿰⿱⿲⿳⿴⿵⿶
++            ⿷⿸⿹⿺⿻
++        """,
++    )
++
++    private val added = listOf(
++        // Units and currency
++        Category("℃") to """
++            ℃℉㎡㎥㎜㎝㎞㎎㎏㎖㏄㏎㏑㏒㏕㏂㏘℡℅
++            ₿฿₩₫₱₹₽₺₴₦₪₠￡￠
++            ⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ˣⁿ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₓₙ¼¾
++        """,
++        // Greek
++        Category("αβ") to """
++            αβγδεζηθικλμνξοπρσςτυφχψω
++            ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ
++        """,
++        // Pinyin with tones, zhuyin
++        Category("āǎ") to """
++            āáǎàōóǒòēéěèīíǐìūúǔùǖǘǚǜüêńňǹ
++            ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦㄧㄨㄩˉˊˇ
++            ˋ˙
++        """,
++        // Latin letters of European languages, by base letter
++        Category("àé") to """
++            àáâãäåāăąæçćĉċčďđðèéêëēĕėęěĝğġģĥħìíîïĩīĭ
++            įĳıĵķĺļľłñńņňŋòóôõöōŏőœøŕŗřśŝşšșßţťțŧþùú
++            ûüũūŭůűųŵýÿŷźżž
++            ÀÁÂÃÄÅĀĂĄÆÇĆĈĊČĎĐÐÈÉÊËĒĔĖĘĚĜĞĠĢĤĦİÌÍÎÏĨĪ
++            ĬĮĲĴĶĹĻĽŁÑŃŅŇŊÒÓÔÕÖŌŎŐŒØŔŖŘŚŜŞŠȘẞŢŤȚŦÞÙÚ
++            ÛÜŨŪŬŮŰŲŴÝŸŶŹŻŽ
++        """,
++        // International phonetic alphabet
++        Category("ə") to """
++            iɪeɛæaɑɒɔoʊuʌəɜɚɝɐøœɶyʏɨʉɯɤɵɘ
++            pbtdkɡʔmnŋɲɳɴfvθðszʃʒʂʐɕʑçʝxɣχʁħʕhɦɹrɾʀɻ
++            jɥwʍlɫɬɭʎʟ
++            ˈˌːˑ˥˦˧˨˩
++        """,
++        // Japanese kana
++        Category("あ") to """
++            あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらり
++            るれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽぁぃぅぇぉっゃゅょ
++            ゎ
++            アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリ
++            ルレロワヲンガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポァィゥェォッャュョ
++            ヮヴヵヶー
++        """,
++        // Korean letters
++        Category("ㄱㅏ") to """
++            ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㄲㄸㅃㅆㅉㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅒㅔㅖㅘㅙㅚㅝㅞㅟㅢ
++            ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ
++            ㉠㉡㉢㉣㉤㉥㉦㉧㉨㉩㉪㉫㉬㉭㉮㉯㉰㉱㉲㉳㉴㉵㉶㉷㉸㉹㉺㉻
++            ㈀㈁㈂㈃㈄㈅㈆㈇㈈㈉㈊㈋㈌㈍㈎㈏㈐㈑㈒㈓㈔㈕㈖㈗㈘㈙㈚㈛㈜
++        """,
++        // Russian
++        Category("Яж") to """
++            абвгдеёжзийклмнопрстуфхцчшщъыьэюя
++            АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ
++        """,
++        // Script letters
++        Category("𝒜𝒷") to """
++            𝒶𝒷𝒸𝒹ℯ𝒻ℊ𝒽𝒾𝒿𝓀𝓁𝓂𝓃ℴ𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏𝒜ℬ𝒞𝒟ℰℱ𝒢ℋℐ𝒥𝒦ℒℳ𝒩
++            𝒪𝒫𝒬ℛ𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵
++        """,
++    )
++
++    val All: List<Pair<Category, Array<String>>> by lazy {
++        val greek = 'Α'..'ω'
++        PickerData.Symbol.map { (category, symbols) ->
++            // Greek has a category of its own now
++            val kept = symbols.filterNot { it.length == 1 && it[0] in greek && it != "π" }
++            category to (kept + keys(more[category.label].orEmpty())).distinct().toTypedArray()
++        } + added.map { (category, symbols) -> category to keys(symbols) }
++    }
++}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
 index b1a0f3e..15abf9d 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
@@ -1267,6 +1378,116 @@ index b1a0f3e..15abf9d 100644
          border = if (bordered) Border.On else Border.Off,
          viewId = R.id.button_backspace
      )
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
+index 957634b..1c4add5 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
+@@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
+ 
+ import android.content.Context
+ import android.graphics.Typeface
++import android.view.ViewGroup
++import android.widget.HorizontalScrollView
++import android.widget.LinearLayout
+ import androidx.annotation.DrawableRes
+ import androidx.core.view.isVisible
+ import org.fcitx.fcitx5.android.data.theme.Theme
+@@ -15,19 +18,14 @@ import org.fcitx.fcitx5.android.utils.alpha
+ import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
+ import org.fcitx.fcitx5.android.utils.rippleDrawable
+ import splitties.resources.drawable
+-import splitties.views.dsl.constraintlayout.after
+-import splitties.views.dsl.constraintlayout.before
+-import splitties.views.dsl.constraintlayout.centerVertically
+-import splitties.views.dsl.constraintlayout.constraintLayout
+-import splitties.views.dsl.constraintlayout.endOfParent
+-import splitties.views.dsl.constraintlayout.lParams
+-import splitties.views.dsl.constraintlayout.startOfParent
+ import splitties.views.dsl.core.Ui
+ import splitties.views.dsl.core.add
+ import splitties.views.dsl.core.imageView
+ import splitties.views.dsl.core.lParams
++import splitties.views.dsl.core.matchParent
+ import splitties.views.dsl.core.textView
+ import splitties.views.dsl.core.view
++import splitties.views.dsl.core.wrapContent
+ import splitties.views.gravityCenter
+ import splitties.views.imageDrawable
+ 
+@@ -93,10 +91,28 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+ 
+     private var onTabClick: (TabUi.(Int) -> Unit)? = null
+ 
+-    override val root = constraintLayout { }
++    /** more tabs than this scroll sideways, with the next one half visible as a hint */
++    private val maxFixedTabs = 11
++    private val scrollingTabsPerScreen = 7.5f
++
++    private val strip = LinearLayout(ctx)
++
++    override val root = object : HorizontalScrollView(ctx) {
++        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
++            val width = MeasureSpec.getSize(widthMeasureSpec)
++            val perScreen =
++                if (tabs.size > maxFixedTabs) scrollingTabsPerScreen else tabs.size.toFloat()
++            tabs.forEach { it.root.layoutParams.width = (width / perScreen).toInt() }
++            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
++        }
++    }.apply {
++        isHorizontalScrollBarEnabled = false
++        isFillViewport = true
++        addView(strip, ViewGroup.LayoutParams(wrapContent, matchParent))
++    }
+ 
+     fun setTabs(categories: List<PickerData.Category>) {
+-        tabs.forEach { root.removeView(it.root) }
++        strip.removeAllViews()
+         selected = -1
+         tabs = Array(categories.size) {
+             val category = categories[it]
+@@ -107,13 +123,7 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+                 setActive(false)
+             }
+         }
+-        tabs.forEachIndexed { i, tabUi ->
+-            root.add(tabUi.root, root.lParams {
+-                centerVertically()
+-                if (i == 0) startOfParent() else after(tabs[i - 1].root)
+-                if (i == tabs.size - 1) endOfParent() else before(tabs[i + 1].root)
+-            })
+-        }
++        tabs.forEach { strip.addView(it.root, LinearLayout.LayoutParams(0, root.matchParent)) }
+     }
+ 
+     fun activateTab(index: Int) {
+@@ -121,8 +131,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+         if (selected >= 0) {
+             tabs[selected].setActive(false)
+         }
+-        tabs[index].setActive(true)
++        val tab = tabs[index]
++        tab.setActive(true)
+         selected = index
++        // keep the neighbours reachable, too
++        root.post {
++            root.smoothScrollTo(tab.root.left - (root.width - tab.root.width) / 2, 0)
++        }
+     }
+ 
+     private fun onTabClick(tabUi: TabUi) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
+index 61067dd..d075a44 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
+@@ -12,7 +12,7 @@ import org.fcitx.fcitx5.android.input.keyboard.TextPickerSwitchKey
+ 
+ fun symbolPicker(): PickerWindow = PickerWindow(
+     key = PickerWindow.Key.Symbol,
+-    data = PickerData.Symbol,
++    data = FlowSymbols.All,
+     density = PickerPageUi.Density.High,
+     switchKey = ImageLayoutSwitchKey(R.drawable.ic_number_pad, NumberKeyboard.Name)
+ )
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt
 index ac8fb7e..30aed19 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/popup/PopupPreset.kt

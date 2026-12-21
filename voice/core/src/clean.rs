@@ -58,25 +58,7 @@ pub fn text(input: &str) -> String {
         }
         after_separator = SOFT_SEPARATOR.contains(&c);
     }
-    join_spelled_letters(&out)
-}
-
-/// The recognizer writes a spelled-out abbreviation as separate words: `C P U` becomes `CPU`.
-/// Only single capitals are joined, so `material design`, `plan B` and `C++` stay as they are.
-fn join_spelled_letters(input: &str) -> String {
-    let chars: Vec<char> = input.chars().collect();
-    let in_word = |c: char| c.is_ascii_alphanumeric() || "'’-+#/_&".contains(c);
-    let single = |at: usize| {
-        chars.get(at).is_some_and(char::is_ascii_uppercase)
-            && !(at > 0 && in_word(chars[at - 1]))
-            && !chars.get(at + 1).is_some_and(|&c| in_word(c))
-    };
-    chars
-        .iter()
-        .enumerate()
-        .filter(|&(at, &c)| !(c == ' ' && at > 0 && single(at - 1) && single(at + 1)))
-        .map(|(_, &c)| c)
-        .collect()
+    out
 }
 
 /// Use the cleaned text when it has content; otherwise keep the recognizer result intact.
@@ -230,33 +212,6 @@ mod tests {
         }
         assert_eq!(text("我 啊 你"), "我 你");
         assert_eq!(text("啊 我们开始"), "我们开始");
-    }
-
-    #[test]
-    fn joins_letters_of_a_spelled_abbreviation() {
-        for (heard, expected) in [
-            (
-                "是我在说 C P U 的时候会加空格吗？",
-                "是我在说 CPU 的时候会加空格吗？",
-            ),
-            ("A I", "AI"),
-            ("这个 A P I，还有 G P U。", "这个 API，还有 GPU。"),
-            ("买了 U S B hub", "买了 USB hub"),
-            ("嗯 C P U 很热", "CPU 很热"),
-        ] {
-            assert_eq!(text(heard), expected);
-        }
-        for input in [
-            "那个安卓原生的 material design",
-            "plan B 不行",
-            "I think A 更好",
-            "用 C C++ 写",
-            "I I'm not sure",
-            "选 A，B 不要",
-            "CPU GPU 都行",
-        ] {
-            assert_eq!(text(input), input);
-        }
     }
 
     #[test]

@@ -71,7 +71,7 @@ install -m755 "$CACHE/voice/$TARGET/release/"lib{rime_flow_voice_android,sherpa-
   "$SRC/app/src/main/jniLibs/$BUILD_ABI/"
 
 # Wanxiang (CC BY 4.0) and the generated word lists; both downloads are hash-checked.
-python3 -B "$ROOT/tools/bootstrap.py" --work-dir "$CACHE/data" --data-dir "$CACHE/words"
+python3 -B "$ROOT/tools/bootstrap.py" --work-dir "$CACHE/data" --data-dir "$CACHE/words" --force
 DATA="$SRC/app/src/main/assets/usr/share/rime-data"
 rm -rf "$DATA"; mkdir -p "$DATA/mixed-input"
 cp -r "$CACHE/data/wanxiang-src/." "$DATA/"

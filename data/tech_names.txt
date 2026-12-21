@@ -1,0 +1,388 @@
+# Technology names and the one way to write them, for typing and speech on every platform.
+# Written for this project; add a line to teach it a name.
+#
+# Speech: a match ignores spaces, case and punctuation: "C P U" -> CPU, "git hub" -> GitHub.
+# After a Tab come other ways the recognizer may write the name.
+# Typing: tools/build_english.py takes the capitals from here for words it already knows.
+# Leave out names that are also everyday words (Go, Rust, Swift, React, Word, Notion): they
+# would change ordinary sentences.
+
+# AI
+AI
+AGI
+AIGC
+LLM
+VLM
+NLP
+OCR
+ASR
+TTS
+RAG
+MCP
+GPT
+GPT-4	GPT四
+GPT-5	GPT五
+ChatGPT
+OpenAI
+Anthropic
+Claude
+Claude Code
+DeepSeek
+DeepMind
+Gemini
+Copilot
+GitHub Copilot
+Midjourney
+Stable Diffusion
+Hugging Face
+ModelScope
+LangChain
+LlamaIndex
+Ollama
+llama.cpp
+vLLM
+PyTorch
+TensorFlow
+Keras
+JAX
+ONNX
+ONNX Runtime
+sherpa-onnx
+scikit-learn
+NumPy
+SciPy
+OpenCV
+YOLO
+CUDA
+cuDNN
+TensorRT
+ROCm
+CNN
+RNN
+LSTM
+GAN
+RLHF
+LoRA
+QLoRA
+DPO
+PPO
+GRPO
+BERT
+ViT
+Qwen
+Kimi
+MiniMax
+Grok
+xAI
+
+# Hardware
+CPU
+GPU
+NPU
+TPU
+SoC
+FPGA
+ASIC
+SSD
+HDD
+NVMe
+SATA
+PCIe
+USB
+USB-C
+Type-C
+HDMI
+VGA
+DDR4
+DDR5
+VRAM
+ROM
+BIOS
+UEFI
+RAID
+NAS
+LED
+OLED
+AMOLED
+LCD
+ARM64
+x86
+RISC-V
+NVIDIA
+AMD
+TSMC
+MediaTek
+Qualcomm
+ESP32
+STM32
+Arduino
+Raspberry Pi
+RTX
+GTX
+GeForce
+Ryzen
+AirPods
+ThinkPad
+MacBook
+MacBook Pro
+MacBook Air
+iPhone
+iPad
+iMac
+
+# Systems and phones
+iOS
+iPadOS
+macOS
+watchOS
+HarmonyOS
+HyperOS
+MIUI
+ColorOS
+One UI
+Android
+Android Studio
+Linux
+Ubuntu
+Debian
+Fedora
+CentOS
+Arch Linux
+openSUSE
+NixOS
+FreeBSD
+WSL
+KDE
+GNOME
+Wayland
+systemd
+PowerShell
+Material Design
+APK
+SDK
+NDK
+ADB
+OTA
+IME
+
+# Languages and frameworks
+JavaScript
+TypeScript
+Node.js
+Next.js
+Nuxt.js
+Vue.js
+Three.js
+jQuery
+WebAssembly
+WebGL
+WebGPU
+WebRTC
+WebSocket
+PHP
+HTML
+HTML5
+CSS
+CSS3
+SCSS
+JSON
+YAML
+TOML
+XML
+SVG
+CSV
+Kotlin
+Jetpack Compose
+SwiftUI
+Objective-C
+OpenGL
+OpenCL
+OpenMP
+Golang
+MATLAB
+LaTeX
+FastAPI
+Django
+PySide
+Tauri
+Tailwind CSS
+Spring Boot
+MyBatis
+React Native
+
+# Development
+API
+URL
+URI
+UUID
+UTF-8
+ASCII
+CLI
+GUI
+UI
+UX
+IDE
+ORM
+CRUD
+CI/CD
+DevOps
+MVP
+PRD
+KPI
+OKR
+SaaS
+PaaS
+IaaS
+GitHub
+GitHub Actions
+GitLab
+Gitee
+Bitbucket
+Stack Overflow
+VS Code
+Visual Studio
+Visual Studio Code
+IntelliJ IDEA
+PyCharm
+WebStorm
+Xcode
+JetBrains
+Neovim
+Emacs
+CMake
+LLVM
+GCC
+GDB
+npm
+pnpm
+PyPI
+Homebrew
+Docker
+Docker Compose
+Kubernetes
+K8s
+Grafana
+Prometheus
+Jenkins
+Terraform
+Ansible
+Jira
+Selenium
+Playwright
+GPL
+MIT License
+RESTful
+GraphQL
+gRPC
+OAuth
+JWT
+SSO
+CORS
+
+# Data and servers
+SQL
+NoSQL
+MySQL
+PostgreSQL
+SQLite
+MongoDB
+Redis
+MariaDB
+ClickHouse
+Elasticsearch
+RabbitMQ
+Kafka
+Hadoop
+ETL
+Nginx
+Apache
+AWS
+GCP
+Azure
+Cloudflare
+VPS
+VPN
+CDN
+DNS
+DHCP
+TCP
+TCP/IP
+UDP
+HTTP
+HTTPS
+SSH
+SSL
+TLS
+FTP
+SFTP
+SMTP
+MQTT
+IPv4
+IPv6
+LAN
+WLAN
+NAT
+WiFi
+NFC
+GPS
+RFID
+IoT
+4G
+5G
+IP
+
+# Apps, companies and formats
+YouTube
+TikTok
+WeChat
+WhatsApp
+LinkedIn
+Facebook
+Instagram
+Netflix
+Spotify
+Bilibili
+PayPal
+Gmail
+Google Maps
+Google Drive
+Chrome
+Firefox
+Microsoft
+PowerPoint
+OneDrive
+OneNote
+Photoshop
+Figma
+Obsidian
+PlayStation
+PS5
+Xbox
+PDF
+PPT
+MP3
+MP4
+PNG
+JPG
+JPEG
+GIF
+VR
+XR
+DIY
+FPS
+RPG
+MOBA
+NPC
+DLC
+CEO
+CTO
+CFO
+HR
+PM
+QA
+B2B
+B2C
+P2P
+DHL
+IKEA
+SpaceX
