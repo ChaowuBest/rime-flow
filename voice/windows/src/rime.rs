@@ -134,7 +134,11 @@ mod tests {
     }
 
     #[test]
-    fn commit_carries_the_text() {
+    fn commit_carries_the_text_and_clear_nothing() {
+        assert_eq!(
+            format(7, Op::Clear, None, ""),
+            "rime-flow-voice 1\n7\nclear\n-1\n\nend\n"
+        );
         assert_eq!(
             format(5, Op::Commit, None, "一行\n两行"),
             "rime-flow-voice 1\n5\ncommit\n-1\n一行 两行\nend\n"

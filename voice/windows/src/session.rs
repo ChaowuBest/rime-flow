@@ -450,9 +450,11 @@ mod tests {
         s.message("final\t1\t");
         assert_eq!(s.state(), State::Idle);
         s.key(Key::Trigger, true);
+        s.message("partial\t2\t听到一半"); // what was heard goes with the error
         s.message("error\t0\tno microphone");
         assert_eq!(s.state(), State::Failed);
         assert_eq!(s.view().unwrap().status, "语音输入失败：no microphone");
+        assert!(s.view().unwrap().candidates.is_empty());
         let (kept, _) = s.key(Key::Other, true);
         assert!(!kept);
         assert_eq!(s.state(), State::Idle);

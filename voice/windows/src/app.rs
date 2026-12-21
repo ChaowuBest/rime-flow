@@ -131,8 +131,8 @@ struct App {
     /// The newest view for Rime and its window, written and announced with F24 from the
     /// message loop rather than the key hook.
     pending: Option<(HWND, String)>,
-    /// A window whose Rime may still show a session that ended while it was in the background.
-    stale: Option<HWND>,
+    /// Windows whose Rime may still show a session that ended while they were in the background.
+    stale: Vec<HWND>,
     window: HWND,
     popup: HWND,
     /// Windows 11 rounds the popup's corners and draws its border.
@@ -145,10 +145,12 @@ struct App {
 impl App {
     fn key(&mut self, vk: u16, down: bool) -> bool {
         let key = classify(vk, self.config.trigger);
-        let active = self.session.state() != State::Idle;
+        // Weasel may still show the last session, or the commit that ends it may be on its way.
+        let busy =
+            self.session.state() != State::Idle || self.rime_shown || !self.commits.is_empty();
         let (mut kept, actions) = self.session.key(key, down);
         if actions.contains(&Action::Listen) {
-            self.replacing = active;
+            self.replacing = busy;
         }
         if down && kept && !self.swallowed.contains(&vk) {
             self.swallowed.push(vk);
@@ -166,6 +168,15 @@ impl App {
         for action in actions {
             match action {
                 Action::Listen => {
+                    // The last session's text goes in before this session takes over the
+                    // window and the presenter it would go through.
+                    while !self.commits.is_empty() {
+                        self.settle(true);
+                        self.commit();
+                    }
+                    unsafe {
+                        let _ = KillTimer(Some(self.window), TIMER_ACK);
+                    }
                     self.listening = true;
                     self.deferred.clear();
                     self.target = capture_target(self.last_focus);
@@ -220,9 +231,11 @@ impl App {
         if event == EVENT_OBJECT_FOCUS {
             self.last_focus = (hwnd, object, child);
         }
-        if event == EVENT_SYSTEM_FOREGROUND && self.stale == Some(hwnd) {
-            self.stale = None;
-            self.queue_rime(hwnd, rime::format(self.session.id, Op::Clear, None, ""));
+        if event == EVENT_SYSTEM_FOREGROUND {
+            if let Some(at) = self.stale.iter().position(|w| *w == hwnd) {
+                self.stale.swap_remove(at);
+                self.queue_rime(hwnd, rime::format(self.session.id, Op::Clear, None, ""));
+            }
         }
         let Some(target) = &self.target else { return };
         if self.session.state() == State::Idle {
@@ -249,21 +262,22 @@ impl App {
     }
 
     fn commit(&mut self) {
-        if self.commits.is_empty() {
-            return;
-        }
-        // Rime may not have answered yet; `settle` posts the commit again once it decides.
-        self.settle();
-        if matches!(self.presenter, Presenter::Probe { .. }) {
+        // Rime may not have answered yet; the probe timer commits once it decides.
+        if self.commits.is_empty() || !self.settle(false) {
             return;
         }
         let Some((id, text)) = self.commits.pop_front() else {
             return;
         };
-        let target = self.target.take();
-        // The confirming key was kept from the application, so the focus cannot have moved
-        // since; this guards against a window that closed on its own.
-        if target.is_none_or(|t| unsafe { GetForegroundWindow() } != t.foreground) {
+        let Some(target) = self.target.take() else {
+            return;
+        };
+        // The confirming key was kept from the application, so the focus can only have moved
+        // since if a window closed or took the front on its own.
+        if unsafe { GetForegroundWindow() } != target.foreground {
+            if std::mem::take(&mut self.rime_shown) && !self.stale.contains(&target.foreground) {
+                self.stale.push(target.foreground);
+            }
             return;
         }
         if let Presenter::Rime { window } = self.presenter {
@@ -474,7 +488,9 @@ impl App {
             return;
         };
         if unsafe { GetForegroundWindow() } != window {
-            self.stale = Some(window);
+            if !self.stale.contains(&window) {
+                self.stale.push(window);
+            }
             return;
         }
         if rime::write(dir, &contents).is_err() {
@@ -495,19 +511,22 @@ impl App {
         unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     }
 
-    /// Decides a pending probe once Rime acknowledged the view or took too long.
-    fn settle(&mut self) {
+    /// Decides a pending probe once Rime acknowledged the view, took too long, or `force`.
+    /// Returns whether the presenter is decided.
+    fn settle(&mut self, force: bool) -> bool {
         let Presenter::Probe { window, since } = self.presenter else {
-            return;
+            return true;
         };
+        // A waiting commit belongs to the session the probe was for.
+        let id = self.commits.front().map_or(self.session.id, |c| c.0);
         let acknowledged = self
             .rime_dir
             .as_deref()
-            .is_some_and(|dir| rime::acknowledged(dir, self.session.id));
+            .is_some_and(|dir| rime::acknowledged(dir, id));
         if acknowledged {
             self.presenter = Presenter::Rime { window };
-        } else if since.is_some_and(|since| since.elapsed() < ACK_LIMIT) {
-            return;
+        } else if !force && since.is_some_and(|since| since.elapsed() < ACK_LIMIT) {
+            return false;
         } else {
             // Weasel is not the input method there. Take back anything it shows late.
             self.queue_rime(window, rime::format(self.session.id, Op::Clear, None, ""));
@@ -518,9 +537,7 @@ impl App {
         unsafe {
             let _ = KillTimer(Some(self.window), TIMER_ACK);
         }
-        if !self.commits.is_empty() {
-            post(self.window, WM_COMMIT, 0, 0);
-        }
+        true
     }
 
     // ---- own candidate window ----
@@ -952,7 +969,11 @@ unsafe extern "system" fn window_proc(
             with_app(App::refresh);
         }
         WM_TIMER if wparam.0 == TIMER_ACK => {
-            with_app(App::settle);
+            with_app(|app| {
+                if app.settle(false) {
+                    app.commit(); // one may be waiting for the answer
+                }
+            });
         }
         WM_TRAY if matches!((lparam.0 & 0xFFFF) as u32, WM_RBUTTONUP | WM_CONTEXTMENU) => {
             tray_menu(window)
@@ -1173,7 +1194,7 @@ pub fn run() {
                 replacing: false,
                 rime_shown: false,
                 pending: None,
-                stale: None,
+                stale: Vec::new(),
                 rounded,
                 window,
                 popup,
