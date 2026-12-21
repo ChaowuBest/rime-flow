@@ -14,13 +14,13 @@
 - **R8-B edit**：已合入主分支，开关 `mixed_input/revise_fast_menu` 默认关闭。新增 `lua/mixed_revise_menu.lua` 并接入 `mixed_split.lua`，`tools/install.py` 的安装、升级和卸载清单已包含该模块；隔离引擎回归、27 个直接相关 Python 测试和 Cargo 检查通过。两批留出 P95 分别 56.9→29.0 ms、42.4→17.5 ms，逐键可见差异 0；真实 Windows 小狼毫和 Linux Fcitx5 窗口验证仍待完成，验证前保持默认关闭。length 结论：不建议自动改默认 64。
 - **R8-C**：已收卷，判决**保留 BASE**，不合并候选 Y1（两批留出只有一批越过冻结阈值）。附带发现 librime-lua 每次翻译后全量 GC，约 6 ms/键，属于上游问题，不是本路改动。
 - **R9 语音**：仍是 Linux/Fcitx5 实验次路线。隔离短句松键到候选 P95 81 ms、常驻约 460 MiB 只是已有基线；真实口述准确率还没有正式对照结论。当前不把更大的模型作为方向；个人词库符号接入、保守语气助词清洗、长语音关闭逐词候选和候选窗常显已合入主分支，下一步扩充领域词表、用真实录音回归并补做真实窗口/麦克风验证和独立开关。
-- **Android 底座**：用户 2026-12-21 决定换到 fcitx5-android，Trime 版暂停。验证环境为 Android 15 x86_64 模拟器、官方 0.1.3 APK 和万象 18.4.0：混输库放进 Rime 插件 APK 后加载成功，4 句测试的首选与桌面引擎一致，空格左右滑可进入就地改词。`custom_phrase` 只有 1 条时 librime 重建词典会崩溃（3/3），20 条时正常（4/4）。已合成单个 App“行云输入法”（`io.github.yongzhaooo.rimeflow`，约 48 MB，内置万象，上滑输入、振动默认开启），构建见 [android/README.md](../android/README.md)。模拟器全新安装后混输、改词和上滑通过；小米 25019PNF3C 已装调试签名的试用包，手感待用户试用。CI 工作流尚未在 GitHub 跑过；三星振动、延迟和语音尚未验证。
+- **Android 底座**：用户 2026-12-21 决定换到 fcitx5-android，Trime 版暂停。验证环境为 Android 15 x86_64 模拟器、官方 0.1.3 APK 和万象 18.4.0：混输库放进 Rime 插件 APK 后加载成功，4 句测试的首选与桌面引擎一致，空格左右滑可进入就地改词。`custom_phrase` 只有 1 条时 librime 重建词典会崩溃（3/3），20 条时正常（4/4）。已合成单个 App“行云输入法”（`io.github.yongzhaooo.rimeflow`，约 48 MB，内置万象，上滑输入、振动默认开启），构建见 [android/README.md](../android/README.md)。模拟器全新安装后混输、改词和上滑通过；小米 25019PNF3C 已装调试签名的试用包，键位已按讯飞 26 键调整并接回离线语音，模拟器通过，真机识别和手感待用户试用。CI 工作流尚未在 GitHub 跑过；三星振动和延迟尚未验证；语音模型仍需用 adb 放入。
 - **Trime 版（已暂停）**：以 Trime 3.3.13 为基线，26 键布局、工具栏、长按空格、点击麦克风和 JNI 离线语音已经在 Android 17 arm64 手机上安装使用；用户主题从应用专属 Rime 目录加载，坏主题回退并记录加载错误。`build-trime.sh` 已锁定上游 commit 和补丁校验，正式本地 Fork 已建立在 `.work/android/trime-fork`，分支和提交见 `android/trime-fork.lock`。首次安装与日常升级脚本已分离，升级只覆盖项目公共文件，不覆盖个人词表、用户词典、自定义补丁和用户主题。公共起步词库目前只有 `android/starter/public-starter.dict.yaml` 的 4 条占位音节，尚未接入方案，不能算可用词库。Android 语音目前只做整句确认；共享 `voice/core` crate 已抽出无 UI 会话 API，JNI 在松键后通过 `poll_tail` 处理尾音，供 Android、Linux 和外部 harness/agent 复用。不同厂商的键盘振动真机回归仍待完成，远端 Fork 尚未推送。Wanxiang、X-ASR 模型和个人词表不进 APK。
 - **R10-B 本机数据**：91 条冻结快照中，9 条是用户唯一不确定、已提供校正稿的条目；其余 82 条用户确认基本可信，可用于后续训练或调参，不需要继续扩样听音。交付包的严格 manifest 仍只列 9 条 `confirmed`，82 条按原任务规则标为 `exclude`；训练或调参另开任务时应基于 91 条快照加 9 条校正生成数据视图，不改原始交付证据。
 
 ## 当前焦点
 
-Android 正换到 fcitx5-android，需求见[产品需求](product.md#android-前端)。Trime 版暂停，不再做振动回归。下一步是跑通 CI 出正式签名包，在小米和三星上试打字，再接长按空格语音。
+Android 正换到 fcitx5-android，需求见[产品需求](product.md#android-前端)。Trime 版暂停，不再做振动回归。下一步是跑通 CI 出正式签名包，在小米和三星上试打字和语音，再解决不用电脑装语音模型。
 
 **R8-B edit 收尾**：安装器文件清单和自动测试已完成并合入主分支；尚需分别做 Windows 小狼毫和 Linux Fcitx5 的真实窗口验证，检查改词菜单、失焦提交和回退，再决定是否默认开启；不以隔离测试代替真实窗口。
 

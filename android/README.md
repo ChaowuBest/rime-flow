@@ -4,7 +4,7 @@
 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 加一份小补丁构建，内置 Rime、
 万象词库和本项目的混输插件。包名 `io.github.yongzhaooo.rimeflow`，可以和 Trime 版、官方 Fcitx5 并存。
 
-语音还没有接入。暂停维护的 Trime 版见 [trime.md](trime.md)。
+语音离线识别，但模型不在 APK 里，见[语音](#语音)。暂停维护的 Trime 版见 [trime.md](trime.md)。
 
 ## 改了什么
 
@@ -13,9 +13,26 @@
 - 名称、包名、图标和版本号；
 - 把 Rime 编进主程序，去掉用不到的拼音、五笔引擎和模型；
 - 首次启动默认启用 Rime；
-- 上滑输入键面副字符（上游默认下滑），按键振动默认开启（上游默认跟随系统）。
+- 上滑输入键面副字符（上游默认下滑），按键振动默认开启（上游默认跟随系统）；
+- 键位参照讯飞输入法 26 键：副字符在字母上方，左下是“符”“123”，中文状态下 Shift 的位置是“分词”
+  （长按输入一个大写字母），右下是“中/英”；
+- 滑出的符号和数字直接上屏，不会被 Rime 当成选词或翻页；
+- 工具栏常驻，去掉撤销和重做，加入表情和麦克风。
 
 内置的 Rime 配置在 [fcitx5/rime/](fcitx5/rime)。
+
+## 语音
+
+按住空格说话，松开上屏，上滑取消；也可以点工具栏的麦克风，说完停顿或点“结束”。密码框和隐私模式下不录音。
+
+App 启动后会建好 `files/voice-model` 目录，把 [voice/core](../voice/core) 用的模型文件放进去即可。
+目录必须由 App 自己创建，用 adb 建的目录 App 读不到：
+
+```bash
+adb push <模型目录>/. /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model/
+```
+
+arm64 包在 x86 模拟器里加载语音库会崩溃（转译环境的问题），测语音请用 `BUILD_ABI=x86_64` 的包。
 
 ## 构建
 

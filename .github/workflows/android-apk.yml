@@ -13,10 +13,12 @@ on:
       - 'src/**'
       - 'tools/bootstrap.py'
       - 'tools/build_*.py'
+      - 'voice/android/**'
+      - 'voice/core/**'
       - 'Cargo.*'
       - 'build.rs'
   pull_request:
-    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'Cargo.*']
+    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'voice/android/**', 'voice/core/**', 'Cargo.*']
   workflow_dispatch:
 
 permissions:

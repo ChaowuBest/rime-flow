@@ -31,7 +31,7 @@ fi
 [[ $(git -C "$SRC" rev-parse HEAD) == "$UPSTREAM_COMMIT" ]] ||
   { echo "$SRC is not at $UPSTREAM_COMMIT" >&2; exit 1; }
 if [[ -z $(git -C "$SRC" diff --name-only --ignore-submodules) ]]; then
-  git -C "$SRC" apply "$HERE/flow.patch"
+  git -C "$SRC" apply --intent-to-add "$HERE/flow.patch"
 elif ! git -C "$SRC" diff --ignore-submodules --binary | cmp -s - "$HERE/flow.patch"; then
   echo "$SRC has changes that differ from flow.patch" >&2; exit 1
 fi
@@ -63,6 +63,12 @@ linker="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$TARGET")_LINKER"
 rm -rf "$SRC/app/src/main/jniLibs"
 install -Dm755 "$CACHE/target/$TARGET/release/librime_mixed_input.so" \
   "$SRC/app/src/main/jniLibs/$BUILD_ABI/librime_mixed_input.so"
+
+# Offline speech: our JNI library plus the sherpa-onnx libraries its build downloads.
+(cd "$ROOT/voice/android" && env "$linker=$CC" \
+  cargo build --locked --release --target "$TARGET" --target-dir "$CACHE/voice")
+install -m755 "$CACHE/voice/$TARGET/release/"lib{rime_flow_voice_android,sherpa-onnx-c-api,onnxruntime}.so \
+  "$SRC/app/src/main/jniLibs/$BUILD_ABI/"
 
 # Wanxiang (CC BY 4.0) and the generated word lists; both downloads are hash-checked.
 python3 -B "$ROOT/tools/bootstrap.py" --work-dir "$CACHE/data" --data-dir "$CACHE/words"

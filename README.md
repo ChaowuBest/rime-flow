@@ -4,7 +4,7 @@
 
 行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
-**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。release 签名的 APK 在 [Releases](https://github.com/Yongzhaooo/rime-flow/releases/latest) 下载。现有 Release 是已暂停的 Trime 版；新版改用 fcitx5-android，单个 App 内置词库，暂不含语音。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
+**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。release 签名的 APK 在 [Releases](https://github.com/Yongzhaooo/rime-flow/releases/latest) 下载。现有 Release 是已暂停的 Trime 版；新版改用 fcitx5-android，单个 App 内置词库，语音模型需另外放入。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
 
 ## 桌面端快速开始
 

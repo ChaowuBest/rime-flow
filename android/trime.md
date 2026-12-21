@@ -1,7 +1,8 @@
 # Paused Trime build
 
 This Trime-based build is paused since 2026-12-21 and is no longer built by CI. The current app is
-described in [README.md](README.md).
+described in [README.md](README.md). The JNI library in `voice/android` now serves that app; check
+out commit `78b56c8` to build this one.
 
 Rime Flow uses Trime as its Android frontend. The source is tracked as [trime.patch](trime.patch)
 against Trime v3.3.13, generated from the local downstream branch in `.work/android/trime-fork`.
