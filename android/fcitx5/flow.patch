@@ -1,0 +1,357 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 53f1eb8..66c507d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -13,7 +13,7 @@ android {
+     namespace = "org.fcitx.fcitx5.android"
+ 
+     defaultConfig {
+-        applicationId = "org.fcitx.fcitx5.android"
++        applicationId = "io.github.yongzhaooo.rimeflow"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+         @Suppress("UnstableApiUsage")
+@@ -27,7 +27,9 @@ android {
+                     // android specific modules
+                     "androidfrontend",
+                     "androidkeyboard",
+-                    "androidnotification"
++                    "androidnotification",
++                    // Rime engine, built in instead of shipped as a plugin APK
++                    "rime"
+                 )
+             }
+         }
+@@ -66,8 +68,13 @@ fcitxComponent {
+         "fcitx5-chinese-addons"
+     )
+     // exclude (delete immediately after install) tables that nobody would use
+-    excludeFiles = listOf("cangjie", "erbi", "qxm", "wanfeng").map {
++    // Rime Flow only offers Rime, so the other Chinese engines and their models are left out.
++    excludeFiles = listOf(
++        "cangjie", "erbi", "qxm", "wanfeng", "db", "wbpy", "wbx", "zrm", "pinyin", "shuangpin"
++    ).map {
+         "usr/share/fcitx5/inputmethod/$it.conf"
++    } + listOf("extb.dict", "sc.dict", "zh_CN.lm", "zh_CN.lm.predict").map {
++        "usr/share/libime/$it"
+     }
+     installPrebuiltAssets = true
+ }
+diff --git a/app/src/main/cpp/CMakeLists.txt b/app/src/main/cpp/CMakeLists.txt
+index 96454f1..225ff2c 100644
+--- a/app/src/main/cpp/CMakeLists.txt
++++ b/app/src/main/cpp/CMakeLists.txt
+@@ -61,6 +61,20 @@ target_link_libraries(native-lib
+         pinyin-customphrase
+         )
+ 
++# Rime engine; schemas and dictionaries are copied into assets by the Rime Flow build script
++set(PLUGIN_RIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../plugin/rime/src/main/cpp")
++set(Rime_VERSION "1.12.0")
++add_library(Rime_static STATIC IMPORTED GLOBAL)
++set_target_properties(Rime_static PROPERTIES
++        IMPORTED_LOCATION "${PREBUILT_DIR}/librime/${ANDROID_ABI}/lib/librime.a"
++        INTERFACE_INCLUDE_DIRECTORIES "${PREBUILT_DIR}/librime/${ANDROID_ABI}/include"
++        INTERFACE_LINK_LIBRARIES "log;${PREBUILT_DIR}/glog/${ANDROID_ABI}/lib/libglog.a;${PREBUILT_DIR}/leveldb/${ANDROID_ABI}/lib/libleveldb.a;${PREBUILT_DIR}/lua/${ANDROID_ABI}/lib/liblua_static.a;${PREBUILT_DIR}/marisa/${ANDROID_ABI}/lib/libmarisa.a;${PREBUILT_DIR}/opencc/${ANDROID_ABI}/lib/libopencc.a;${PREBUILT_DIR}/yaml-cpp/${ANDROID_ABI}/lib/libyaml-cpp.a"
++        )
++set(RIME_TARGET $<LINK_LIBRARY:WHOLE_ARCHIVE,Rime_static>)
++set(RIME_DATA_DIR "${CMAKE_INSTALL_DATADIR}/rime-data")
++find_package(ECM MODULE)
++add_subdirectory("${PLUGIN_RIME_DIR}/fcitx5-rime" fcitx5-rime)
++
+ # copy module libraries from dependency lib
+ add_custom_target(copy-fcitx5-modules
+         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
+index 3a2aa0b..da94d01 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
+@@ -423,6 +423,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+     private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
+         override fun nativeStartup() {
+             DataManager.sync()
++            // the mixed-input plugin keeps its learning records here but cannot create directories
++            context.getExternalFilesDir("data/rime/mixed-input")
+             val locale = Locales.fcitxLocale
+             val dataDir = DataManager.dataDir.absolutePath
+             val plugins = DataManager.getLoadedPlugins()
+@@ -505,6 +507,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+             // this method runs in same thread with `startupFcitx`
+             // block it will also block fcitx
+             onFirstRun()
++            setEnabledInputMethods(arrayOf("rime"))
+             unregisterFcitxEventHandler(::handleFirstRunReadyEvent)
+         }
+     }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
+index bed1cbf..d04567b 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
+@@ -63,7 +63,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+             enumList(
+                 R.string.button_haptic_feedback,
+                 "haptic_on_keypress",
+-                InputFeedbackMode.FollowingSystem
++                InputFeedbackMode.Enabled
+             )
+         val hapticOnKeyUp = switch(
+             R.string.button_up_haptic_feedback,
+@@ -159,7 +159,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val swipeSymbolDirection = enumList(
+             R.string.swipe_symbol_behavior,
+             "swipe_symbol_behavior",
+-            SwipeSymbolDirection.Down
++            SwipeSymbolDirection.Up
+         )
+         val longPressDelay = int(
+             R.string.keyboard_long_press_delay,
+diff --git a/app/src/main/res/drawable/ic_launcher_background.xml b/app/src/main/res/drawable/ic_launcher_background.xml
+index 5635a79..07ff527 100644
+--- a/app/src/main/res/drawable/ic_launcher_background.xml
++++ b/app/src/main/res/drawable/ic_launcher_background.xml
+@@ -3,46 +3,7 @@
+     android:height="108dp"
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+-    <group
+-        android:scaleX="1.2"
+-        android:scaleY="1.2"
+-        android:translateX="-10.8"
+-        android:translateY="-10.8">
+-        <path
+-            android:fillColor="#696969"
+-            android:pathData="M0,0h108v108h-108z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m40,69.8h28a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1H40a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m35.3,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m43.9,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m52.5,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m61.1,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m69.7,61.3h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m35.3,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m43.9,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m52.5,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m61.1,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-        <path
+-            android:fillColor="#c5c5c5"
+-            android:pathData="m69.7,52.8h3a1,1 0,0 1,1 1v3a1,1 0,0 1,-1 1h-3a1,1 0,0 1,-1 -1v-3a1,1 0,0 1,1 -1z" />
+-    </group>
++    <path
++        android:fillColor="#08776c"
++        android:pathData="M0,0h108v108h-108z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_launcher_foreground.xml b/app/src/main/res/drawable/ic_launcher_foreground.xml
+index ac08e1c..50dbb50 100644
+--- a/app/src/main/res/drawable/ic_launcher_foreground.xml
++++ b/app/src/main/res/drawable/ic_launcher_foreground.xml
+@@ -1,39 +1,12 @@
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:aapt="http://schemas.android.com/aapt"
+     android:width="108dp"
+     android:height="108dp"
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+-    <path android:pathData="M43.702,55.287 L96.415,108H108V64.83L66.558,23.26Z">
+-        <aapt:attr name="android:fillColor">
+-            <gradient
+-                android:endX="85"
+-                android:endY="85"
+-                android:startX="54"
+-                android:startY="54"
+-                android:type="linear">
+-                <item
+-                    android:color="#44000000"
+-                    android:offset="0.0" />
+-                <item
+-                    android:color="#00000000"
+-                    android:offset="1.0" />
+-            </gradient>
+-        </aapt:attr>
+-    </path>
+     <path
+         android:fillColor="#ffffff"
+-        android:pathData="m40.999,25.834v23.334c-0.001,3.667 9.333,11.334 13,11.334 3.667,0 13,-7.667 13,-11.334V25.834c0,-1 -1.333,-2.333 -2.333,-2.333H43.499c-1,0 -2.5,1.333 -2.5,2.333z" />
++        android:pathData="M37,70a13,13 0,0 1,-1.5 -25.9a18,18 0,0 1,34.6 -3.3a14.7,14.7 0,0 1,1.9 29.2z" />
+     <path
+-        android:fillColor="#020000"
+-        android:pathData="m43.499,22.5c-0.944,0 -1.673,0.479 -2.301,1.054C40.57,24.13 40,24.834 40,25.834v23.333c-0,1.341 0.722,2.604 1.716,3.92 0.994,1.316 2.319,2.659 3.76,3.884 1.441,1.226 2.993,2.33 4.458,3.147 1.464,0.817 2.801,1.382 4.066,1.382 1.265,0 2.601,-0.565 4.065,-1.382 1.464,-0.817 3.017,-1.923 4.458,-3.148 1.441,-1.226 2.766,-2.567 3.76,-3.883C67.276,51.771 68,50.508 68,49.168v-23.333c0,-0.944 -0.498,-1.662 -1.085,-2.249 -0.587,-0.587 -1.303,-1.085 -2.248,-1.085zM43.499,24.501h21.168c0.056,0 0.504,0.169 0.834,0.498 0.33,0.33 0.498,0.78 0.498,0.835v23.333c0,0.492 -0.442,1.563 -1.313,2.715 -0.871,1.153 -2.109,2.415 -3.46,3.564 -1.351,1.149 -2.819,2.191 -4.136,2.926 -1.317,0.735 -2.522,1.128 -3.091,1.128 -0.568,0 -1.775,-0.393 -3.092,-1.128 -1.317,-0.735 -2.785,-1.776 -4.136,-2.926 -1.351,-1.149 -2.589,-2.412 -3.46,-3.564 -0.871,-1.153 -1.313,-2.223 -1.313,-2.715v-23.333c0,0 0.179,-0.464 0.551,-0.805 0.372,-0.341 0.893,-0.529 0.949,-0.529z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m49.667,45.835a1,1 0,0 0,-0.923 1.388l2.667,6.333a1,1 0,0 0,0.922 0.613h3.333a1,1 0,0 0,0.923 -0.613l2.666,-6.333a1,1 0,0 0,-0.922 -1.388zM51.173,47.834h5.655l-1.825,4.333h-2.007z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m51.25,31.924 l-8.001,3.668a1,1 0,0 0,-0.492 1.325,1 1,0 0,0 1.325,0.492l8.001,-3.666a1,1 0,0 0,0.492 -1.326,1 1,0 0,0 -1.325,-0.492z" />
+-    <path
+-        android:fillColor="#020000"
+-        android:pathData="m56.75,31.924a1,1 0,0 0,-1.326 0.492,1 1,0 0,0 0.493,1.326l8,3.666a1,1 0,0 0,1.326 -0.492,1 1,0 0,0 -0.493,-1.325z" />
++        android:fillColor="#08776c"
++        android:pathData="M42,57h24a2,2 0,0 1,0 4h-24a2,2 0,0 1,0 -4z" />
+ </vector>
+diff --git a/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml b/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
+index bf969d6..9527e09 100644
+--- a/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
++++ b/app/src/main/res/drawable/ic_launcher_foreground_monochrome.xml
+@@ -4,15 +4,7 @@
+     android:viewportWidth="108"
+     android:viewportHeight="108">
+     <path
+-        android:fillColor="#000000"
+-        android:pathData="m50.29,47.15a0.82,0.86 90,0 0,-0.79 1.14l2.29,5.2a0.82,0.86 90,0 0,0.79 0.5l2.86,0a0.82,0.86 90,0 0,0.79 -0.5l2.29,-5.2a0.82,0.86 90,0 0,-0.79 -1.14zM51.58,48.79l4.85,0l-1.56,3.56l-1.72,0z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m51.64,35.73 l-6.86,3.01a0.82,0.86 90,0 0,-0.42 1.09,0.82 0.86,90 0,0 1.14,0.4l6.86,-3.01a0.82,0.86 90,0 0,0.42 -1.09,0.82 0.86,90 0,0 -1.14,-0.4z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m56.36,35.73a0.82,0.86 90,0 0,-1.14 0.4,0.82 0.86,90 0,0 0.42,1.09l6.86,3.01a0.82,0.86 90,0 0,1.14 -0.4,0.82 0.86,90 0,0 -0.42,-1.09z" />
+-    <path
+-        android:fillColor="#000000"
+-        android:pathData="m45,28c-0.81,0 -1.43,0.39 -1.97,0.87 -0.54,0.47 -1.03,1.05 -1.03,1.87L42,48L38,48c-2.2,0 -3.98,1.8 -3.98,4l-0.02,20c0,2.2 1.8,4 4,4h32c2.2,0 4,-1.8 4,-4L74,52c0,-2.2 -1.8,-4 -4,-4L66,48L66,30.74c0,-0.77 -0.43,-1.36 -0.93,-1.85C64.57,28.41 63.95,28 63.14,28ZM44.99,29.64c0,-0 0,0 0.01,0l0,0h18.14c0.05,0 0.43,0.14 0.71,0.41 0.28,0.27 0.43,0.64 0.43,0.69v19.14c0,0.4 -0.38,1.28 -1.13,2.23 -0.75,0.95 -1.81,1.98 -2.97,2.93 -1.16,0.94 -2.42,1.8 -3.54,2.4 -1.13,0.6 -2.16,0.93 -2.65,0.93 -0.49,0 -1.52,-0.32 -2.65,-0.93 -1.13,-0.6 -2.39,-1.46 -3.54,-2.4 -1.16,-0.94 -2.22,-1.98 -2.97,-2.93 -0.75,-0.95 -1.12,-1.82 -1.12,-2.23L43.71,30.74c0,0 0.15,-0.38 0.47,-0.66 0.31,-0.27 0.74,-0.42 0.81,-0.43zM40,54h4L44,58h-4zM64,54h4L68,58h-4zM62,55.7L62,58L58.95,58c-0.99,0.71 1.96,-1.41 2.36,-1.72 0.24,-0.19 0.47,-0.39 0.7,-0.59zM46,55.7c0.23,0.2 0.46,0.39 0.69,0.58 0.77,0.6 1.55,1.17 2.36,1.72h-3.05zM40,60h4v4h-4zM46,60h4v4h-4zM52,60h2,2v4h-4zM58,60h4v4h-4zM64,60h4v4h-4zM46,68h16v4L46,72Z" />
++        android:fillColor="#ffffff"
++        android:fillType="evenOdd"
++        android:pathData="M37,70a13,13 0,0 1,-1.5 -25.9a18,18 0,0 1,34.6 -3.3a14.7,14.7 0,0 1,1.9 29.2zM42,57h24a2,2 0,0 1,0 4h-24a2,2 0,0 1,0 -4z" />
+ </vector>
+diff --git a/app/src/main/res/values-de/strings.xml b/app/src/main/res/values-de/strings.xml
+index c225eeb..e3a707f 100644
+--- a/app/src/main/res/values-de/strings.xml
++++ b/app/src/main/res/values-de/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Speichern</string>
+     <string name="input_methods">Eingabemethoden</string>
+     <string name="add_input_method">Eingabemethode hinzufügen</string>
+diff --git a/app/src/main/res/values-es/strings.xml b/app/src/main/res/values-es/strings.xml
+index 39b18a1..6daf9ff 100644
+--- a/app/src/main/res/values-es/strings.xml
++++ b/app/src/main/res/values-es/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (depuración)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Guardar</string>
+     <string name="input_methods">Métodos de entrada</string>
+     <string name="add_input_method">Añadir método de entrada</string>
+diff --git a/app/src/main/res/values-ja/strings.xml b/app/src/main/res/values-ja/strings.xml
+index c591c27..12c69f5 100644
+--- a/app/src/main/res/values-ja/strings.xml
++++ b/app/src/main/res/values-ja/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (デバッグ)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">保存</string>
+     <string name="input_methods">インプットメソッド</string>
+     <string name="add_input_method">インプットメソッドの追加</string>
+diff --git a/app/src/main/res/values-ko/strings.xml b/app/src/main/res/values-ko/strings.xml
+index ca797e4..cdc77f6 100644
+--- a/app/src/main/res/values-ko/strings.xml
++++ b/app/src/main/res/values-ko/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (디버그)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">저장</string>
+     <string name="input_methods">입력기</string>
+     <string name="add_input_method">입력기 추가</string>
+diff --git a/app/src/main/res/values-ru/strings.xml b/app/src/main/res/values-ru/strings.xml
+index 0e0ad61..b8bebab 100644
+--- a/app/src/main/res/values-ru/strings.xml
++++ b/app/src/main/res/values-ru/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Отладка)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Сохранить</string>
+     <string name="input_methods">Методы ввода</string>
+     <string name="add_input_method">Добавить метод ввода</string>
+diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
+index 40ef2c9..927d5fe 100644
+--- a/app/src/main/res/values-zh-rCN/strings.xml
++++ b/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">小企鹅输入法</string>
+-    <string name="app_name_debug">小企鹅输入法 (调试)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">保存</string>
+     <string name="input_methods">输入法</string>
+     <string name="add_input_method">添加输入法</string>
+diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
+index fa9bc4e..399d79e 100644
+--- a/app/src/main/res/values-zh-rTW/strings.xml
++++ b/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">小企鵝輸入法</string>
+-    <string name="app_name_debug">小企鵝輸入法 (除錯)</string>
++    <string name="app_name_release">行雲輸入法</string>
++    <string name="app_name_debug">行雲輸入法 (Debug)</string>
+     <string name="save">儲存</string>
+     <string name="input_methods">輸入法</string>
+     <string name="add_input_method">新增輸入法</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fe1fd3a..f607a23 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name_release">Fcitx5</string>
+-    <string name="app_name_debug">Fcitx5 (Debug)</string>
++    <string name="app_name_release">行云输入法</string>
++    <string name="app_name_debug">行云输入法 (Debug)</string>
+     <string name="save">Save</string>
+     <string name="input_methods">Input Methods</string>
+     <string name="add_input_method">Add Input Method</string>
+diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
+index 51ae91d..533bbda 100644
+--- a/build-logic/convention/src/main/kotlin/Versions.kt
++++ b/build-logic/convention/src/main/kotlin/Versions.kt
+@@ -17,7 +17,8 @@ object Versions {
+     const val defaultBuildTools = "36.1.0"
+ 
+     // NOTE: increase this value to bump version code
+-    const val baseVersionCode = 11
++    // Rime Flow passes its commit count so that every build upgrades the previous one
++    val baseVersionCode = System.getenv("BUILD_VERSION_CODE")?.toIntOrNull() ?: 11
+     const val baseVersionName = "0.1.3"
+ 
+     val supportedABIs = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

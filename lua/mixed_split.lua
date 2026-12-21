@@ -8,6 +8,9 @@ local function load(env)
     if split ~= nil then return split end
     split = false
     local root = rime_api.get_user_data_dir() .. '/mixed-input'
+    -- An app that bundles the word lists keeps them in the shared directory.
+    local own = io.open(root .. '/english.tsv')
+    if own then own:close() else root = rime_api.get_shared_data_dir() .. '/mixed-input' end
     if type(package.loadlib) ~= 'function' then return split end
     -- Keep the 5.4 test host and Weasel on their existing ABI. Android bundles the
     -- library in the APK's native library directory, which is only reachable by name.

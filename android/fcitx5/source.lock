@@ -1,0 +1,4 @@
+# fcitx5-android source lock; update deliberately together with flow.patch.
+UPSTREAM_REPOSITORY=https://github.com/fcitx5-android/fcitx5-android.git
+UPSTREAM_TAG=0.1.3
+UPSTREAM_COMMIT=048f581c652367567b8ee5c28c5163b805288895
