@@ -22,6 +22,8 @@ class InstallTest(unittest.TestCase):
                         project / 'lua/mixed_hooks.lua': 'hooks', project / 'lua/mixed_recent.lua': 'recent',
                         project / 'lua/mixed_revise_menu.lua': 'menu',
                         project / 'lua/mixed_emoji.lua': 'emoji', project / 'lua/mixed_voice.lua': 'voice',
+                        project / 'lua/mixed_rank.lua': 'rank', project / 'private/sentence.model': 'model',
+                        project / 'data/segment.params': 'params',
                         project / 'target/release' / tool.NATIVE: 'dll', project / 'private/english.tsv': 'e',
                         project / 'private/pinyin.tsv': 'p',
                         project / 'data/mixed_birds.dict.yaml': 'birds', root / 'terms.tsv': '云翎\tyunling\t2\nherdr\therdr\t1\n'}.items():

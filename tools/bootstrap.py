@@ -6,6 +6,8 @@ into a Rime user directory. Run this once before `cargo build` and `tools/instal
 Sources:
 - rime-wanxiang v18.4.0 (amzxyz/rime-wanxiang), CC BY 4.0.
 - cspell-dicts software-terms at commit 04b42068... (streetsidesoftware/cspell-dicts), MIT.
+- Sentence model of chinese-ime-lm (metasequoiaime/chinese-ime-lm), Apache 2.0; the file carries
+  the attribution of its training text.
 - Wanxiang LTS grammar, optional with --with-grammar.
 """
 import argparse
@@ -29,6 +31,10 @@ GRAMMAR_URL = (
     'https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram'
 )
 GRAMMAR_SHA = '8faf066988a00fdd31e0d80f231e0b8db8ea78f3412b3214c700fd3ebb53af0e'
+MODEL_URL = (
+    'https://github.com/metasequoiaime/chinese-ime-lm/releases/download/rerank-v2-safetensors/rerank-6x256.safetensors'
+)
+MODEL_SHA = '6582643f0aa6f28d07717d752b20adf09f92ae240c6813bc48e35c016df64dfe'
 CSPELL_COMMIT = '04b42068da706e029e7bb20539ccceace7d5216a'
 CSPELL_DIR = f'https://raw.githubusercontent.com/streetsidesoftware/cspell-dicts/{CSPELL_COMMIT}/dictionaries/software-terms/src'
 CSPELL_FILES = {
@@ -117,7 +123,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--data-dir', type=Path, default=ROOT / 'private',
-                        help='output for english.tsv and pinyin.tsv (default: private)')
+                        help='output for english.tsv, pinyin.tsv and sentence.model (default: private)')
     parser.add_argument('--work-dir', type=Path, default=ROOT / '.work',
                         help='cache for downloaded sources (default: .work)')
     parser.add_argument('--wanxiang-dir', type=Path,
@@ -161,6 +167,8 @@ def main():
           [sys.executable, '-B', str(ROOT / 'tools/build_pinyin.py'),
            str(wanxiang / 'dicts/zi.dict.yaml'), str(wanxiang / 'dicts/jichu.dict.yaml'),
            '--min-count', '1000'], args.force)
+
+    fetch(MODEL_URL, args.data_dir / 'sentence.model', MODEL_SHA)
 
     if args.with_grammar:
         fetch(GRAMMAR_URL, args.work_dir / 'wanxiang-lts-zh-hans.gram', GRAMMAR_SHA)

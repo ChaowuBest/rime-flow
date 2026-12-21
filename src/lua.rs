@@ -1,7 +1,8 @@
 //! Use the same Lua runtime as the host: Weasel's embedded 5.4 or system 5.5.
+use super::rank::{Model, Ranker};
 use super::segment::{lua_lines, Segmenter};
 use super::Mixed;
-use std::{ffi::c_void, os::raw::c_int, path::Path};
+use std::{cell::RefCell, ffi::c_void, os::raw::c_int, path::Path};
 type State = *mut c_void;
 #[cfg_attr(windows, link(name = "rime", kind = "raw-dylib"))]
 #[cfg_attr(target_os = "linux", link(name = "lua5.5"))]
@@ -126,6 +127,58 @@ unsafe extern "C" fn luaopen_rime_mixed_split(l: State) -> c_int {
     if let Ok(Some(seg)) = loaded {
         slot.write(Box::into_raw(seg));
         lua_pushcclosure(l, split, 1);
+        1
+    } else {
+        0
+    }
+}
+
+// Sentence model: scores whole sentences given one per line. One model per VM, like `Mixed`.
+const RANK_NAME: &[u8] = b"rime_mixed_rank.v1\0";
+type Rank = (Model, RefCell<Ranker>);
+unsafe extern "C" fn release_rank(l: State) -> c_int {
+    let slot = luaL_testudata(l, 1, RANK_NAME.as_ptr()).cast::<*mut Rank>();
+    if !slot.is_null() {
+        let ptr = slot.replace(std::ptr::null_mut());
+        if !ptr.is_null() {
+            drop(Box::from_raw(ptr));
+        }
+    }
+    0
+}
+unsafe extern "C" fn rank(l: State) -> c_int {
+    let result = std::panic::catch_unwind(|| {
+        let lines = arg(l, 1)?;
+        let slot = luaL_testudata(l, UPVALUE_ONE, RANK_NAME.as_ptr()).cast::<*mut Rank>();
+        let (model, ranker) = (*slot.as_ref()?).as_ref()?;
+        let texts: Vec<&str> = lines.lines().collect();
+        let scores = ranker.try_borrow_mut().ok()?.score(model, "", &texts);
+        let out: Vec<String> = scores.iter().map(|s| format!("{s:.4}")).collect();
+        Some(out.join("\n"))
+    });
+    if let Ok(Some(out)) = result {
+        lua_pushlstring(l, out.as_ptr(), out.len());
+        1
+    } else {
+        0
+    }
+}
+#[no_mangle]
+unsafe extern "C" fn luaopen_rime_mixed_rank(l: State) -> c_int {
+    let slot = lua_newuserdatauv(l, std::mem::size_of::<*mut Rank>(), 0).cast::<*mut Rank>();
+    slot.write(std::ptr::null_mut());
+    luaL_newmetatable(l, RANK_NAME.as_ptr());
+    lua_pushcclosure(l, release_rank, 0);
+    lua_setfield(l, -2, c"__gc".as_ptr().cast());
+    lua_setmetatable(l, -2);
+    let loaded = std::panic::catch_unwind(|| {
+        let bytes = std::fs::read(Path::new(&arg(l, 1)?)).ok()?;
+        let model = Model::load(&bytes)?;
+        Some(Box::new((model, RefCell::new(Ranker::new()))))
+    });
+    if let Ok(Some(model)) = loaded {
+        slot.write(Box::into_raw(model));
+        lua_pushcclosure(l, rank, 1);
         1
     } else {
         0

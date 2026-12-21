@@ -30,6 +30,8 @@ class Base(unittest.TestCase):
                         self.project / 'lua/mixed_revise_menu.lua': 'menu',
                         self.project / 'lua/mixed_emoji.lua': 'emoji',
                         self.project / 'lua/mixed_voice.lua': 'voice',
+                        self.project / 'lua/mixed_rank.lua': 'rank', self.project / 'private/sentence.model': 'model',
+                        self.project / 'data/segment.params': 'params',
                         self.project / 'target/release' / tool.NATIVE: 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
                         self.project / 'data/mixed_birds.dict.yaml': 'birds',

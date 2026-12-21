@@ -110,3 +110,9 @@ python -B tools/install.py check <Rime 用户目录>
 ## 万象的显示开关
 
 万象原本在候选词显示时用 `Ctrl+A`、`Ctrl+S`、`Ctrl+E`、`Ctrl+T`、`Ctrl+G` 切换候选注音、输入码声调、中英翻译、快捷提示和字符集，容易和“全选”“保存”混在一起误触。安装脚本把这五个键关掉，开关仍可从输入法菜单修改。想保留某个键，在 `wanxiang.custom.yaml` 里写自己的 `key_binder/bindings/+`，安装脚本就不再写这一项。
+
+## 整句优选和错键修正
+
+`tools/bootstrap.py` 另外下载 8.4 MB 的整句模型到 `private/sentence.model`。librime 1.17 起可以一次给出多个整句（`translator/max_sentences`），[mixed_rank.lua](../lua/mixed_rank.lua) 用模型从中挑最通顺的一句，每次最多保留三句。词库里有的整词和用户学过的词不参与重排。`data/segment.params` 打开中文错键修正，修正后的句子与原句一起比较，难分高下时保留原样输入的那句。
+
+输入法菜单的“整句优选”可以随时关掉重排。更早的 librime 会忽略多整句设置，只剩错键修正生效。用了这个模型后，366 MB 的万象语法模型不再必需。

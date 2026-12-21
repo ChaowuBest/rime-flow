@@ -12,6 +12,7 @@ use std::{fs, io, path::Path};
     )
 ))]
 mod lua;
+pub mod rank;
 pub mod segment;
 
 const LEX_HASH: &str = "a227f454b54f5876e3a87c9f4bbbcb5010efdf988355b78043e615d8452650c1";

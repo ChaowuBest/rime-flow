@@ -15,9 +15,10 @@
 | 组成 | 用途 | 许可 |
 | --- | --- | --- |
 | [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) | 键盘、候选和输入法框架 | LGPL-2.1-or-later |
-| [librime](https://github.com/rime/librime)、[librime-lua](https://github.com/hchunhui/librime-lua) | 输入引擎 | BSD-3-Clause |
+| [librime](https://github.com/rime/librime)、[librime-lua](https://github.com/hchunhui/librime-lua) | 输入引擎，固定为 1.17.0，由 [build-librime.sh](fcitx5/build-librime.sh) 按上游配方编译 | BSD-3-Clause |
 | [fcitx5-rime](https://github.com/fcitx/fcitx5-rime) | 连接 Rime 与 Fcitx | LGPL-2.1-or-later、GPL-2.0-or-later |
 | [万象拼音](https://github.com/amzxyz/rime-wanxiang) v18.4.0 | 内置中文词库和方案，本项目附加了少量配置 | CC BY 4.0 |
+| [chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm) `rerank-6x256` | 8.4 MB 整句模型，构建时下载。训练语料为 C4、FineWeb-2（ODC-BY）、LCCC（MIT）和合成对话，署名保留在模型文件头 | Apache-2.0 |
 | [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) | 英文术语 | MIT |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 与 X-ASR 模型 | 离线语音识别，模型另行下载 | Apache-2.0 |
 | 本项目的混输插件、语音前端和补丁 | 中英混输、就地改词、语音 | GPL-3.0-or-later |

@@ -64,21 +64,26 @@ rm -rf "$SRC/app/src/main/jniLibs"
 install -Dm755 "$CACHE/target/$TARGET/release/librime_mixed_input.so" \
   "$SRC/app/src/main/jniLibs/$BUILD_ABI/librime_mixed_input.so"
 
+# The engine itself, newer than the prebuilt one.
+export SRC CACHE HERE NDK_VERSION
+"$HERE/build-librime.sh"
+
 # Offline speech: our JNI library plus the sherpa-onnx libraries its build downloads.
 (cd "$ROOT/voice/android" && env "$linker=$CC" \
   cargo build --locked --release --target "$TARGET" --target-dir "$CACHE/voice")
 install -m755 "$CACHE/voice/$TARGET/release/"lib{rime_flow_voice_android,sherpa-onnx-c-api,onnxruntime}.so \
   "$SRC/app/src/main/jniLibs/$BUILD_ABI/"
 
-# Wanxiang (CC BY 4.0) and the generated word lists; both downloads are hash-checked.
+# Wanxiang (CC BY 4.0), the generated word lists and the sentence model (Apache 2.0); all
+# downloads are hash-checked.
 python3 -B "$ROOT/tools/bootstrap.py" --work-dir "$CACHE/data" --data-dir "$CACHE/words" --force
 DATA="$SRC/app/src/main/assets/usr/share/rime-data"
 rm -rf "$DATA"; mkdir -p "$DATA/mixed-input"
 cp -r "$CACHE/data/wanxiang-src/." "$DATA/"
 # Nine-key schemas are not offered on this keyboard.
 rm -f "$DATA"/*_t9*.yaml "$DATA/custom_phrase.txt"
-cp "$CACHE/words/english.tsv" "$CACHE/words/pinyin.tsv" "$DATA/mixed-input/"
-cp "$ROOT"/lua/mixed_{split,hooks,recent,emoji,revise_menu}.lua "$DATA/lua/"
+cp "$CACHE"/words/{english.tsv,pinyin.tsv,sentence.model} "$ROOT/data/segment.params" "$DATA/mixed-input/"
+cp "$ROOT"/lua/mixed_{split,hooks,recent,rank,emoji,revise_menu}.lua "$DATA/lua/"
 # named one by one: a missing file must stop the build, not fall back to Wanxiang's own copy
 cp "$ROOT/data/mixed_birds.dict.yaml" \
   "$HERE"/rime/{default.custom,wanxiang.custom,custom_phrase.dict}.yaml "$DATA/"

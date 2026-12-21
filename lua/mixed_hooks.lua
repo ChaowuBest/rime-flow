@@ -10,14 +10,19 @@ if not has_emoji or type(emoji) ~= 'table' then emoji = nil end
 -- Windows speech results shown in Rime's window (lua/mixed_voice.lua); inert elsewhere.
 local has_voice, voice = pcall(require, 'mixed_voice')
 if not has_voice or type(voice) ~= 'table' then voice = nil end
+-- The sentence model (lua/mixed_rank.lua); inert without its model file.
+local has_rank, rank = pcall(require, 'mixed_rank')
+if not has_rank or type(rank) ~= 'table' then rank = nil end
 local P = mod.P or { func = function() return 2 end } -- kNoop
 if voice then P = voice.wrap(P) end
 local passthrough = { func = function(input)
     for cand in input:iter() do yield(cand) end
 end }
+local D = mod.D or passthrough
+if rank then D = rank.wrap(D) end
 return {
     P = P,
-    D = mod.D or passthrough,
+    D = D,
     F = mod.F or passthrough,
     R = recent or passthrough,
     E = emoji or passthrough,

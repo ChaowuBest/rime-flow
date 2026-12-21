@@ -64,7 +64,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             .work/f5a-build/data
-          key: flow-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'android/fcitx5/source.lock', 'android/fcitx5/flow.patch', 'tools/bootstrap.py') }}
+            .work/f5a-build/librime/*/arm64-v8a
+          key: flow-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'android/fcitx5/source.lock', 'android/fcitx5/flow.patch', 'android/fcitx5/build-librime.sh', 'android/fcitx5/librime/*.patch', 'tools/bootstrap.py') }}
 
       - name: Build APK
         env:

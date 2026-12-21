@@ -38,6 +38,9 @@ LINES = {
     # Recent explicit choices (lua/mixed_recent.lua); passes candidates through unless enabled.
     'engine/filters/+': '[lua_filter@*mixed_hooks*R, lua_filter@*mixed_hooks*E]',
     'switches/@next': '{name: mixed_input_off, states: [中英混输开, 中英混输关]}',
+    # Several sentences for the sentence model (lua/mixed_rank.lua); librime before 1.17 ignores it.
+    'translator/max_sentences': '8',
+    'switches/@after last': '{name: sentence_rank_off, states: [整句优选开, 整句优选关]}',
     # Wanxiang flips its display switches with Ctrl+A, S, E, T and G while candidates are shown,
     # which is easily hit when meaning "select all" or "save". The later binding wins; the option
     # it names does not exist, the way Wanxiang itself disables Ctrl+K. The switches stay in the menu.
@@ -55,12 +58,15 @@ def plan(terms):
         'lua/mixed_hooks.lua': PROJECT / 'lua/mixed_hooks.lua',
         'lua/mixed_split.lua': PROJECT / 'lua/mixed_split.lua',
         'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
+        'lua/mixed_rank.lua': PROJECT / 'lua/mixed_rank.lua',
         'lua/mixed_emoji.lua': PROJECT / 'lua/mixed_emoji.lua',
         'lua/mixed_revise_menu.lua': PROJECT / 'lua/mixed_revise_menu.lua',
         'lua/mixed_voice.lua': PROJECT / 'lua/mixed_voice.lua',
         f'mixed-input/{NATIVE}': PROJECT / 'target/release' / NATIVE,
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',
+        'mixed-input/sentence.model': PROJECT / 'private/sentence.model',
+        'mixed-input/segment.params': PROJECT / 'data/segment.params',
         'mixed_birds.dict.yaml': PROJECT / 'data/mixed_birds.dict.yaml',
     }
     if terms:

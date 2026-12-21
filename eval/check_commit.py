@@ -5,6 +5,7 @@ adding and removing personal terms. All words are public or invented.
 """
 import argparse
 import sys
+import re
 import tempfile
 from pathlib import Path
 
@@ -120,7 +121,17 @@ def without_personal(rime, root):
             raise SystemExit(f'{keys}: a removed personal term still appears')
 
 
-def run(args, check, terms=None, pack=None, settings=''):
+def sentences(rime, root):
+    # Sentences only the model puts first, and one with a mistyped key (s for a).
+    t = Typist(rime)
+    expected = {'xiaomingzaigongyuanlipaobu': '小明在公园里跑步', 'jintiantisnqihenhao': '今天天气很好', **KEPT}
+    for keys, text in expected.items():
+        same(keys, t.first(keys), [text])
+    t.option('sentence_rank_off', 1)
+    same('model switched off', len(t.first('xiaomingzaigongyuanlipaobu')), 1)
+
+
+def run(args, check, terms=None, pack=None, settings='', several=False):
     def engine(lib, root):
         return Rime(lib, root, args.shared)
 
@@ -128,6 +139,11 @@ def run(args, check, terms=None, pack=None, settings=''):
         if pack:
             add_pack(engine, args.lib, root, pack)
         install(root, 'lua_translator@*mixed_split', plan(terms))
+        if several:
+            path = root / SCHEMA
+            text = path.read_text(encoding='utf-8')
+            path.write_text(re.sub(r'(?m)^translator:\n', 'translator:\n  max_sentences: 8\n', text, count=1),
+                            encoding='utf-8', newline='\n')
         with (root / SCHEMA).open('a', encoding='utf-8', newline='\n') as f:
             f.write(settings)
         rime = engine(args.lib, root)
@@ -154,6 +170,7 @@ def main():
         run(args, remembered, settings='\nmixed_input:\n  remember: true\n')
         run(args, personal, terms, pack)
         run(args, without_personal)
+        run(args, sentences, several=True)
     print('Commits, switches, learning and personal terms passed.')
 
 
