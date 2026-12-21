@@ -137,18 +137,19 @@ index 3a2aa0b..e1583f2 100644
          }
      }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-index bed1cbf..cb642ef 100644
+index bed1cbf..2b7f224 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-@@ -36,6 +36,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -36,6 +36,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val pid = int("pid", 0)
          val editorInfoInspector = bool("editor_info_inspector", false)
          val needNotifications = bool("need_notifications", true)
 +        val offerSwitchTile = bool("offer_switch_tile", true)
++        val showFlowNotice = bool("show_flow_notice", true)
      }
  
      inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
-@@ -54,7 +55,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -54,7 +56,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keyboardHeightPercentBase = enumList(
              R.string.keyboard_height_percent_base,
              "keyboard_height_percent_base",
@@ -157,7 +158,7 @@ index bed1cbf..cb642ef 100644
          )
      }
  
-@@ -63,7 +64,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -63,7 +65,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
              enumList(
                  R.string.button_haptic_feedback,
                  "haptic_on_keypress",
@@ -166,7 +167,7 @@ index bed1cbf..cb642ef 100644
              )
          val hapticOnKeyUp = switch(
              R.string.button_up_haptic_feedback,
-@@ -137,7 +138,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -137,7 +139,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val focusChangeResetKeyboard =
              switch(R.string.reset_keyboard_on_focus_change, "reset_keyboard_on_focus_change", true)
          val expandToolbarByDefault =
@@ -175,7 +176,7 @@ index bed1cbf..cb642ef 100644
          val inlineSuggestions = switch(R.string.inline_suggestions, "inline_suggestions", true)
          val toolbarNumRowOnPassword =
              switch(R.string.toolbar_num_row_on_password, "toolbar_num_row_on_password", true)
-@@ -145,7 +146,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -145,7 +147,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keepLettersUppercase = switch(
              R.string.keep_keyboard_letters_uppercase,
              "keep_keyboard_letters_uppercase",
@@ -184,7 +185,7 @@ index bed1cbf..cb642ef 100644
          )
  
          val showVoiceInputButton =
-@@ -159,7 +160,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -159,7 +161,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val swipeSymbolDirection = enumList(
              R.string.swipe_symbol_behavior,
              "swipe_symbol_behavior",
@@ -193,7 +194,7 @@ index bed1cbf..cb642ef 100644
          )
          val longPressDelay = int(
              R.string.keyboard_long_press_delay,
-@@ -173,7 +174,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -173,7 +175,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val spaceKeyLongPressBehavior = enumList(
              R.string.space_long_press_behavior,
              "space_long_press_behavior",
@@ -202,7 +203,7 @@ index bed1cbf..cb642ef 100644
          )
          val spaceSwipeMoveCursor =
              switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
-@@ -193,7 +194,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -193,7 +195,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_height,
                  R.string.portrait,
                  "keyboard_height_percent",
@@ -211,7 +212,7 @@ index bed1cbf..cb642ef 100644
                  R.string.landscape,
                  "keyboard_height_percent_landscape",
                  49,
-@@ -213,7 +214,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -213,7 +215,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_side_padding,
                  R.string.portrait,
                  "keyboard_side_padding",
@@ -2327,8 +2328,65 @@ index 0000000..fcd7e1c
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
+index 67e56b0..7592205 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
+@@ -21,6 +21,12 @@ class AboutFragment : PaddingPreferenceFragment() {
+ 
+     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
++            addPreference(R.string.flow_about, R.string.flow_about_summary) {
++                showFlowNotice(requireActivity())
++            }
++            addPreference(R.string.flow_project_page, Const.flowRepo) {
++                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
++            }
+             addPreference(R.string.privacy_policy) {
+                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
+             }
+@@ -30,7 +36,7 @@ class AboutFragment : PaddingPreferenceFragment() {
+             ) {
+                 navigateWithAnim(SettingsRoute.License)
+             }
+-            addPreference(R.string.source_code, R.string.github_repo) {
++            addPreference(R.string.source_code, "fcitx5-android") {
+                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.githubRepo)))
+             }
+             addPreference(R.string.license, Const.licenseSpdxId) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
+new file mode 100644
+index 0000000..41e8fc1
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
+@@ -0,0 +1,25 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.ui.main
++
++import android.app.Activity
++import android.content.Intent
++import android.net.Uri
++import androidx.appcompat.app.AlertDialog
++import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.utils.Const
++
++/** Says what this app is derived from, what it sends, and where its source is. */
++fun showFlowNotice(activity: Activity, onClosed: () -> Unit = {}) {
++    AlertDialog.Builder(activity)
++        .setTitle(R.string.app_name)
++        .setMessage(R.string.flow_notice)
++        .setPositiveButton(android.R.string.ok, null)
++        .setNeutralButton(R.string.flow_project_page) { _, _ ->
++            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
++        }
++        .setOnDismissListener { if (!activity.isChangingConfigurations) onClosed() }
++        .show()
++}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
-index b7a8ee1..ae3ecfe 100644
+index b7a8ee1..6ea8a6a 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
 @@ -25,13 +25,16 @@ import org.fcitx.fcitx5.android.BuildConfig
@@ -2356,7 +2414,32 @@ index b7a8ee1..ae3ecfe 100644
          enableEdgeToEdge()
          val binding = ActivityMainBinding.inflate(layoutInflater)
          ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-@@ -155,6 +159,22 @@ class MainActivity : AppCompatActivity() {
+@@ -73,10 +77,22 @@ class MainActivity : AppCompatActivity() {
+                 viewModel.enableToolbarShadow()
+             }
+         }
+-        processIntent(intent)
+-        checkNotificationPermission()
++        if (showFlowNotice) {
++            // the setup and permission questions follow once this is closed
++            showFlowNotice(this) {
++                showFlowNotice = false
++                processIntent(intent)
++                checkNotificationPermission()
++                offerSwitchTile()
++            }
++        } else {
++            processIntent(intent)
++            checkNotificationPermission()
++        }
+     }
+ 
++    private var showFlowNotice by AppPrefs.getInstance().internal.showFlowNotice
++
+     override fun onNewIntent(intent: Intent) {
+         super.onNewIntent(intent)
+         processIntent(intent)
+@@ -155,6 +171,27 @@ class MainActivity : AppCompatActivity() {
          needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
      }
  
@@ -2364,6 +2447,11 @@ index b7a8ee1..ae3ecfe 100644
 +
 +    override fun onResume() {
 +        super.onResume()
++        offerSwitchTile()
++    }
++
++    private fun offerSwitchTile() {
++        if (showFlowNotice) return
 +        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !offerSwitchTile) return
 +        // one question at a time: first the setup, then notifications
 +        val askingNotifications = needNotifications &&
@@ -2453,6 +2541,25 @@ index f1273cb..c511e5d 100644
                  addDestinationPreference(
                      R.string.candidates_window,
                      R.drawable.ic_baseline_list_alt_24,
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt b/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
+index d596e17..38613ce 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
+@@ -9,8 +9,10 @@ import org.fcitx.fcitx5.android.BuildConfig
+ object Const {
+     const val versionName = "${BuildConfig.VERSION_NAME}-${BuildConfig.BUILD_TYPE}"
+     const val githubRepo = "https://github.com/fcitx5-android/fcitx5-android"
+-    const val licenseSpdxId = "LGPL-2.1-or-later"
+-    const val licenseUrl = "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+-    const val privacyPolicyUrl = "https://fcitx5-android.github.io/privacy/"
++    const val flowRepo = "https://github.com/Yongzhaooo/rime-flow"
++    // fcitx5-android itself is LGPL-2.1-or-later; the bundled Rime plugin makes the whole app GPL
++    const val licenseSpdxId = "GPL-3.0-or-later"
++    const val licenseUrl = "https://www.gnu.org/licenses/gpl-3.0"
++    const val privacyPolicyUrl = "$flowRepo/blob/main/android/README.md#隐私"
+     const val faqUrl = "https://fcitx5-android.github.io/faq/"
+ }
+\ No newline at end of file
 diff --git a/app/src/main/res/drawable/ic_baseline_backspace_24.xml b/app/src/main/res/drawable/ic_baseline_backspace_24.xml
 index 1bb49cc..fd64075 100644
 --- a/app/src/main/res/drawable/ic_baseline_backspace_24.xml
@@ -2848,7 +2955,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..485d36b 100644
+index 40ef2c9..7da4807 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -2877,7 +2984,7 @@ index 40ef2c9..485d36b 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
-@@ -321,4 +323,8 @@
+@@ -321,4 +323,12 @@
      <string name="keyboard_height_percent_base">键盘高度百分比</string>
      <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
      <string name="real_size">真实尺寸 (Display.getRealSize)</string>
@@ -2885,9 +2992,13 @@ index 40ef2c9..485d36b 100644
 +    <string name="switch_keyboard_add">把“切换输入法”加到控制中心</string>
 +    <string name="switch_keyboard_add_summary">用别的输入法时，也能随时切回来</string>
 +    <string name="switch_keyboard_add_manually">请下拉控制中心，点编辑，把“切换输入法”拖进去</string>
++    <string name="flow_about">关于行云输入法</string>
++    <string name="flow_about_summary">基于 fcitx5-android 二次开发，非官方版本，遵循 GPL-3.0 许可证</string>
++    <string name="flow_project_page">项目主页</string>
++    <string name="flow_notice">行云输入法基于开源项目 fcitx5-android（小企鹅输入法安卓版）二次开发，不是其官方版本，遇到问题请不要反馈给原项目。\n\n感谢 fcitx5-android、Rime、万象拼音、sherpa-onnx、X-ASR 和所有开源贡献者。\n\n打字和语音识别都在手机上完成，输入内容不会上传。联网只用于下载语音模型（169 MB，移动网络下会先询问）。\n\n本应用遵循 GPL-3.0 许可证，源码、修改说明和反馈入口都在项目主页：\nhttps://github.com/Yongzhaooo/rime-flow</string>
  </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..e1ae982 100644
+index fa9bc4e..c96198b 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -2916,7 +3027,7 @@ index fa9bc4e..e1ae982 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
-@@ -316,4 +318,8 @@
+@@ -316,4 +318,12 @@
      <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
      <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
      <string name="preferred_voice_input">首選語音輸入</string>
@@ -2924,6 +3035,10 @@ index fa9bc4e..e1ae982 100644
 +    <string name="switch_keyboard_add">把「切換輸入法」加到控制中心</string>
 +    <string name="switch_keyboard_add_summary">用別的輸入法時，也能隨時切回來</string>
 +    <string name="switch_keyboard_add_manually">請下拉控制中心，點編輯，把「切換輸入法」拖進去</string>
++    <string name="flow_about">關於行雲輸入法</string>
++    <string name="flow_about_summary">基於 fcitx5-android 二次開發，非官方版本，遵循 GPL-3.0 授權</string>
++    <string name="flow_project_page">專案首頁</string>
++    <string name="flow_notice">行雲輸入法基於開源專案 fcitx5-android（小企鵝輸入法安卓版）二次開發，不是其官方版本，遇到問題請不要回報給原專案。\n\n感謝 fcitx5-android、Rime、萬象拼音、sherpa-onnx、X-ASR 和所有開源貢獻者。\n\n打字和語音辨識都在手機上完成，輸入內容不會上傳。連網只用於下載語音模型（169 MB，行動網路下會先詢問）。\n\n本應用遵循 GPL-3.0 授權，原始碼、修改說明和回報入口都在專案首頁：\nhttps://github.com/Yongzhaooo/rime-flow</string>
  </resources>
 diff --git a/app/src/main/res/values/keyboard_26_ids.xml b/app/src/main/res/values/keyboard_26_ids.xml
 index e296d9f..919ee93 100644
@@ -2938,7 +3053,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..c87d480 100644
+index fe1fd3a..9b195fe 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -2967,7 +3082,7 @@ index fe1fd3a..c87d480 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
-@@ -321,4 +323,8 @@
+@@ -321,4 +323,12 @@
      <string name="keyboard_height_percent_base">Keyboard height percent base</string>
      <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
      <string name="real_size">Real size (Display.getRealSize)</string>
@@ -2975,6 +3090,10 @@ index fe1fd3a..c87d480 100644
 +    <string name="switch_keyboard_add">Add “Switch keyboard” to quick settings</string>
 +    <string name="switch_keyboard_add_summary">Reach this keyboard from any other one</string>
 +    <string name="switch_keyboard_add_manually">Pull down quick settings, tap edit, and drag “Switch keyboard” in</string>
++    <string name="flow_about">About Rime Flow</string>
++    <string name="flow_about_summary">A modified, unofficial build of fcitx5-android, licensed under GPL-3.0</string>
++    <string name="flow_project_page">Project page</string>
++    <string name="flow_notice">Rime Flow (行云输入法) is a modified version of the open source project fcitx5-android. It is not an official build, so please do not report its problems there.\n\nThanks to fcitx5-android, Rime, Wanxiang, sherpa-onnx, X-ASR and every open source contributor.\n\nTyping and speech recognition run on this device and your input is never uploaded. The network is used only to download the speech model (169 MB; you are asked first on mobile data).\n\nLicensed under GPL-3.0. Source code, the list of changes and feedback:\nhttps://github.com/Yongzhaooo/rime-flow</string>
  </resources>
 diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
 index 51ae91d..533bbda 100644

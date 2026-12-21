@@ -4,7 +4,7 @@
 
 行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
-**Android** 采用基于 Trime 的行云键盘，和桌面端共用混输算法。短按空格选词或输入空格，长按说话，松开直接上屏。当前需单独部署万象数据和离线语音模型，不能只装 APK。release 签名的 APK 在 [Releases](https://github.com/Yongzhaooo/rime-flow/releases/latest) 下载。现有 Release 是已暂停的 Trime 版；新版改用 fcitx5-android，单个 App 内置词库，语音模型首次使用时自动下载。见 [Android 安装与升级](android/README.md)和[跨平台架构](docs/architecture.md)。
+**Android** 版是单个 App“行云输入法”，基于 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 二次开发（非官方版本），和桌面端共用混输算法。词库内置，离线语音模型首次使用时自动下载，按住空格说话，松开上屏。安装包由 [GitHub Actions](https://github.com/Yongzhaooo/rime-flow/actions/workflows/android-apk.yml) 自动构建；[Releases](https://github.com/Yongzhaooo/rime-flow/releases) 里的 v0.1.0 是已暂停的 Trime 版。见 [Android 说明](android/README.md)和[跨平台架构](docs/architecture.md)。
 
 ## 桌面端快速开始
 
@@ -42,9 +42,10 @@ Windows 上可把 `python3` 换成 `py -3`，可执行文件为 `target/release/
 Android（手机开启 USB 调试并连接电脑）：
 
 ```text
-请阅读 https://github.com/Yongzhaooo/rime-flow 的 android/README.md，用 adb 帮我在手机上安装并配置「行云输入法」。
-先确认设备序列号、当前默认输入法和已有的 Rime 数据。按文档安装 Releases 里的 release 签名 APK，推送万象配置、混输插件和语音模型，授予录音和通知权限，并设为默认输入法。
-手机上已有个人词表、用户词典或自定义配置时，先备份并走升级流程，不要卸载或清空应用数据。装完列出应用版本、APK 的 SHA-256 和默认输入法状态，并告诉我要自己验证什么。
+请阅读 https://github.com/Yongzhaooo/rime-flow 的 android/README.md，用 adb 帮我在手机上安装「行云输入法」。
+先确认设备序列号和当前默认输入法，安装 GitHub Actions 构建的 rime-flow-android-arm64 APK。词库已内置，语音模型由 App 自己下载，不需要推送文件。
+手机上已装过时直接覆盖安装；签名不同装不上时先停下告诉我，不要卸载或清空应用数据，那会丢失学习记录。
+装完列出应用版本和 APK 的 SHA-256，启用输入法、设为默认和授予录音权限由我自己在手机上确认。
 ```
 
 ## 实际例子

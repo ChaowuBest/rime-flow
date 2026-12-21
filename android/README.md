@@ -6,6 +6,31 @@
 
 语音离线识别，模型首次使用时自动下载，见[语音](#语音)。暂停维护的 Trime 版见 [trime.md](trime.md)。
 
+## 二次开发说明
+
+行云输入法基于 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android)（小企鹅输入法安卓版）二次开发，
+**不是官方版本**。遇到问题请在[本仓库](https://github.com/Yongzhaooo/rime-flow/issues)反馈，不要打扰原项目。
+首次打开 App 和“关于”页会显示同样的说明。
+
+| 组成 | 用途 | 许可 |
+| --- | --- | --- |
+| [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) | 键盘、候选和输入法框架 | LGPL-2.1-or-later |
+| [librime](https://github.com/rime/librime)、[librime-lua](https://github.com/hchunhui/librime-lua) | 输入引擎 | BSD-3-Clause |
+| [fcitx5-rime](https://github.com/fcitx/fcitx5-rime) | 连接 Rime 与 Fcitx | LGPL-2.1-or-later、GPL-2.0-or-later |
+| [万象拼音](https://github.com/amzxyz/rime-wanxiang) v18.4.0 | 内置中文词库和方案，本项目附加了少量配置 | CC BY 4.0 |
+| [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) | 英文术语 | MIT |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 与 X-ASR 模型 | 离线语音识别，模型另行下载 | Apache-2.0 |
+| 本项目的混输插件、语音前端和补丁 | 中英混输、就地改词、语音 | GPL-3.0-or-later |
+
+组合后的 App 按 [GPL-3.0-or-later](../LICENSE) 分发，其余第三方库见 App 内“关于 → 开源许可”。源码就是固定的上游版本
+（[source.lock](fcitx5/source.lock)）加本仓库的补丁和插件，按[构建](#构建)可以自己编出 APK。再次修改并分发时，
+请保留这些署名，换掉包名、名称和签名，并按 GPL-3.0 公开源码。
+
+## 隐私
+
+打字、候选学习和语音识别都在手机上完成，输入内容、录音和剪贴板不会上传，也没有统计或崩溃上报。联网权限只用于下载
+语音模型，下载站能看到你的 IP 地址。麦克风只在按住空格或点麦克风时使用。
+
 ## 改了什么
 
 补丁在 [fcitx5/flow.patch](fcitx5/flow.patch)，只包含：
@@ -15,7 +40,7 @@
 - 首次启动默认启用 Rime；
 - 上滑输入键面副字符（上游默认下滑），按键振动默认开启（上游默认跟随系统）；
 - 键位参照讯飞输入法 26 键：副字符在字母上方，左下是“符”“123”，中文状态下 Shift 的位置是“分词”
-  （长按输入一个大写字母），右下是“中/英”；
+  （长按输入一个大写字母），右下是“中”或“英”，点按切换；
 - 滑出的符号和数字直接上屏，不会被 Rime 当成选词或翻页；
 - 工具栏常驻，去掉撤销和重做，加入表情和麦克风；
 - 默认主题 FlowLight / FlowDark 跟随系统深浅色：白色字母键、青绿色功能键，配色、键宽、行距和圆角按用户在用的
