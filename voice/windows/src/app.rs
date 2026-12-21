@@ -5,7 +5,7 @@
 //! `lua/mixed_voice.lua` (see `rime.rs`); elsewhere this program draws its own.
 use crate::config::{self, Config};
 use crate::rime::{self, Op};
-use crate::session::{Action, Key, Session, State};
+use crate::session::{Action, Key, Session, State, View};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
@@ -119,6 +119,10 @@ struct App {
     rime_dir: Option<PathBuf>,
     /// The new session replaces one that may still show in Weasel's window.
     replacing: bool,
+    /// Rime shows this session's candidates.
+    rime_shown: bool,
+    /// The last window where Rime acknowledged a view.
+    rime_window: Option<HWND>,
     window: HWND,
     popup: HWND,
     uia: Option<IUIAutomation>,
@@ -238,6 +242,7 @@ impl App {
         self.settle(true);
         if let Presenter::Rime { window } = self.presenter {
             // Through Rime, so the text replaces the composition Weasel shows.
+            self.rime_shown = false;
             return self.to_rime(window, &rime::format(id, Op::Commit, None, &text));
         }
         let inputs: Vec<INPUT> = text
@@ -387,31 +392,36 @@ impl App {
 
     // ---- Weasel's candidate window ----
 
+    /// Status and partial text float beside the caret in the frontend's own window; only the
+    /// candidates go to Rime, which shows them in Weasel's window like typed input.
     fn draw(&mut self) {
-        let window = match self.presenter {
-            Presenter::Panel => return self.draw_panel(),
-            Presenter::Probe { window, .. } | Presenter::Rime { window } => window,
-        };
         let view = self.session.view();
-        if view.is_none() && !self.commits.is_empty() {
-            return; // the commit ends what Rime shows
-        }
-        let op = if view.is_some() { Op::Show } else { Op::Clear };
-        self.to_rime(
-            window,
-            &rime::format(self.session.id, op, view.as_ref(), ""),
-        );
-        if let (
-            Some(_),
-            Presenter::Probe {
-                since: since @ None,
-                ..
-            },
-        ) = (&view, &mut self.presenter)
+        let (window, probing) = match self.presenter {
+            Presenter::Panel => return self.draw_panel(view),
+            Presenter::Probe { window, .. } => (window, true),
+            Presenter::Rime { window } => (window, false),
+        };
+        let Some(view) = view.filter(|v| !v.candidates.is_empty()) else {
+            // Listening, recognizing, failed or over. A pending commit ends what Rime shows.
+            if self.rime_shown && self.commits.is_empty() {
+                self.rime_shown = false;
+                self.to_rime(window, &rime::format(self.session.id, Op::Clear, None, ""));
+            }
+            return self.draw_panel(self.session.view());
+        };
+        self.rime_shown = true;
+        self.to_rime(window, &rime::format(self.session.id, Op::Show, Some(&view), ""));
+        if let Presenter::Probe {
+            since: since @ None,
+            ..
+        } = &mut self.presenter
         {
             *since = Some(Instant::now());
             unsafe { SetTimer(Some(self.window), TIMER_ACK, 50, None) };
         }
+        // Until Rime answers, a window it has not answered in before keeps the candidate here.
+        let here = probing && self.rime_window != Some(window);
+        self.draw_panel(here.then_some(view));
     }
 
     /// Writes the view and has F24 pressed, unless the session's window lost the focus: then
@@ -435,13 +445,16 @@ impl App {
             .is_some_and(|dir| rime::acknowledged(dir, self.session.id));
         if acknowledged {
             self.presenter = Presenter::Rime { window };
+            self.rime_window = Some(window);
+            self.draw_panel(None);
         } else if !now && since.is_none_or(|since| since.elapsed() < ACK_LIMIT) {
             return;
         } else {
             // Weasel is not the input method there. Take back anything it shows late.
             self.to_rime(window, &rime::format(self.session.id, Op::Clear, None, ""));
+            self.rime_shown = false;
             self.presenter = Presenter::Panel;
-            self.draw_panel();
+            self.draw_panel(self.session.view());
         }
         unsafe {
             let _ = KillTimer(Some(self.window), TIMER_ACK);
@@ -450,9 +463,9 @@ impl App {
 
     // ---- own candidate window ----
 
-    fn draw_panel(&mut self) {
+    fn draw_panel(&mut self, view: Option<View>) {
         let (Some(view), Some((anchor, caret))) = (
-            self.session.view(),
+            view,
             self.target.as_ref().map(|t| (t.anchor, t.caret)),
         ) else {
             self.items.clear();
@@ -1046,6 +1059,8 @@ pub fn run() {
                 presenter: Presenter::Panel,
                 rime_dir: rime::dir().inspect(|dir| rime::forget(dir)),
                 replacing: false,
+                rime_shown: false,
+                rime_window: None,
                 window,
                 popup,
                 uia: None,

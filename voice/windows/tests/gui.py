@@ -10,8 +10,8 @@ it draws its own window:
 hold, release, confirm with Space puts the sentence in; moving the focus away while the
 candidate shows puts nothing in and tells the core `reject`; Escape cancels while recognizing.
 Then it runs as installed with the Chinese layout and Weasel (lua/mixed_voice.lua installed),
-and the same session shows in Weasel's window instead: Space commits through Rime, the arrows replace a word, and typing on
-drops the candidate.
+and while held the status still floats in the frontend's window, but the candidate shows in
+Weasel's window: Space commits through Rime, the arrows replace a word, and typing on drops it.
 """
 import ctypes, ctypes.wintypes as wt, os, pathlib, subprocess, sys, tempfile, textwrap, time, tkinter as tk
 
@@ -198,7 +198,10 @@ def main():
             check('Weasel available', False)
             return 1
         entry.delete(0, 'end'); focus(entry)
-        session()
+        key(0xA5, extended=True); pump(0.6)
+        check('listening floats beside the field', panel_visible() and acknowledged() == '',
+              repr(panel_visible()))
+        key(0xA5, up=True, extended=True); pump(0.8)
         check('Rime shows the candidate', acknowledged() == '1' and not panel_visible(),
               repr(panel_visible()))
         tap(0x20); pump(0.6)
