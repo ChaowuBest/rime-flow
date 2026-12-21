@@ -101,7 +101,8 @@ impl Session {
         self.state() == State::Confirming && self.final_len <= MAX_EDITABLE
     }
 
-    /// Returns whether the key is kept from the application, and what to do.
+    /// Returns whether to keep a press, and what to do. The hook pairs releases with
+    /// the presses it actually kept, independently of the current session.
     pub fn key(&mut self, key: Key, down: bool) -> (bool, Vec<Action>) {
         let mut actions = Vec::new();
         if key == Key::Trigger {
@@ -117,7 +118,7 @@ impl Session {
                 self.id += 1;
                 actions.push(Action::Listen);
             }
-            return (true, actions);
+            return (down, actions);
         }
         if !down || self.state() == State::Idle || key == Key::Modifier {
             return (false, actions);
@@ -370,19 +371,32 @@ mod tests {
     }
 
     #[test]
+    fn unmatched_trigger_release_passes_through() {
+        let mut s = Session::default();
+        assert_eq!(s.key(Key::Trigger, false), (false, vec![]));
+        s.key(Key::Trigger, true);
+        s.key(Key::Escape, true);
+        assert_eq!(s.key(Key::Trigger, false), (false, vec![]));
+        assert_eq!(s.state(), State::Idle);
+    }
+
+    #[test]
     fn hold_release_confirm_commits_once() {
         let mut s = Session::default();
         assert_eq!(s.key(Key::Trigger, true), (true, vec![Action::Listen]));
         assert_eq!(s.key(Key::Trigger, true), (true, vec![])); // repeat
         assert_eq!(
             s.key(Key::Trigger, false),
-            (true, vec![Action::Send("stop", 1, String::new())])
+            (false, vec![Action::Send("stop", 1, String::new())])
         );
         assert_eq!(s.message("recording\t1\t"), vec![Action::Draw]);
         assert_eq!(s.message("partial\t1\t帮我"), vec![Action::Draw]);
         // The status floats; what was heard is already the candidate.
         let view = s.view().unwrap();
-        assert_eq!((view.status.as_str(), view.candidates), ("正在听…", vec!["帮我".to_string()]));
+        assert_eq!(
+            (view.status.as_str(), view.candidates),
+            ("正在听…", vec!["帮我".to_string()])
+        );
         assert_eq!(s.message("final\t1\t帮我 check 一下"), vec![Action::Draw]);
         assert_eq!(s.view().unwrap().status, "");
         let (kept, actions) = s.key(Key::Space, true);

@@ -51,9 +51,9 @@ class INPUT(ctypes.Structure):
     _fields_ = [('type', wt.DWORD), ('u', _U)]
 
 
-def key(vk, up=False, extended=False):
+def key(vk, up=False, extended=False, extra=0):
     flags = (2 if up else 0) | (1 if extended else 0)
-    event = INPUT(type=1, ki=KEYBDINPUT(wVk=vk, dwFlags=flags))
+    event = INPUT(type=1, ki=KEYBDINPUT(wVk=vk, dwFlags=flags, dwExtraInfo=extra))
     assert user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT)) == 1
 
 
@@ -162,6 +162,24 @@ def main():
             tap(vk); pump(0.1)
         key(0xA5, up=True, extended=True); pump(wait)
 
+    def exposed_alt(name):
+        # OWN_INPUT bypasses the hook, just as a press before hook installation would.
+        # Always undo the press even when testing an older, broken executable.
+        own = 0x52465643
+        assert not user32.GetAsyncKeyState(0xA5) & 0x8000
+        try:
+            key(0xA5, extended=True, extra=own); time.sleep(0.1)
+            assert user32.GetAsyncKeyState(0xA5) & 0x8000
+            key(0xA5, up=True, extended=True); time.sleep(0.1)
+            check(name, not user32.GetAsyncKeyState(0xA5) & 0x8000)
+        finally:
+            if user32.GetAsyncKeyState(0xA5) & 0x8000:
+                key(0xA5, up=True, extended=True, extra=own); time.sleep(0.1)
+            # Discard WM_SYSKEYDOWN/UP in this test thread before Tk opens its system menu.
+            msg = wt.MSG()
+            while user32.PeekMessageW(ctypes.byref(msg), None, 0x104, 0x105, 1):
+                pass
+
     try:
         pump(1.5)  # frontend starts its core
         if not input_method(weasel=False):
@@ -190,6 +208,11 @@ def main():
         lines = log.read_text(encoding='utf-8').splitlines()
         check('escape cancels while recording', 'cancel\t3' in lines and not panel_visible(), repr(lines))
         check('escape kept from the application', entry.get() == '')
+
+        exposed_alt('unmatched right Alt release reaches Windows')
+        key(0xA5, extended=True); pump(0.6)
+        check('recording starts after unmatched release', panel_visible())
+        exposed_alt('right Alt release clears a leaked repeat while recording')
 
         frontend.kill(); frontend.wait()
         log.write_text('', encoding='utf-8')

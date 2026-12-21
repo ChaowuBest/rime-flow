@@ -117,7 +117,7 @@ struct App {
     deferred: Vec<(&'static str, u64, String)>,
     target: Option<Target>,
     last_focus: (HWND, i32, i32),
-    /// Keys whose press was kept from the application, so their release is kept too.
+    /// Presses we swallowed. Windows may still have seen a repeat during reentry.
     swallowed: Vec<u16>,
     /// Session id and text.
     commits: VecDeque<(u64, String)>,
@@ -157,7 +157,10 @@ impl App {
         } else if !down {
             if let Some(at) = self.swallowed.iter().position(|v| *v == vk) {
                 self.swallowed.swap_remove(at);
-                kept = true;
+                // The low-level hook runs before Windows updates its async state.
+                // If Windows saw a down (e.g. while with_app was busy), it needs
+                // this up even though we swallowed another down for the same key.
+                kept = unsafe { GetAsyncKeyState(i32::from(vk)) } >= 0;
             }
         }
         self.apply(actions);
@@ -452,7 +455,10 @@ impl App {
         match view.filter(|v| !v.candidates.is_empty()) {
             Some(view) => {
                 self.rime_shown = true;
-                self.queue_rime(window, rime::format(self.session.id, Op::Show, Some(&view), ""));
+                self.queue_rime(
+                    window,
+                    rime::format(self.session.id, Op::Show, Some(&view), ""),
+                );
                 if let Presenter::Probe {
                     since: since @ None,
                     ..
@@ -545,10 +551,9 @@ impl App {
     /// `above`: only the listening indicator, kept above the caret so it does not cover
     /// Weasel's window below it.
     fn draw_panel(&mut self, view: Option<View>, above: bool) {
-        let (Some(view), Some((anchor, caret))) = (
-            view,
-            self.target.as_ref().map(|t| (t.anchor, t.caret)),
-        ) else {
+        let (Some(view), Some((anchor, caret))) =
+            (view, self.target.as_ref().map(|t| (t.anchor, t.caret)))
+        else {
             self.items.clear();
             unsafe {
                 let _ = ShowWindow(self.popup, SW_HIDE);

@@ -48,7 +48,9 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 不需要管理员权限。安装器编译核心和前端，连同 sherpa-onnx 的 DLL 复制到 `%LOCALAPPDATA%\rime-flow\voice`，下载并校验模型到 `%LOCALAPPDATA%\rime-flow\voice-model`（已下载的压缩包用 `--model-archive` 复用），设为登录时启动并立即运行。核心加载模型约 10 秒，之后常驻约 400 MiB。`check` 检查安装状态，`uninstall` 移除程序和开机启动，加 `--remove-model` 同时删除模型。
 
-触发键、核心、模型、Rime 目录和录音目录在 `%APPDATA%\rime-flow\voice.ini` 里改，托盘菜单“设置…”直接打开它，改完从托盘退出再重新启动。右 Alt 在美式键盘上不承担其他功能；用 AltGr 输入符号的键盘布局应改成 `RCtrl`、`F13` 之类。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
+触发键、核心、模型、Rime 目录和录音目录在 `%APPDATA%\rime-flow\voice.ini` 里改，托盘菜单“设置…”直接打开它，改完从托盘退出再重新启动。需要用右 Alt 操作快捷键或用 AltGr 输入符号时，可以把触发键改成 `RCtrl`、`F13` 等。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
+
+如果 Windows 收到了右 Alt 的按下事件，却没收到松开事件，普通打字也会触发 Alt 快捷键。行云语音只拦截自己接管的按键对应的松开事件。即使录音期间有一次重复按下传给了 Windows，也会让 Windows 收到松开事件，同时结束录音。`voice/windows/tests/gui.py` 覆盖了漏掉首次按下和漏掉重复按下两种情况。
 
 `voice/windows/tests/gui.py` 用脚本化的核心在真实窗口里检查自绘候选窗和小狼毫候选框两条路径的上屏、逐词改、失焦作废、继续打字和 Esc 取消。它会抢占焦点、切换测试窗口的键盘语言并模拟按键约半分钟，运行期间不要操作电脑。`eval/voice_rime.py` 不开窗口，直接用小狼毫的 `rime.dll` 在用户目录的副本里检查 `lua/mixed_voice.lua`。
 
