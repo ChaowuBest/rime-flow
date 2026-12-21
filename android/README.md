@@ -4,7 +4,7 @@
 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 加一份小补丁构建，内置 Rime、
 万象词库和本项目的混输插件。包名 `io.github.yongzhaooo.rimeflow`，可以和 Trime 版、官方 Fcitx5 并存。
 
-语音离线识别，但模型不在 APK 里，见[语音](#语音)。暂停维护的 Trime 版见 [trime.md](trime.md)。
+语音离线识别，模型首次使用时自动下载，见[语音](#语音)。暂停维护的 Trime 版见 [trime.md](trime.md)。
 
 ## 改了什么
 
@@ -17,7 +17,10 @@
 - 键位参照讯飞输入法 26 键：副字符在字母上方，左下是“符”“123”，中文状态下 Shift 的位置是“分词”
   （长按输入一个大写字母），右下是“中/英”；
 - 滑出的符号和数字直接上屏，不会被 Rime 当成选词或翻页；
-- 工具栏常驻，去掉撤销和重做，加入表情和麦克风。
+- 工具栏常驻，去掉撤销和重做，加入表情和麦克风；
+- 默认主题 FlowLight / FlowDark 跟随系统深浅色，浅灰底、白色平面键，首选词用蓝色；
+- 键盘左下角有地球键，点按或长按都打开系统的输入法选择窗口，长按“符”也可以。导航栏较高（36 dp 以上）
+  或横屏时不显示地球键，因为原生 Android 会在那里画自己的切换键。
 
 内置的 Rime 配置在 [fcitx5/rime/](fcitx5/rime)。
 
@@ -25,8 +28,14 @@
 
 按住空格说话，松开上屏，上滑取消；也可以点工具栏的麦克风，说完停顿或点“结束”。密码框和隐私模式下不录音。
 
-App 启动后会建好 `files/voice-model` 目录，把 [voice/core](../voice/core) 用的模型文件放进去即可。
-目录必须由 App 自己创建，用 adb 建的目录 App 读不到：
+模型是 X-ASR 480 ms（Apache-2.0，共 169 MB），缺少时在 Wi-Fi 下自动下载，进度显示在键盘顶部和通知栏；用移动网络时
+先询问。中断后从断点继续。联网权限只用于下载模型，录音和文字不会上传。
+
+下载源是 ModelScope（3 个仓库）、Hugging Face 和 hf-mirror，都由第三方维护。App 先各取一小段测速，从最快的下载，
+失败或太慢就换下一个。hf-mirror 会把大文件转到 Hugging Face 的服务器，所以国内主要靠 ModelScope。每个文件的大小和
+SHA-256 写死在 `VoiceModel.kt` 里，校验不符就删掉换源。换模型或增减下载源都改这个文件。
+
+没有网络时也可以手动放入，文件名须与 `VoiceModel.kt` 一致。目录必须由 App 自己创建，用 adb 建的目录 App 读不到：
 
 ```bash
 adb push <模型目录>/. /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model/
@@ -54,6 +63,7 @@ BUILD_ABI=x86_64 android/fcitx5/build.sh   # 模拟器
 改补丁时，用 `build.sh --prepare` 得到源码树，在 `.work/f5a-src` 里改完后运行：
 
 ```bash
+git -C .work/f5a-src add -N app/src/main/java app/src/main/res
 git -C .work/f5a-src diff --ignore-submodules --binary > android/fcitx5/flow.patch
 ```
 
