@@ -1365,11 +1365,142 @@ index 0000000..75cdfcb
 +        } + added.map { (category, symbols) -> category to keys(symbols) }
 +    }
 +}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
+index 248fbb1..2d32d95 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
+@@ -6,7 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
+ 
+ import android.annotation.SuppressLint
+ import android.content.Context
++import android.view.View
+ import androidx.constraintlayout.widget.ConstraintLayout
++import androidx.recyclerview.widget.RecyclerView
+ import androidx.viewpager2.widget.ViewPager2
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.theme.Theme
+@@ -24,20 +26,11 @@ import splitties.views.dsl.core.view
+ import splitties.views.imageResource
+ 
+ @SuppressLint("ViewConstructor")
+-class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
++class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef, vertical: Boolean) :
+     ConstraintLayout(context) {
+ 
+-    class Keyboard(context: Context, theme: Theme, switchKey: KeyDef) : BaseKeyboard(
+-        context, theme, listOf(
+-            listOf(
+-                LayoutSwitchKey("ABC", TextKeyboard.Name),
+-                PunctuationKey(","),
+-                switchKey,
+-                SpaceKey(),
+-                PunctuationKey("."),
+-                ReturnKey()
+-            )
+-        )
++    class Keyboard(context: Context, theme: Theme, keys: List<KeyDef>) : BaseKeyboard(
++        context, theme, listOf(keys)
+     ) {
+ 
+         class PunctuationKey(val symbol: String) : KeyDef(
+@@ -59,29 +52,59 @@ class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
+         }
+     }
+ 
+-    val embeddedKeyboard = Keyboard(context, theme, switchKey)
++    val embeddedKeyboard = Keyboard(
++        context, theme,
++        if (vertical) listOf(
++            LayoutSwitchKey("ABC", TextKeyboard.Name),
++            switchKey,
++            SpaceKey(),
++            BackspaceKey(),
++            ReturnKey()
++        ) else listOf(
++            LayoutSwitchKey("ABC", TextKeyboard.Name),
++            Keyboard.PunctuationKey(","),
++            switchKey,
++            SpaceKey(),
++            Keyboard.PunctuationKey("."),
++            ReturnKey()
++        )
++    )
++
++    /** turns whole pages sideways; null when [list] is used */
++    val pager = if (vertical) null else view(::ViewPager2) { }
+ 
+-    val pager = view(::ViewPager2) { }
++    /** scrolls rows vertically; null when [pager] is used */
++    val list = if (vertical) view(::RecyclerView) { itemAnimator = null } else null
++
++    private val content: View = pager ?: list!!
++
++    /** whether a swipe moves the content; off while a popup keyboard follows the finger */
++    var scrollEnabled = true
++        set(value) {
++            field = value
++            pager?.isUserInputEnabled = value
++            list?.requestDisallowInterceptTouchEvent(!value)
++        }
+ 
+     val tabsUi = PickerTabsUi(context, theme)
+ 
+     val paginationUi = PickerPaginationUi(context, theme)
+ 
+     init {
+-        add(pager, lParams {
++        add(content, lParams {
+             topOfParent()
+             centerHorizontally()
+             above(embeddedKeyboard)
+         })
+         add(embeddedKeyboard, lParams {
+-            below(pager)
++            below(content)
+             centerHorizontally()
+             bottomOfParent()
+             matchConstraintPercentHeight = 0.25f
+         })
+-        add(paginationUi.root, lParams(matchConstraints, dp(2)) {
++        if (!vertical) add(paginationUi.root, lParams(matchConstraints, dp(2)) {
+             centerHorizontally()
+-            below(pager, dp(-1))
++            below(content, dp(-1))
+         })
+     }
+ }
+\ No newline at end of file
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
-index b1a0f3e..15abf9d 100644
+index b1a0f3e..25247e9 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPageUi.kt
-@@ -96,7 +96,7 @@ class PickerPageUi(
+@@ -59,16 +59,20 @@ class PickerPageUi(
+         val rowCount: Int,
+         val textSize: Float,
+         val autoScale: Boolean,
+-        val showBackspace: Boolean
++        val showBackspace: Boolean,
++        val rowHeightDp: Int = 0
+     ) {
+         // symbol: 10/10/8, backspace on bottom right
+         High(28, 10, 3, 19f, false, true),
+ 
+-        // emoji: 7/7/6, backspace on bottom right
+-        Medium(20, 7, 3, 23.7f, false, true),
++        // emoji: rows of 8 in one vertical list
++        Medium(8, 8, 1, 25f, false, false, rowHeightDp = 40),
+ 
+-        // emoticon: 4/4/4, no backspace
+-        Low(12, 4, 3, 19f, true, false)
++        // emoticon: rows of 4 in one vertical list
++        Low(4, 4, 1, 19f, true, false, rowHeightDp = 44);
++
++        /** pages are single rows that scroll vertically, instead of screens that turn sideways */
++        val vertical get() = rowHeightDp > 0
+     }
+ 
+     private val popupOnKeyPress by AppPrefs.getInstance().keyboard.popupOnKeyPress
+@@ -96,7 +100,7 @@ class PickerPageUi(
  
      private val backspaceAppearance = Appearance.Image(
          src = R.drawable.ic_baseline_backspace_24,
@@ -1378,6 +1509,102 @@ index b1a0f3e..15abf9d 100644
          border = if (bordered) Border.On else Border.Off,
          viewId = R.id.button_backspace
      )
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
+index 2966da4..4fccd95 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
+@@ -11,6 +11,7 @@ import org.fcitx.fcitx5.android.data.RecentlyUsed
+ import org.fcitx.fcitx5.android.data.theme.Theme
+ import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
+ import org.fcitx.fcitx5.android.input.popup.PopupActionListener
++import splitties.dimensions.dp
+ 
+ class PickerPagesAdapter(
+     val theme: Theme,
+@@ -25,17 +26,20 @@ class PickerPagesAdapter(
+ 
+     class ViewHolder(val ui: PickerPageUi) : RecyclerView.ViewHolder(ui.root)
+ 
++    /** two rows when rows scroll vertically, otherwise one screen */
++    private val recentPages = if (density.vertical) 0..1 else 0..0
++
+     /**
+      * list<`Category` to `[start, end]`>, starting with empty "RecentlyUsed" category
+      */
+     private val categories: MutableList<Pair<PickerData.Category, IntRange>> = mutableListOf(
+-        PickerData.RecentlyUsedCategory to IntRange(0, 0)
++        PickerData.RecentlyUsedCategory to recentPages
+     )
+ 
+     /**
+      * list<page of symbols>, starting with empty "RecentlyUsed" page
+      */
+-    private val pages: MutableList<List<String>> = mutableListOf(listOf())
++    private val pages: MutableList<List<String>> = recentPages.map { emptyList<String>() }.toMutableList()
+ 
+     private fun buildCategories(data: List<Pair<PickerData.Category, Array<String>>>) {
+         data.forEach { (cat, arr) ->
+@@ -53,10 +57,10 @@ class PickerPagesAdapter(
+     private fun rebuildCategories() {
+         categories.clear()
+         // empty "RecentlyUsed" category
+-        categories.add(PickerData.RecentlyUsedCategory to IntRange(0, 0))
++        categories.add(PickerData.RecentlyUsedCategory to recentPages)
+         pages.clear()
+         // empty "RecentlyUsed" page
+-        pages.add(emptyList())
++        recentPages.forEach { _ -> pages.add(emptyList()) }
+         buildCategories(rawData)
+     }
+ 
+@@ -69,10 +73,13 @@ class PickerPagesAdapter(
+             lastInvalidateKey = newKey
+             rebuildCategories()
+             notifyDataSetChanged()
++        } else if (density.vertical) {
++            // rows stay bound while the list is on screen, so that keys do not move under a finger
++            notifyItemRangeChanged(recentPages.first, recentPages.count())
+         }
+     }
+ 
+-    private val recentlyUsed = RecentlyUsed(recentlyUsedFileName, density.pageSize)
++    private val recentlyUsed = RecentlyUsed(recentlyUsedFileName, density.pageSize * recentPages.count())
+ 
+     fun insertRecent(text: String) {
+         if (text.length == 1 && text[0].code.let { it in Digit || it in FullWidthDigit }) return
+@@ -98,13 +105,20 @@ class PickerPagesAdapter(
+     override fun getItemCount() = pages.size
+ 
+     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
+-        return ViewHolder(PickerPageUi(parent.context, theme, density, bordered))
++        val ui = PickerPageUi(parent.context, theme, density, bordered)
++        if (density.vertical) {
++            ui.root.layoutParams = RecyclerView.LayoutParams(
++                RecyclerView.LayoutParams.MATCH_PARENT,
++                parent.context.dp(density.rowHeightDp)
++            )
++        }
++        return ViewHolder(ui)
+     }
+ 
+     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+-        if (position == 0) {
++        if (position in recentPages) {
+             // RecentlyUsed content should be displayed as-is, without popups
+-            holder.ui.setItems(recentlyUsed.items)
++            holder.ui.setItems(recentlyUsed.items.drop(position * density.pageSize))
+         } else {
+             holder.ui.setItems(pages[position], policy)
+         }
+@@ -112,7 +126,7 @@ class PickerPagesAdapter(
+ 
+     override fun onViewAttachedToWindow(holder: ViewHolder) {
+         holder.ui.keyActionListener = keyActionListener
+-        holder.ui.popupActionListener = if (holder.bindingAdapterPosition == 0) {
++        holder.ui.popupActionListener = if (holder.bindingAdapterPosition in recentPages) {
+             // prevent popup on RecentlyUsed page
+             null
+         } else {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
 index 957634b..1c4add5 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
@@ -1475,6 +1702,75 @@ index 957634b..1c4add5 100644
      }
  
      private fun onTabClick(tabUi: TabUi) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
+index 20ccfba..944054b 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
+@@ -5,6 +5,8 @@
+ package org.fcitx.fcitx5.android.input.picker
+ 
+ import androidx.core.content.ContextCompat
++import androidx.recyclerview.widget.LinearLayoutManager
++import androidx.recyclerview.widget.RecyclerView
+ import androidx.transition.Transition
+ import androidx.viewpager2.widget.ViewPager2
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
+@@ -90,11 +92,11 @@ class PickerWindow(
+                 }
+                 is PopupAction.ShowKeyboardAction -> {
+                     // prevent ViewPager from consuming swipe gesture when popup keyboard shown
+-                    pickerLayout.pager.isUserInputEnabled = false
++                    pickerLayout.scrollEnabled = false
+                 }
+                 is PopupAction.DismissAction -> {
+                     // restore ViewPager scrolling
+-                    pickerLayout.pager.isUserInputEnabled = true
++                    pickerLayout.scrollEnabled = true
+                 }
+                 else -> {}
+             }
+@@ -102,7 +104,7 @@ class PickerWindow(
+         }
+     }
+ 
+-    override fun onCreateView() = PickerLayout(context, theme, switchKey).apply {
++    override fun onCreateView() = PickerLayout(context, theme, switchKey, density.vertical).apply {
+         pickerLayout = this
+         val bordered = followKeyBorder && keyBorder
+         pickerPagesAdapter = PickerPagesAdapter(
+@@ -112,10 +114,30 @@ class PickerWindow(
+         tabsUi.apply {
+             setTabs(pickerPagesAdapter.getCategoryList())
+             setOnTabClickListener { i ->
+-                pager.setCurrentItem(pickerPagesAdapter.getRangeOfCategoryIndex(i).first, false)
++                val first = pickerPagesAdapter.getRangeOfCategoryIndex(i).first
++                pager?.setCurrentItem(first, false)
++                list?.apply {
++                    stopScroll()
++                    (layoutManager as LinearLayoutManager).scrollToPositionWithOffset(first, 0)
++                }
+             }
+         }
+-        pager.apply {
++        list?.apply {
++            val rows = LinearLayoutManager(context)
++            layoutManager = rows
++            adapter = pickerPagesAdapter
++            rows.scrollToPositionWithOffset(pickerPagesAdapter.getRangeOfCategoryIndex(1).first, 0)
++            tabsUi.activateTab(1)
++            addOnScrollListener(object : RecyclerView.OnScrollListener() {
++                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
++                    val top = rows.findFirstVisibleItemPosition()
++                    if (top == RecyclerView.NO_POSITION) return
++                    tabsUi.activateTab(pickerPagesAdapter.getCategoryIndexOfPage(top))
++                    if (dy != 0) popup.dismissAll()
++                }
++            })
++        }
++        pager?.apply {
+             adapter = pickerPagesAdapter
+             // show first symbol category by default, rather than recently used
+             val range = pickerPagesAdapter.getRangeOfCategoryIndex(1)
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
 index 61067dd..d075a44 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
@@ -1570,6 +1866,236 @@ index ac8fb7e..30aed19 100644
      //
      // Upper case Cyrillic
      //
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
+new file mode 100644
+index 0000000..1cc14db
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
+@@ -0,0 +1,67 @@
++/*
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ * SPDX-FileCopyrightText: Copyright 2026 Rime Flow Contributors
++ */
++package org.fcitx.fcitx5.android.input.status
++
++import android.content.Context
++import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.core.Action
++
++/**
++ * Plain names for the switches of the Wanxiang schema, which only bring their terse states
++ * ("提示关 → 提示开"), and the choice of the few that are worth a place on the first screen.
++ */
++object RimeOptions {
++
++    private val titles = mapOf(
++        "ascii_mode" to R.string.flow_option_ascii_mode,
++        "ascii_punct" to R.string.flow_option_ascii_punct,
++        "full_shape" to R.string.flow_option_full_shape,
++        "emoji" to R.string.flow_option_emoji,
++        "english_chinese" to R.string.flow_option_english_chinese,
++        "user_predict_off" to R.string.flow_option_user_predict_off,
++        "raw_input" to R.string.flow_option_raw_input,
++        "s2s" to R.string.flow_option_s2s,
++        "abbrev" to R.string.flow_option_abbrev,
++        "comment_off" to R.string.flow_option_comment_off,
++        "super_tips" to R.string.flow_option_super_tips,
++        "charset_filter" to R.string.flow_option_charset_filter,
++        "char_priority" to R.string.flow_option_char_priority,
++        "english" to R.string.flow_option_english,
++        "mixed_input_off" to R.string.flow_option_mixed_input_off,
++    )
++
++    private val common = listOf("s2s", "ascii_punct", "mixed_input_off")
++
++    private val states = mapOf(
++        "中标" to "中文", "英标" to "英文",
++        "通繁" to "繁体", "港繁" to "香港繁体", "臺繁" to "台湾繁体",
++        "大字集" to "显示", "小字集" to "隐藏",
++        "词组先" to "词组优先", "单字先" to "单字优先",
++        "原编码" to "不带声调"
++    )
++
++    /** "fcitx-rime-wanxiang-emoji" or "fcitx-rime-wanxiang-select-s2s" */
++    private fun optionOf(action: Action): String? =
++        action.name.takeIf { it.startsWith("fcitx-rime-") }?.substringAfterLast('-')
++
++    fun common(actions: Array<Action>): List<Action> =
++        common.mapNotNull { option -> actions.find { optionOf(it) == option } }
++
++    fun entry(context: Context, action: Action): StatusAreaEntry.Fcitx {
++        val title = titles[optionOf(action)]?.let(context::getString)
++            ?: return StatusAreaEntry.fromAction(action)
++        val state = action.shortText.substringBefore(" → ")
++        val on = state.endsWith('开') || state == "英译中"
++        val off = state.endsWith('关') || state == "关闭预测"
++        val value = when {
++            on -> context.getString(R.string.flow_option_on)
++            off -> context.getString(R.string.flow_option_off)
++            else -> states[state] ?: state
++        }
++        return StatusAreaEntry.Fcitx(
++            action, "$title\n$value", 0, on, if (on || off) title else value
++        )
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
+index 464cde9..cbff6e2 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
+@@ -12,7 +12,9 @@ sealed class StatusAreaEntry(
+     val label: String,
+     @DrawableRes
+     val icon: Int,
+-    val active: Boolean
++    val active: Boolean,
++    /** shown instead of an icon; the first character of [label] by default */
++    val iconText: String = label
+ ) {
+     class Android(label: String, icon: Int, val type: Type) :
+         StatusAreaEntry(label, icon, false) {
+@@ -20,12 +22,18 @@ sealed class StatusAreaEntry(
+             InputMethod,
+             ReloadConfig,
+             Keyboard,
+-            ThemeList
++            ThemeList,
++            AllOptions
+         }
+     }
+ 
+-    class Fcitx(val action: Action, label: String, icon: Int, active: Boolean) :
+-        StatusAreaEntry(label, icon, active)
++    class Fcitx(
++        val action: Action,
++        label: String,
++        icon: Int,
++        active: Boolean,
++        iconText: String = label
++    ) : StatusAreaEntry(label, icon, active, iconText)
+ 
+     companion object {
+         private fun drawableFromIconName(icon: String) = when (icon) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
+index 2c0bd71..36711e3 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntryUi.kt
+@@ -104,7 +104,7 @@ class StatusAreaEntryUi(override val ctx: Context, private val theme: Theme) : U
+         } else {
+             icon.visibility = View.GONE
+             textIcon.visibility = View.VISIBLE
+-            textIcon.text = getFirstCharacter(entry.label)
++            textIcon.text = getFirstCharacter(entry.iconText)
+             textIcon.setTextColor(contentColor)
+         }
+         bkgDrawable.paint.color =
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
+index 5e0c372..7f0f758 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
+@@ -26,6 +26,7 @@ import org.fcitx.fcitx5.android.input.dependency.fcitx
+ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+ import org.fcitx.fcitx5.android.input.dependency.theme
+ import org.fcitx.fcitx5.android.input.editorinfo.EditorInfoWindow
++import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.AllOptions
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.InputMethod
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.Keyboard
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ReloadConfig
+@@ -55,13 +56,31 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+ 
+     private val editorInfoInspector by AppPrefs.getInstance().internal.editorInfoInspector
+ 
+-    private val staticEntries by lazy {
++    private val commonEntries by lazy {
+         arrayOf(
+             StatusAreaEntry.Android(
+                 context.getString(R.string.theme),
+                 R.drawable.ic_baseline_palette_24,
+                 ThemeList
+             ),
++            StatusAreaEntry.Android(
++                context.getString(R.string.virtual_keyboard),
++                R.drawable.ic_baseline_keyboard_24,
++                Keyboard
++            )
++        )
++    }
++
++    private val allOptionsEntry by lazy {
++        StatusAreaEntry.Android(
++            context.getString(R.string.flow_all_options),
++            R.drawable.ic_baseline_more_horiz_24,
++            AllOptions
++        )
++    }
++
++    private val expertEntries by lazy {
++        arrayOf(
+             StatusAreaEntry.Android(
+                 context.getString(R.string.input_method_options),
+                 R.drawable.ic_baseline_language_24,
+@@ -71,15 +90,14 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+                 context.getString(R.string.reload_config),
+                 R.drawable.ic_baseline_sync_24,
+                 ReloadConfig
+-            ),
+-            StatusAreaEntry.Android(
+-                context.getString(R.string.virtual_keyboard),
+-                R.drawable.ic_baseline_keyboard_24,
+-                Keyboard
+             )
+         )
+     }
+ 
++    /** whether the rarely used options are shown, too; starts over with each visit */
++    private var showAll = false
++    private var actions: Array<Action> = emptyArray()
++
+     private fun activateAction(action: Action) {
+         fcitx.launchOnReady {
+             it.activateAction(action.id)
+@@ -152,6 +170,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+                         }
+                         Keyboard -> AppUtil.launchMainToKeyboard(context)
+                         ThemeList -> AppUtil.launchMainToThemeList(context)
++                        AllOptions -> {
++                            showAll = true
++                            updateEntries()
++                        }
+                     }
+                 }
+             }
+@@ -173,10 +195,18 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+     }
+ 
+     override fun onStatusAreaUpdate(actions: Array<Action>) {
+-        adapter.entries = arrayOf(
+-            *staticEntries,
+-            *Array(actions.size) { StatusAreaEntry.fromAction(actions[it]) }
+-        )
++        this.actions = actions
++        updateEntries()
++    }
++
++    private fun updateEntries() {
++        val common = RimeOptions.common(actions)
++        // other input methods bring only a few actions of their own; do not hide those
++        val rest = if (common.isEmpty() || showAll) actions.filter { it !in common } else emptyList()
++        val entries = commonEntries.toMutableList<StatusAreaEntry>()
++        (common + rest).mapTo(entries) { RimeOptions.entry(context, it) }
++        if (showAll) entries.addAll(expertEntries) else entries.add(allOptionsEntry)
++        adapter.entries = entries.toTypedArray()
+     }
+ 
+     override fun onCreateView() = view
+@@ -207,6 +237,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+     override fun onCreateBarExtension() = barExtension
+ 
+     override fun onAttached() {
++        showAll = false
+         fcitx.launchOnReady {
+             val data = it.statusArea()
+             service.lifecycleScope.launch {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
 new file mode 100644
 index 0000000..275a6ec
@@ -3176,7 +3702,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..7da4807 100644
+index 40ef2c9..422de7b 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -3205,7 +3731,7 @@ index 40ef2c9..7da4807 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
-@@ -321,4 +323,12 @@
+@@ -321,4 +323,30 @@
      <string name="keyboard_height_percent_base">键盘高度百分比</string>
      <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
      <string name="real_size">真实尺寸 (Display.getRealSize)</string>
@@ -3217,9 +3743,27 @@ index 40ef2c9..7da4807 100644
 +    <string name="flow_about_summary">基于 fcitx5-android 二次开发，非官方版本，遵循 GPL-3.0 许可证</string>
 +    <string name="flow_project_page">项目主页</string>
 +    <string name="flow_notice">行云输入法基于开源项目 fcitx5-android（小企鹅输入法安卓版）二次开发，不是其官方版本，遇到问题请不要反馈给原项目。\n\n感谢 fcitx5-android、Rime、万象拼音、sherpa-onnx、X-ASR 和所有开源贡献者。\n\n打字和语音识别都在手机上完成，输入内容不会上传。联网只用于下载语音模型（169 MB，移动网络下会先询问）。\n\n本应用遵循 GPL-3.0 许可证，源码、修改说明和反馈入口都在项目主页：\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">中英模式</string>
++    <string name="flow_option_ascii_punct">标点</string>
++    <string name="flow_option_full_shape">字符宽度</string>
++    <string name="flow_option_emoji">表情候选</string>
++    <string name="flow_option_english_chinese">中英翻译</string>
++    <string name="flow_option_user_predict_off">联想预测</string>
++    <string name="flow_option_raw_input">拼音显示</string>
++    <string name="flow_option_s2s">简体繁体</string>
++    <string name="flow_option_abbrev">简码</string>
++    <string name="flow_option_comment_off">候选注音</string>
++    <string name="flow_option_super_tips">快捷提示</string>
++    <string name="flow_option_charset_filter">生僻字</string>
++    <string name="flow_option_char_priority">候选顺序</string>
++    <string name="flow_option_english">英文候选</string>
++    <string name="flow_option_mixed_input_off">中英混输</string>
++    <string name="flow_all_options">全部功能</string>
++    <string name="flow_option_on">开</string>
++    <string name="flow_option_off">关</string>
  </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..c96198b 100644
+index fa9bc4e..fce5a85 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -3248,7 +3792,7 @@ index fa9bc4e..c96198b 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
-@@ -316,4 +318,12 @@
+@@ -316,4 +318,30 @@
      <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
      <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
      <string name="preferred_voice_input">首選語音輸入</string>
@@ -3260,6 +3804,24 @@ index fa9bc4e..c96198b 100644
 +    <string name="flow_about_summary">基於 fcitx5-android 二次開發，非官方版本，遵循 GPL-3.0 授權</string>
 +    <string name="flow_project_page">專案首頁</string>
 +    <string name="flow_notice">行雲輸入法基於開源專案 fcitx5-android（小企鵝輸入法安卓版）二次開發，不是其官方版本，遇到問題請不要回報給原專案。\n\n感謝 fcitx5-android、Rime、萬象拼音、sherpa-onnx、X-ASR 和所有開源貢獻者。\n\n打字和語音辨識都在手機上完成，輸入內容不會上傳。連網只用於下載語音模型（169 MB，行動網路下會先詢問）。\n\n本應用遵循 GPL-3.0 授權，原始碼、修改說明和回報入口都在專案首頁：\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">中英模式</string>
++    <string name="flow_option_ascii_punct">標點</string>
++    <string name="flow_option_full_shape">字元寬度</string>
++    <string name="flow_option_emoji">表情候選</string>
++    <string name="flow_option_english_chinese">中英翻譯</string>
++    <string name="flow_option_user_predict_off">聯想預測</string>
++    <string name="flow_option_raw_input">拼音顯示</string>
++    <string name="flow_option_s2s">簡體繁體</string>
++    <string name="flow_option_abbrev">簡碼</string>
++    <string name="flow_option_comment_off">候選注音</string>
++    <string name="flow_option_super_tips">快捷提示</string>
++    <string name="flow_option_charset_filter">生僻字</string>
++    <string name="flow_option_char_priority">候選順序</string>
++    <string name="flow_option_english">英文候選</string>
++    <string name="flow_option_mixed_input_off">中英混輸</string>
++    <string name="flow_all_options">全部功能</string>
++    <string name="flow_option_on">開</string>
++    <string name="flow_option_off">關</string>
  </resources>
 diff --git a/app/src/main/res/values/keyboard_26_ids.xml b/app/src/main/res/values/keyboard_26_ids.xml
 index e296d9f..919ee93 100644
@@ -3274,7 +3836,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..9b195fe 100644
+index fe1fd3a..2043942 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -3303,7 +3865,7 @@ index fe1fd3a..9b195fe 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
-@@ -321,4 +323,12 @@
+@@ -321,4 +323,30 @@
      <string name="keyboard_height_percent_base">Keyboard height percent base</string>
      <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
      <string name="real_size">Real size (Display.getRealSize)</string>
@@ -3315,6 +3877,24 @@ index fe1fd3a..9b195fe 100644
 +    <string name="flow_about_summary">A modified, unofficial build of fcitx5-android, licensed under GPL-3.0</string>
 +    <string name="flow_project_page">Project page</string>
 +    <string name="flow_notice">Rime Flow (行云输入法) is a modified version of the open source project fcitx5-android. It is not an official build, so please do not report its problems there.\n\nThanks to fcitx5-android, Rime, Wanxiang, sherpa-onnx, X-ASR and every open source contributor.\n\nTyping and speech recognition run on this device and your input is never uploaded. The network is used only to download the speech model (169 MB; you are asked first on mobile data).\n\nLicensed under GPL-3.0. Source code, the list of changes and feedback:\nhttps://github.com/Yongzhaooo/rime-flow</string>
++    <string name="flow_option_ascii_mode">Language</string>
++    <string name="flow_option_ascii_punct">Punctuation</string>
++    <string name="flow_option_full_shape">Width</string>
++    <string name="flow_option_emoji">Emoji candidates</string>
++    <string name="flow_option_english_chinese">Translation</string>
++    <string name="flow_option_user_predict_off">Prediction</string>
++    <string name="flow_option_raw_input">Pinyin display</string>
++    <string name="flow_option_s2s">Script</string>
++    <string name="flow_option_abbrev">Short codes</string>
++    <string name="flow_option_comment_off">Candidate pinyin</string>
++    <string name="flow_option_super_tips">Tips</string>
++    <string name="flow_option_charset_filter">Rare characters</string>
++    <string name="flow_option_char_priority">Order</string>
++    <string name="flow_option_english">English candidates</string>
++    <string name="flow_option_mixed_input_off">Mixed input</string>
++    <string name="flow_all_options">All options</string>
++    <string name="flow_option_on">On</string>
++    <string name="flow_option_off">Off</string>
  </resources>
 diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
 index 51ae91d..533bbda 100644
