@@ -1,0 +1,37 @@
+# Wanxiang needs this dictionary to exist. librime 1.12 can crash while building a table with only
+# one or two entries, so it holds everyday words that already rank first.
+---
+name: custom_phrase
+version: "1"
+sort: by_weight
+...
+你好	ni hao	1
+谢谢	xie xie	1
+我们	wo men	1
+今天	jin tian	1
+明天	ming tian	1
+昨天	zuo tian	1
+现在	xian zai	1
+时间	shi jian	1
+朋友	peng you	1
+手机	shou ji	1
+电脑	dian nao	1
+输入	shu ru	1
+中文	zhong wen	1
+英文	ying wen	1
+可以	ke yi	1
+没有	mei you	1
+什么	shen me	1
+怎么	zen me	1
+知道	zhi dao	1
+觉得	jue de	1
+喜欢	xi huan	1
+工作	gong zuo	1
+学习	xue xi	1
+问题	wen ti	1
+老师	lao shi	1
+学生	xue sheng	1
+公司	gong si	1
+城市	cheng shi	1
+天气	tian qi	1
+吃饭	chi fan	1

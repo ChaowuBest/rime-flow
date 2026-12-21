@@ -79,7 +79,9 @@ cp -r "$CACHE/data/wanxiang-src/." "$DATA/"
 rm -f "$DATA"/*_t9*.yaml "$DATA/custom_phrase.txt"
 cp "$CACHE/words/english.tsv" "$CACHE/words/pinyin.tsv" "$DATA/mixed-input/"
 cp "$ROOT"/lua/mixed_{split,hooks,recent,emoji,revise_menu}.lua "$DATA/lua/"
-cp "$ROOT/data/mixed_birds.dict.yaml" "$HERE"/rime/*.yaml "$DATA/"
+# named one by one: a missing file must stop the build, not fall back to Wanxiang's own copy
+cp "$ROOT/data/mixed_birds.dict.yaml" \
+  "$HERE"/rime/{default.custom,wanxiang.custom,custom_phrase.dict}.yaml "$DATA/"
 
 export BUILD_VERSION_CODE=${BUILD_VERSION_CODE:-$(git -C "$ROOT" rev-list --count HEAD)}
 if [[ -z ${BUILD_VERSION_NAME:-} ]]; then
