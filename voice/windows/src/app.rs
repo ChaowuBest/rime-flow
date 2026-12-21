@@ -166,6 +166,10 @@ impl App {
         }
         let moved = if event == EVENT_SYSTEM_FOREGROUND {
             hwnd != target.foreground
+        } else if unsafe { GetAncestor(hwnd, GA_ROOT) } != target.foreground {
+            // Chromium raises focus events in windows that are not in front; only the
+            // foreground event moves the keyboard to another window.
+            false
         } else {
             match target.object {
                 Some(exact) => (hwnd, object, child) != exact,

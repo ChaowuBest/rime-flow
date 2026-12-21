@@ -74,7 +74,10 @@ def main():
     frontend = subprocess.Popen([str(EXE)], env=dict(os.environ, APPDATA=str(appdata)))
     root = tk.Tk(); root.title('rfv-gui'); root.geometry('500x120+200+200')
     entry = tk.Entry(root, font=('Segoe UI', 14)); entry.pack(fill='x', padx=10, pady=10)
-    other = tk.Entry(root); other.pack(fill='x', padx=10)
+    # Tk moves focus between its entries without telling Windows, so the second field lives in
+    # a window of its own: that move is one every application reports.
+    other_window = tk.Toplevel(root); other_window.geometry('300x60+200+380')
+    other = tk.Entry(other_window); other.pack(fill='x', padx=10, pady=10)
     failures = []
 
     def pump(seconds):
@@ -83,7 +86,8 @@ def main():
             root.update(); time.sleep(0.02)
 
     def focus(widget):
-        root.lift(); root.attributes('-topmost', True); root.focus_force(); widget.focus_set(); pump(0.4)
+        window = widget.winfo_toplevel()
+        window.lift(); window.attributes('-topmost', True); window.focus_force(); widget.focus_set(); pump(0.4)
 
     def check(name, ok, detail=''):
         print(('PASS ' if ok else 'FAIL ') + name + (f'  {detail}' if detail and not ok else ''))
@@ -103,7 +107,7 @@ def main():
 
         entry.delete(0, 'end'); focus(entry)
         key(0xA5, extended=True); pump(0.3); key(0xA5, up=True, extended=True); pump(0.8)
-        focus(other)  # focus moves inside the same window
+        focus(other)  # focus moves to another window
         tap(0x20); pump(0.4)
         check('focus change drops the candidate', entry.get() == '' and other.get() == ' ',
               repr((entry.get(), other.get())))
