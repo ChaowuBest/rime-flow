@@ -88,15 +88,16 @@ python3 -B examples/benchmark.py
 
 ## 功能与边界
 
+- **整句优选**：Rime 1.17 起，8.4 MB 的本地模型从多个整句里挑最通顺的一句，并修正打错的键。测试中整句首选正确率从约 62% 升到约 73%，见[选型与测量](docs/sentence-model.md)。
 - **整句改词**：默认按 `Ctrl+R` 进入改词；方向键按词移动、近期学习、局部重切和跨词候选都是可选项，见[局部改词](docs/revision.md)和[方向键与近期学习](docs/r4-edit.md)、[近期学习](docs/r4-learn.md)。
 - **个人词表**：`terms.tsv` 每行是显示词、显式小写输入代码和权重。安装 `--terms examples/terms.tsv` 即启用；`C++`、`Claude Code`、`VS Code` 等扩展显示名保留原样，中文词会生成 `mixed_terms` 词典包。详见[个人词表](docs/setup.md#本地个性化)。
 - **离线语音**：[Android](android/README.md) 支持按住说话和点麦克风自动停录；[Linux Fcitx5 实验版](voice/README.md)和 [Windows 实验版](voice/README.md#windows-实验版)按住右 Alt 说话，松开后需确认。各端共用识别和清洗逻辑，交互不同。
-- **限制**：自动混输处理 64 个以内小写字母，中间有标点、数字或双拼时不介入；英文词本身也是合法拼音时可能判错，例如 `womenyongrustzhongxiele`；拼音错键修正默认关闭。详见[验证记录](docs/verification.md)。
+- **限制**：自动混输处理 64 个以内小写字母，中间有标点、数字或双拼时不介入；英文词本身也是合法拼音时可能判错，例如 `womenyongrustzhongxiele`；拼音错键修正对打错一个键的整句约能修对四成，多处打错时更难。详见[验证记录](docs/verification.md)。
 
 ## 文档
 
-[构建与安装](docs/setup.md) · [产品与状态](docs/overview.md) · [当前进度](docs/wayfinder.md) · [架构](docs/architecture.md) · [局部改词](docs/revision.md) · [语音输入](voice/README.md) · [路线图](ROADMAP.md) · [问题反馈](https://github.com/Yongzhaooo/rime-flow/issues)
+[构建与安装](docs/setup.md) · [产品与状态](docs/overview.md) · [当前进度](docs/wayfinder.md) · [架构](docs/architecture.md) · [局部改词](docs/revision.md) · [整句模型](docs/sentence-model.md) · [语音输入](voice/README.md) · [路线图](ROADMAP.md) · [问题反馈](https://github.com/Yongzhaooo/rime-flow/issues)
 
 ## 许可与来源
 
-项目代码按 [GPL-3.0-or-later](LICENSE) 分发。构建数据来自 [rime-wanxiang](https://github.com/amzxyz/rime-wanxiang) v18.4.0（CC BY 4.0）和 [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) 的 software-terms 列表（MIT）；测试语料来源和许可见[验证记录](docs/verification.md)。仓库不包含第三方词库、用户数据、上游二进制或模型，分发编译产物时须自行核对依赖许可和数据授权。
+项目代码按 [GPL-3.0-or-later](LICENSE) 分发。构建数据来自 [rime-wanxiang](https://github.com/amzxyz/rime-wanxiang) v18.4.0（CC BY 4.0）和 [cspell-dicts](https://github.com/streetsidesoftware/cspell-dicts) 的 software-terms 列表（MIT）；整句模型来自 [chinese-ime-lm](https://github.com/metasequoiaime/chinese-ime-lm)（Apache-2.0）；测试语料来源和许可见[验证记录](docs/verification.md)。仓库不包含第三方词库、用户数据、上游二进制或模型，分发编译产物时须自行核对依赖许可和数据授权。

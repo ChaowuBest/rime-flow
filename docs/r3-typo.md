@@ -1,5 +1,7 @@
 # R3 中文错键：漏键与合法音节误按的实验开关
 
+> 2026-12-21 起，安装器和 APK 用 `data/segment.params` 打开其中一组参数，见[整句模型](sentence-model.md)。下文的“默认关闭”指没有这个文件时的行为。
+
 本页说明 `src/segment.rs` 里 R3 新增的实验开关。开关都写在 `mixed-input/segment.params`，默认关闭，
 不写参数时输出和改前逐行相同（`cargo test` 中 `r3_switches_are_inert_by_default`）。所有开关都要先用
 `zh_typo>0` 打开中文错键路径才会生效；`zh_typo=0` 时连目标拼音表和删除索引都不建。
