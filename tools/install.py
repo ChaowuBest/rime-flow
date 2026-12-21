@@ -37,7 +37,7 @@ LINES = {
     'engine/filters/@next': 'lua_filter@*mixed_hooks*F',
     # Recent explicit choices (lua/mixed_recent.lua); passes candidates through unless enabled.
     'engine/filters/+': '[lua_filter@*mixed_hooks*R, lua_filter@*mixed_hooks*E]',
-    'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
+    'switches/@next': '{name: mixed_input_off, states: [中英混输开, 中英混输关]}',
     # Wanxiang flips its display switches with Ctrl+A, S, E, T and G while candidates are shown,
     # which is easily hit when meaning "select all" or "save". The later binding wins; the option
     # it names does not exist, the way Wanxiang itself disables Ctrl+K. The switches stay in the menu.

@@ -95,7 +95,7 @@ python -B tools/install.py check <Rime 用户目录>
 
 卸载移除标记块及内容未改动的插件文件，保留修改过的词表和学习记录。遇到文件占用时，退出小狼毫后重试。只想关闭改词或长句优化，可在方案补丁中分别设置 `mixed_input/revise: false` 或 `mixed_input/defer: false`。
 
-方案菜单里的“混输关”和万象自带的“英文关”都会停用混输候选。若要跨重启记住选择，在方案补丁里设 `mixed_input/remember: true`，插件只把英文词和正负计数写入 `mixed-input/learned.tsv`。
+方案菜单里的“中英混输关”和万象自带的“英文关”都会停用混输候选。若要跨重启记住选择，在方案补丁里设 `mixed_input/remember: true`，插件只把英文词和正负计数写入 `mixed-input/learned.tsv`。
 
 如果万象记住了一次误选的整句中文，再打相同的字母，高亮那条误选的中文，确认要让万象忘记它再按 **Ctrl+Delete**。此操作会修改万象用户词典，插件的撤销功能无法恢复它。验证条件见[学习实验](../eval/r3_personal_README.md)。
 
