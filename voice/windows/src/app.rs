@@ -1,6 +1,10 @@
 //! Windows integration: key hook, focus tracking, core process, candidate window, tray icon.
 //! Everything runs on the UI thread except the reader of the core's output.
+//!
+//! Where Weasel is the input method, a session shows in Weasel's own candidate window through
+//! `lua/mixed_voice.lua` (see `rime.rs`); elsewhere this program draws its own.
 use crate::config::{self, Config};
+use crate::rime::{self, Op};
 use crate::session::{Action, Key, Session, State};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -9,6 +13,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -26,6 +31,11 @@ const WM_CORE_LINE: u32 = WM_APP + 2;
 const WM_CORE_EXIT: u32 = WM_APP + 3;
 const WM_COMMIT: u32 = WM_APP + 4;
 const WM_TRAY: u32 = WM_APP + 5;
+/// Press F24 in the focused window, so Rime reads the view file.
+const WM_REFRESH: u32 = WM_APP + 6;
+const TIMER_ACK: usize = 1;
+/// How long Rime may take to show the first view before this program draws its own window.
+const ACK_LIMIT: Duration = Duration::from_millis(600);
 const MENU_SETTINGS: usize = 1;
 const MENU_EXIT: usize = 2;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -65,6 +75,21 @@ struct Target {
     caret: bool,
 }
 
+/// Who draws the current session.
+#[derive(Clone, Copy)]
+enum Presenter {
+    /// Shown through Rime in `window`; the frontend's own window takes over unless Rime
+    /// acknowledges the first view in time.
+    Probe {
+        window: HWND,
+        since: Option<Instant>,
+    },
+    Rime {
+        window: HWND,
+    },
+    Panel,
+}
+
 struct Item {
     rect: RECT,
     /// Room between the highlight and the text.
@@ -87,7 +112,13 @@ struct App {
     last_focus: (HWND, i32, i32),
     /// Keys whose press was kept from the application, so their release is kept too.
     swallowed: Vec<u16>,
-    commits: VecDeque<String>,
+    /// Session id and text.
+    commits: VecDeque<(u64, String)>,
+    presenter: Presenter,
+    /// Where the view for Rime goes; `None` when %LOCALAPPDATA% is unknown.
+    rime_dir: Option<PathBuf>,
+    /// The new session replaces one that may still show in Weasel's window.
+    replacing: bool,
     window: HWND,
     popup: HWND,
     uia: Option<IUIAutomation>,
@@ -98,6 +129,7 @@ struct App {
 impl App {
     fn key(&mut self, vk: u16, down: bool) -> bool {
         let key = classify(vk, self.config.trigger);
+        self.replacing = self.session.state() != State::Idle;
         let (mut kept, actions) = self.session.key(key, down);
         if down && kept && !self.swallowed.contains(&vk) {
             self.swallowed.push(vk);
@@ -118,6 +150,13 @@ impl App {
                     self.listening = true;
                     self.deferred.clear();
                     self.target = capture_target(self.last_focus);
+                    self.presenter = match (&self.target, &self.rime_dir) {
+                        (Some(target), Some(_)) => Presenter::Probe {
+                            window: target.foreground,
+                            since: None,
+                        },
+                        _ => Presenter::Panel,
+                    };
                     post(self.window, WM_LISTEN, 0, 0);
                 }
                 Action::Send(verb, id, text) if self.listening => {
@@ -125,7 +164,7 @@ impl App {
                 }
                 Action::Send(verb, id, text) => self.send(verb, id, &text),
                 Action::Commit(text) => {
-                    self.commits.push_back(text);
+                    self.commits.push_back((self.session.id, text));
                     post(self.window, WM_COMMIT, 0, 0);
                 }
                 Action::Draw => self.draw(),
@@ -139,7 +178,9 @@ impl App {
         if !matches!(self.session.state(), State::Recording | State::Recognizing) {
             return; // cancelled before it began: the core never heard of it
         }
-        if self.target.is_none() || weasel_composing() || self.focused_is_password() {
+        // Weasel's window may still show the session this one replaces.
+        let composing = !self.replacing && weasel_composing();
+        if self.target.is_none() || composing || self.focused_is_password() {
             self.session.clear();
             self.target = None;
             return self.draw();
@@ -185,7 +226,7 @@ impl App {
     }
 
     fn commit(&mut self) {
-        let Some(text) = self.commits.pop_front() else {
+        let Some((id, text)) = self.commits.pop_front() else {
             return;
         };
         let target = self.target.take();
@@ -193,6 +234,11 @@ impl App {
         // since; this guards against a window that closed on its own.
         if target.is_none_or(|t| unsafe { GetForegroundWindow() } != t.foreground) {
             return;
+        }
+        self.settle(true);
+        if let Presenter::Rime { window } = self.presenter {
+            // Through Rime, so the text replaces the composition Weasel shows.
+            return self.to_rime(window, &rime::format(id, Op::Commit, None, &text));
         }
         let inputs: Vec<INPUT> = text
             .encode_utf16()
@@ -339,9 +385,72 @@ impl App {
         }
     }
 
-    // ---- candidate window ----
+    // ---- Weasel's candidate window ----
 
     fn draw(&mut self) {
+        let window = match self.presenter {
+            Presenter::Panel => return self.draw_panel(),
+            Presenter::Probe { window, .. } | Presenter::Rime { window } => window,
+        };
+        let view = self.session.view();
+        if view.is_none() && !self.commits.is_empty() {
+            return; // the commit ends what Rime shows
+        }
+        let op = if view.is_some() { Op::Show } else { Op::Clear };
+        self.to_rime(
+            window,
+            &rime::format(self.session.id, op, view.as_ref(), ""),
+        );
+        if let (
+            Some(_),
+            Presenter::Probe {
+                since: since @ None,
+                ..
+            },
+        ) = (&view, &mut self.presenter)
+        {
+            *since = Some(Instant::now());
+            unsafe { SetTimer(Some(self.window), TIMER_ACK, 50, None) };
+        }
+    }
+
+    /// Writes the view and has F24 pressed, unless the session's window lost the focus: then
+    /// the key would land somewhere else, and Rime there has nothing of this session.
+    fn to_rime(&self, window: HWND, contents: &str) {
+        let Some(dir) = &self.rime_dir else { return };
+        if unsafe { GetForegroundWindow() } != window || rime::write(dir, contents).is_err() {
+            return;
+        }
+        post(self.window, WM_REFRESH, 0, 0);
+    }
+
+    /// Decides a pending probe once Rime acknowledged the view or took too long, or `now`.
+    fn settle(&mut self, now: bool) {
+        let Presenter::Probe { window, since } = self.presenter else {
+            return;
+        };
+        let acknowledged = self
+            .rime_dir
+            .as_deref()
+            .is_some_and(|dir| rime::acknowledged(dir, self.session.id));
+        if acknowledged {
+            self.presenter = Presenter::Rime { window };
+        } else if !now && since.is_none_or(|since| since.elapsed() < ACK_LIMIT) {
+            return;
+        } else {
+            // Weasel is not the input method there. Take back anything it shows late.
+            self.to_rime(window, &rime::format(self.session.id, Op::Clear, None, ""));
+            self.presenter = Presenter::Panel;
+            self.draw_panel();
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.window), TIMER_ACK);
+        }
+    }
+
+    // ---- own candidate window ----
+
+    fn draw_panel(&mut self) {
         let (Some(view), Some((anchor, caret))) = (
             self.session.view(),
             self.target.as_ref().map(|t| (t.anchor, t.caret)),
@@ -710,6 +819,24 @@ unsafe extern "system" fn window_proc(
         WM_COMMIT => {
             with_app(App::commit);
         }
+        WM_REFRESH => {
+            let inputs = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: VK_F24,
+                        wScan: 0,
+                        dwFlags: flags,
+                        time: 0,
+                        dwExtraInfo: OWN_INPUT,
+                    },
+                },
+            });
+            SendInput(&inputs, size_of::<INPUT>() as i32);
+        }
+        WM_TIMER if wparam.0 == TIMER_ACK => {
+            with_app(|app| app.settle(false));
+        }
         WM_TRAY if matches!((lparam.0 & 0xFFFF) as u32, WM_RBUTTONUP | WM_CONTEXTMENU) => {
             tray_menu(window)
         }
@@ -916,6 +1043,9 @@ pub fn run() {
                 last_focus: (HWND::default(), 0, 0),
                 swallowed: Vec::new(),
                 commits: VecDeque::new(),
+                presenter: Presenter::Panel,
+                rime_dir: rime::dir().inspect(|dir| rime::forget(dir)),
+                replacing: false,
                 window,
                 popup,
                 uia: None,

@@ -138,7 +138,7 @@ impl Session {
             let text = self.sentence(false);
             actions.push(Action::Send("accept", self.id, text.clone()));
             self.clear();
-            actions.extend([Action::Draw, Action::Commit(text)]);
+            actions.extend([Action::Commit(text), Action::Draw]);
             return (true, actions);
         }
         if confirming && !self.editable() && harmless(key) {
@@ -369,10 +369,7 @@ mod tests {
         assert_eq!(s.message("final\t1\t帮我 check 一下"), vec![Action::Draw]);
         let (kept, actions) = s.key(Key::Space, true);
         assert!(kept);
-        assert_eq!(
-            actions.last(),
-            Some(&Action::Commit("帮我 check 一下".into()))
-        );
+        assert!(actions.contains(&Action::Commit("帮我 check 一下".into())));
         assert_eq!(s.state(), State::Idle);
     }
 
@@ -424,7 +421,7 @@ mod tests {
         assert_eq!(s.key(Key::Left, true), (true, vec![]));
         assert_eq!(s.view().unwrap().candidates, vec![long.to_string()]);
         let (_, actions) = s.key(Key::Digit(1), true);
-        assert_eq!(actions.last(), Some(&Action::Commit(long.into())));
+        assert!(actions.contains(&Action::Commit(long.into())));
     }
 
     #[test]

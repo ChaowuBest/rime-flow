@@ -36,7 +36,7 @@ make -C fcitx5 install
 
 ## Windows 实验版
 
-Windows 上语音是小狼毫旁边的托盘程序，操作与上表相同：按住右 Alt 说话，松开出候选，空格、回车或 1 上屏，方向键逐词改，Esc 取消。切换窗口或输入框时候选作废；小狼毫正在显示拼音候选时按触发键不起作用；UI 自动化报告为密码框的输入框不录音。候选窗跟随系统光标，浏览器、终端这类不提供系统光标的程序里显示在窗口下方。
+Windows 上语音是小狼毫旁边的托盘程序，操作与上表相同：按住右 Alt 说话，松开出候选，空格、回车或 1 上屏，方向键逐词改，Esc 取消。切换窗口或输入框时候选作废；小狼毫正在显示拼音候选时按触发键不起作用；UI 自动化报告为密码框的输入框不录音。当前窗口用的是小狼毫时，识别结果、逐词改选都显示在小狼毫自己的候选框里，确认后由小狼毫上屏；这需要混输插件里的 `lua/mixed_voice.lua`（随 `tools/install.py` 安装）。其他输入法或英文键盘下改用语音自己的候选窗，它跟随系统光标，浏览器、终端这类不提供系统光标的程序里显示在窗口下方。
 
 需要 Python 3、Rust，以及 MSVC 生成工具或 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)。不装 Visual Studio 时用 llvm-mingw 和 gnullvm 工具链，并把 llvm-mingw 的 `bin` 放进 `PATH`：
 
@@ -50,7 +50,7 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 触发键、核心、模型、Rime 目录和录音目录在 `%APPDATA%\rime-flow\voice.ini` 里改，托盘菜单“设置…”直接打开它，改完从托盘退出再重新启动。右 Alt 在美式键盘上不承担其他功能；用 AltGr 输入符号的键盘布局应改成 `RCtrl`、`F13` 之类。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
 
-`voice/windows/tests/gui.py` 用脚本化的核心在真实窗口里检查上屏、失焦作废和 Esc 取消。它会抢占焦点并模拟按键约十秒，运行期间不要操作键盘。
+`voice/windows/tests/gui.py` 用脚本化的核心在真实窗口里检查自绘候选窗和小狼毫候选框两条路径的上屏、逐词改、失焦作废、继续打字和 Esc 取消。它会抢占焦点、切换测试窗口的键盘语言并模拟按键约半分钟，运行期间不要操作电脑。`eval/voice_rime.py` 不开窗口，直接用小狼毫的 `rime.dll` 在用户目录的副本里检查 `lua/mixed_voice.lua`。
 
 ## 词库
 
