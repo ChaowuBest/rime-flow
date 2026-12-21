@@ -27,6 +27,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 NATIVE = 'librime_mixed_input.so' if sys.platform == 'linux' else 'rime_mixed_input.dll'
 CUSTOM = 'wanxiang.custom.yaml'
 BEGIN, END = '  # >>> rime-mixed-input\n', '  # <<< rime-mixed-input\n'
+KEYS = 'key_binder/bindings/+'
 LINES = {
     # First processor, so that the revision keys are seen before Wanxiang's own bindings.
     'engine/processors/@before 0': 'lua_processor@*mixed_hooks*P',
@@ -37,6 +38,12 @@ LINES = {
     # Recent explicit choices (lua/mixed_recent.lua); passes candidates through unless enabled.
     'engine/filters/+': '[lua_filter@*mixed_hooks*R, lua_filter@*mixed_hooks*E]',
     'switches/@next': '{name: mixed_input_off, states: [混输开, 混输关]}',
+    # Wanxiang flips its display switches with Ctrl+A, S, E, T and G while candidates are shown,
+    # which is easily hit when meaning "select all" or "save". The later binding wins; the option
+    # it names does not exist, the way Wanxiang itself disables Ctrl+K. The switches stay in the menu.
+    KEYS: '[' + ', '.join(
+        f'{{when: {when}, accept: Control+{key}, toggle: xxxxx}}'
+        for when, keys in (('has_menu', 'asetg'), ('composing', 'g')) for key in keys) + ']',
 }
 PACK_LINE = {'translator/packs/@next': NAME}
 MANIFEST = 'mixed-input/installed.tsv'
@@ -76,6 +83,9 @@ def add_block(text, lines):
     if first in lines and present(first):
         lines = dict(lines)
         lines['engine/processors/@before 1'] = lines.pop(first)
+    # Someone who adds bindings of their own decides about these keys, too.
+    if KEYS in lines and present(KEYS):
+        lines = {k: v for k, v in lines.items() if k != KEYS}
     taken = [key for key in lines if present(key)]
     if top != ['patch:'] or (body and min(map(len, body)) != 2) or '\t' in text or taken:
         raise SystemExit(f'{CUSTOM} has a layout or keys this script cannot extend safely {taken or ""}; '

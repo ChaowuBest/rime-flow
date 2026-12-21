@@ -130,6 +130,14 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.quiet(tool.uninstall, self.user), 0)
         self.assertEqual((self.user / name).read_bytes(), b'mine')
 
+    def test_shortcuts_are_off_unless_the_user_binds_keys(self):
+        self.assertIn(f'  {tool.KEYS}: [{{when: has_menu, accept: Control+a, toggle: xxxxx}}',
+                      tool.add_block('', tool.LINES))
+        own = 'patch:\n  key_binder/bindings/+:\n    - {when: has_menu, accept: Control+a, toggle: tone_hint}\n'
+        text = tool.add_block(own, tool.LINES)
+        self.assertEqual(text.count(tool.KEYS), 1)
+        self.assertTrue(text.startswith(own))
+
     def test_later_edits_survive_uninstall(self):
         (self.user / tool.CUSTOM).write_bytes(BUSY.encode())
         self.quiet(tool.install, self.user)
