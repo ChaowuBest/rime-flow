@@ -83,7 +83,7 @@ arm64 包在 x86 模拟器里加载语音库会崩溃（转译环境的问题）
 
 推送到 `main` 且改到相关文件时，[GitHub Actions](../.github/workflows/android-apk.yml) 自动构建并上传
 `rime-flow-android-arm64`；推送 `v*` 标签时，由 [release.yml](../.github/workflows/release.yml) 附到 Release。版本号取提交数，新包可以直接覆盖旧包。
-正式签名密钥只在 GitHub Secrets 里。本地包用别的密钥签名，只适合试用，换成 CI 包时要先卸载。
+正式签名密钥存在 GitHub Secrets 里，维护者另有离线备份；应用标识和这把密钥不变，新版就能直接覆盖升级。本地包用别的密钥签名，只适合试用，换成 CI 包时要先卸载。
 签名使用仓库的 `SIGNING_KEY`、`KEY_STORE_PASSWORD` 和 `ALIAS`，密钥口令须与密钥库口令相同。
 
 本地构建需要 `ANDROID_HOME`（NDK 28.0.13004108、CMake 3.31.6、Build Tools 36.1.0、Platform 36）、
