@@ -876,10 +876,10 @@ index 192cfba..acf517a 100644
 +    data object ToggleAsciiAction : KeyAction()
  }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
-index c331341..ca63527 100644
+index c331341..90e293a 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyDefPreset.kt
-@@ -26,7 +26,7 @@ class SymbolKey(
+@@ -26,12 +26,14 @@ class SymbolKey(
  ) : KeyDef(
      Appearance.Text(
          displayText = symbol,
@@ -888,7 +888,15 @@ index c331341..ca63527 100644
          percentWidth = percentWidth,
          variant = variant
      ),
-@@ -48,7 +48,7 @@ class AlphabetKey(
+     setOf(
+-        Behavior.Press(KeyAction.FcitxKeyAction(symbol))
++        Behavior.Press(KeyAction.FcitxKeyAction(symbol)),
++        // same symbol as a tap, for hands that swipe up for every punctuation mark
++        Behavior.Swipe(KeyAction.FcitxKeyAction(symbol))
+     ),
+     popup ?: arrayOf(
+         Popup.Preview(symbol),
+@@ -48,7 +50,7 @@ class AlphabetKey(
      Appearance.AltText(
          displayText = character,
          altText = punctuation,
@@ -897,7 +905,7 @@ index c331341..ca63527 100644
          variant = variant
      ),
      setOf(
-@@ -98,7 +98,7 @@ class CapsKey : KeyDef(
+@@ -98,7 +100,7 @@ class CapsKey : KeyDef(
          src = R.drawable.ic_capslock_none,
          viewId = R.id.button_caps,
          percentWidth = 0.15f,
@@ -906,7 +914,7 @@ index c331341..ca63527 100644
      ),
      setOf(
          Behavior.Press(KeyAction.CapsAction(false)),
-@@ -111,23 +111,24 @@ class LayoutSwitchKey(
+@@ -111,23 +113,24 @@ class LayoutSwitchKey(
      displayText: String,
      val to: String = "",
      percentWidth: Float = 0.15f,
@@ -937,7 +945,7 @@ index c331341..ca63527 100644
  ) : KeyDef(
      Appearance.Image(
          src = R.drawable.ic_baseline_backspace_24,
-@@ -192,6 +193,34 @@ class CommaKey(
+@@ -192,6 +195,34 @@ class CommaKey(
      )
  )
  
@@ -972,7 +980,7 @@ index c331341..ca63527 100644
  class LanguageKey : KeyDef(
      Appearance.Image(
          src = R.drawable.ic_baseline_language_24,
-@@ -205,13 +234,11 @@ class LanguageKey : KeyDef(
+@@ -205,13 +236,11 @@ class LanguageKey : KeyDef(
  )
  
  class SpaceKey : KeyDef(

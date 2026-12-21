@@ -29,6 +29,7 @@ class Base(unittest.TestCase):
                         self.project / 'lua/mixed_hooks.lua': 'hooks', self.project / 'lua/mixed_recent.lua': 'recent',
                         self.project / 'lua/mixed_revise_menu.lua': 'menu',
                         self.project / 'lua/mixed_emoji.lua': 'emoji',
+                        self.project / 'lua/mixed_voice.lua': 'voice',
                         self.project / 'target/release' / tool.NATIVE: 'dll',
                         self.project / 'private/pinyin.tsv': 'p',
                         self.project / 'data/mixed_birds.dict.yaml': 'birds',
