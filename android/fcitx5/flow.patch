@@ -38,7 +38,7 @@ index 53f1eb8..66c507d 100644
      installPrebuiltAssets = true
  }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index fcc089b..a0f827e 100644
+index fcc089b..8854f16 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -13,6 +13,14 @@
@@ -56,7 +56,7 @@ index fcc089b..a0f827e 100644
  
      <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
      <queries tools:node="removeAll" />
-@@ -121,6 +129,13 @@
+@@ -121,6 +129,31 @@
              android:theme="@style/Theme.DialogTheme"
              android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
  
@@ -66,6 +66,24 @@ index fcc089b..a0f827e 100644
 +            android:exported="false"
 +            android:taskAffinity=""
 +            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
++        <activity
++            android:name=".input.switcher.SwitchKeyboardActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
++        <service
++            android:name=".input.switcher.SwitchKeyboardTile"
++            android:exported="true"
++            android:icon="@drawable/ic_switch_keyboard"
++            android:label="@string/switch_keyboard"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
 +
          <service
              android:name=".input.FcitxInputMethodService"
@@ -119,10 +137,18 @@ index 3a2aa0b..e1583f2 100644
          }
      }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-index bed1cbf..65303fb 100644
+index bed1cbf..cb642ef 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-@@ -54,7 +54,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -36,6 +36,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+         val pid = int("pid", 0)
+         val editorInfoInspector = bool("editor_info_inspector", false)
+         val needNotifications = bool("need_notifications", true)
++        val offerSwitchTile = bool("offer_switch_tile", true)
+     }
+ 
+     inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
+@@ -54,7 +55,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keyboardHeightPercentBase = enumList(
              R.string.keyboard_height_percent_base,
              "keyboard_height_percent_base",
@@ -131,7 +157,7 @@ index bed1cbf..65303fb 100644
          )
      }
  
-@@ -63,7 +63,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -63,7 +64,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
              enumList(
                  R.string.button_haptic_feedback,
                  "haptic_on_keypress",
@@ -140,7 +166,7 @@ index bed1cbf..65303fb 100644
              )
          val hapticOnKeyUp = switch(
              R.string.button_up_haptic_feedback,
-@@ -137,7 +137,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -137,7 +138,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val focusChangeResetKeyboard =
              switch(R.string.reset_keyboard_on_focus_change, "reset_keyboard_on_focus_change", true)
          val expandToolbarByDefault =
@@ -149,7 +175,7 @@ index bed1cbf..65303fb 100644
          val inlineSuggestions = switch(R.string.inline_suggestions, "inline_suggestions", true)
          val toolbarNumRowOnPassword =
              switch(R.string.toolbar_num_row_on_password, "toolbar_num_row_on_password", true)
-@@ -145,7 +145,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -145,7 +146,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keepLettersUppercase = switch(
              R.string.keep_keyboard_letters_uppercase,
              "keep_keyboard_letters_uppercase",
@@ -158,7 +184,7 @@ index bed1cbf..65303fb 100644
          )
  
          val showVoiceInputButton =
-@@ -159,7 +159,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -159,7 +160,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val swipeSymbolDirection = enumList(
              R.string.swipe_symbol_behavior,
              "swipe_symbol_behavior",
@@ -167,7 +193,7 @@ index bed1cbf..65303fb 100644
          )
          val longPressDelay = int(
              R.string.keyboard_long_press_delay,
-@@ -173,7 +173,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -173,7 +174,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val spaceKeyLongPressBehavior = enumList(
              R.string.space_long_press_behavior,
              "space_long_press_behavior",
@@ -176,7 +202,7 @@ index bed1cbf..65303fb 100644
          )
          val spaceSwipeMoveCursor =
              switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
-@@ -193,7 +193,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -193,7 +194,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_height,
                  R.string.portrait,
                  "keyboard_height_percent",
@@ -185,7 +211,7 @@ index bed1cbf..65303fb 100644
                  R.string.landscape,
                  "keyboard_height_percent_landscape",
                  49,
-@@ -213,7 +213,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -213,7 +214,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_side_padding,
                  R.string.portrait,
                  "keyboard_side_padding",
@@ -1322,6 +1348,110 @@ index ac8fb7e..30aed19 100644
      //
      // Upper case Cyrillic
      //
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
+new file mode 100644
+index 0000000..275a6ec
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
+@@ -0,0 +1,38 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.switcher
++
++import android.app.Activity
++import android.view.MotionEvent
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
++
++/** Transparent: Android shows the chooser only for the focused app or the current keyboard. */
++class SwitchKeyboardActivity : Activity() {
++    private var requested = false
++
++    override fun onWindowFocusChanged(hasFocus: Boolean) {
++        super.onWindowFocusChanged(hasFocus)
++        if (!hasFocus) return
++        // focus comes back once the chooser is closed
++        if (requested) {
++            finish()
++        } else {
++            requested = true
++            // the server learns about the new focus slightly later than this window does
++            window.decorView.postDelayed(InputMethodUtil::showPicker, 150)
++        }
++    }
++
++    // never leave an invisible window over other apps, whatever happened to the chooser
++    override fun onTouchEvent(event: MotionEvent): Boolean {
++        finish()
++        return true
++    }
++
++    override fun onStop() {
++        super.onStop()
++        finish()
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt
+new file mode 100644
+index 0000000..dd2c147
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardTile.kt
+@@ -0,0 +1,54 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.switcher
++
++import android.annotation.SuppressLint
++import android.app.Activity
++import android.app.PendingIntent
++import android.app.StatusBarManager
++import android.content.ComponentName
++import android.content.Intent
++import android.graphics.drawable.Icon
++import android.os.Build
++import android.service.quicksettings.TileService
++import androidx.annotation.RequiresApi
++import org.fcitx.fcitx5.android.R
++
++/**
++ * Quick settings tile that opens the system's keyboard chooser from any keyboard. Xiaomi's own
++ * switch panel lists only a few hardcoded keyboards, so users could leave this one but not return.
++ */
++@RequiresApi(Build.VERSION_CODES.N)
++class SwitchKeyboardTile : TileService() {
++    override fun onClick() = unlockAndRun(::openChooser)
++
++    @SuppressLint("StartActivityAndCollapseDeprecated")
++    private fun openChooser() {
++        val intent = Intent(this, SwitchKeyboardActivity::class.java)
++            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++            startActivityAndCollapse(
++                PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
++            )
++        } else {
++            @Suppress("DEPRECATION")
++            startActivityAndCollapse(intent)
++        }
++    }
++
++    companion object {
++        /** Lets the system ask whether to add the tile. [onAnswer] gets a `TILE_ADD_REQUEST_*`. */
++        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++        fun requestAdd(activity: Activity, onAnswer: (Int) -> Unit) {
++            activity.getSystemService(StatusBarManager::class.java).requestAddTileService(
++                ComponentName(activity, SwitchKeyboardTile::class.java),
++                activity.getString(R.string.switch_keyboard),
++                Icon.createWithResource(activity, R.drawable.ic_switch_keyboard),
++                activity.mainExecutor,
++                onAnswer
++            )
++        }
++    }
++}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt
 new file mode 100644
 index 0000000..feb420b
@@ -2198,10 +2328,27 @@ index 0000000..fcd7e1c
 +    }
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
-index b7a8ee1..7f83760 100644
+index b7a8ee1..ae3ecfe 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
-@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
+@@ -25,13 +25,16 @@ import org.fcitx.fcitx5.android.BuildConfig
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
++import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
+ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+ import org.fcitx.fcitx5.android.ui.setup.SetupActivity
++import org.fcitx.fcitx5.android.utils.InputMethodUtil
+ import org.fcitx.fcitx5.android.utils.navigateWithAnim
+ import org.fcitx.fcitx5.android.utils.parcelable
+ import org.fcitx.fcitx5.android.utils.startActivity
+ import splitties.dimensions.dp
+ import splitties.views.topPadding
++import timber.log.Timber
+ 
+ class MainActivity : AppCompatActivity() {
+ 
+@@ -41,6 +44,7 @@ class MainActivity : AppCompatActivity() {
  
      override fun onCreate(savedInstanceState: Bundle?) {
          super.onCreate(savedInstanceState)
@@ -2209,6 +2356,103 @@ index b7a8ee1..7f83760 100644
          enableEdgeToEdge()
          val binding = ActivityMainBinding.inflate(layoutInflater)
          ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
+@@ -155,6 +159,22 @@ class MainActivity : AppCompatActivity() {
+         needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
+     }
+ 
++    private var offerSwitchTile by AppPrefs.getInstance().internal.offerSwitchTile
++
++    override fun onResume() {
++        super.onResume()
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !offerSwitchTile) return
++        // one question at a time: first the setup, then notifications
++        val askingNotifications = needNotifications &&
++                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
++        if (askingNotifications || SetupActivity.shouldShowUp() || !InputMethodUtil.isEnabled()) return
++        SwitchKeyboardTile.requestAdd(this) { answer ->
++            Timber.d("Switch keyboard tile: $answer")
++            // the user or the system answered; the settings page still offers it
++            offerSwitchTile = false
++        }
++    }
++
+     override fun onStop() {
+         viewModel.fcitx.runIfReady {
+             save()
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
+index f1273cb..c511e5d 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
+@@ -4,19 +4,23 @@
+  */
+ package org.fcitx.fcitx5.android.ui.main
+ 
++import android.app.StatusBarManager
+ import android.content.Intent
+ import android.net.Uri
++import android.os.Build
+ import android.os.Bundle
+ import android.view.Menu
+ import android.view.MenuInflater
+ import android.view.MenuItem
+ import android.view.View
++import android.widget.Toast
+ import androidx.annotation.DrawableRes
+ import androidx.annotation.StringRes
+ import androidx.core.view.MenuProvider
+ import androidx.lifecycle.Lifecycle
+ import androidx.preference.PreferenceCategory
+ import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
+ import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+ import org.fcitx.fcitx5.android.utils.Const
+@@ -24,6 +28,7 @@ import org.fcitx.fcitx5.android.utils.addCategory
+ import org.fcitx.fcitx5.android.utils.addPreference
+ import org.fcitx.fcitx5.android.utils.item
+ import org.fcitx.fcitx5.android.utils.navigateWithAnim
++import org.fcitx.fcitx5.android.utils.toast
+ 
+ class MainFragment : PaddingPreferenceFragment() {
+ 
+@@ -54,6 +59,23 @@ class MainFragment : PaddingPreferenceFragment() {
+         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = false
+     }
+ 
++    private fun addSwitchTile() {
++        val context = requireContext()
++        val manually = { context.toast(R.string.switch_keyboard_add_manually, Toast.LENGTH_LONG) }
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
++            manually()
++            return
++        }
++        SwitchKeyboardTile.requestAdd(requireActivity()) { answer ->
++            when (answer) {
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED,
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> context.toast(R.string.done)
++                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {}
++                else -> manually()
++            }
++        }
++    }
++
+     private fun PreferenceCategory.addDestinationPreference(
+         @StringRes title: Int,
+         @DrawableRes icon: Int,
+@@ -94,6 +116,13 @@ class MainFragment : PaddingPreferenceFragment() {
+                     R.drawable.ic_baseline_keyboard_24,
+                     SettingsRoute.VirtualKeyboard
+                 )
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++                    addPreference(
++                        R.string.switch_keyboard_add,
++                        R.string.switch_keyboard_add_summary,
++                        R.drawable.ic_switch_keyboard
++                    ) { addSwitchTile() }
++                }
+                 addDestinationPreference(
+                     R.string.candidates_window,
+                     R.drawable.ic_baseline_list_alt_24,
 diff --git a/app/src/main/res/drawable/ic_baseline_backspace_24.xml b/app/src/main/res/drawable/ic_baseline_backspace_24.xml
 index 1bb49cc..fd64075 100644
 --- a/app/src/main/res/drawable/ic_baseline_backspace_24.xml
@@ -2604,7 +2848,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..9979e09 100644
+index 40ef2c9..485d36b 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -2633,8 +2877,17 @@ index 40ef2c9..9979e09 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
+@@ -321,4 +323,8 @@
+     <string name="keyboard_height_percent_base">键盘高度百分比</string>
+     <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
+     <string name="real_size">真实尺寸 (Display.getRealSize)</string>
++    <string name="switch_keyboard">切换输入法</string>
++    <string name="switch_keyboard_add">把“切换输入法”加到控制中心</string>
++    <string name="switch_keyboard_add_summary">用别的输入法时，也能随时切回来</string>
++    <string name="switch_keyboard_add_manually">请下拉控制中心，点编辑，把“切换输入法”拖进去</string>
+ </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..6466ae8 100644
+index fa9bc4e..e1ae982 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -2663,6 +2916,15 @@ index fa9bc4e..6466ae8 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
+@@ -316,4 +318,8 @@
+     <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
+     <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
+     <string name="preferred_voice_input">首選語音輸入</string>
++    <string name="switch_keyboard">切換輸入法</string>
++    <string name="switch_keyboard_add">把「切換輸入法」加到控制中心</string>
++    <string name="switch_keyboard_add_summary">用別的輸入法時，也能隨時切回來</string>
++    <string name="switch_keyboard_add_manually">請下拉控制中心，點編輯，把「切換輸入法」拖進去</string>
+ </resources>
 diff --git a/app/src/main/res/values/keyboard_26_ids.xml b/app/src/main/res/values/keyboard_26_ids.xml
 index e296d9f..919ee93 100644
 --- a/app/src/main/res/values/keyboard_26_ids.xml
@@ -2676,7 +2938,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..bb7cde9 100644
+index fe1fd3a..c87d480 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -2705,6 +2967,15 @@ index fe1fd3a..bb7cde9 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
+@@ -321,4 +323,8 @@
+     <string name="keyboard_height_percent_base">Keyboard height percent base</string>
+     <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
+     <string name="real_size">Real size (Display.getRealSize)</string>
++    <string name="switch_keyboard">Switch keyboard</string>
++    <string name="switch_keyboard_add">Add “Switch keyboard” to quick settings</string>
++    <string name="switch_keyboard_add_summary">Reach this keyboard from any other one</string>
++    <string name="switch_keyboard_add_manually">Pull down quick settings, tap edit, and drag “Switch keyboard” in</string>
+ </resources>
 diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
 index 51ae91d..533bbda 100644
 --- a/build-logic/convention/src/main/kotlin/Versions.kt
