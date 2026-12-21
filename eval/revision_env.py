@@ -16,13 +16,14 @@ def main():
     p.add_argument('--lib', type=Path, default=default_library(), help='librime.so or Weasel rime.dll')
     p.add_argument('--shared', type=Path, help='shared data directory (Weasel: its data folder)')
     p.add_argument('--src', type=Path, required=True, help='unpacked rime-wanxiang-base.zip')
-    p.add_argument('--gram', type=Path, required=True)
+    p.add_argument('--gram', type=Path, help='Wanxiang grammar; without it a few sentences differ')
     p.add_argument('--out', type=Path, required=True)
     args = p.parse_args()
     if args.out.exists():
         raise SystemExit(f'{args.out} exists; remove it to redeploy')
     shutil.copytree(args.src, args.out)
-    shutil.copyfile(args.gram, args.out / args.gram.name)
+    if args.gram:
+        shutil.copyfile(args.gram, args.out / args.gram.name)
     start = time.perf_counter()
     rime = Rime(args.lib, args.out, args.shared, log_dir=args.out.parent / 'logs')
     rime.deploy()

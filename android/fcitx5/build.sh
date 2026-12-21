@@ -95,6 +95,7 @@ if [[ -z ${BUILD_VERSION_NAME:-} ]]; then
 fi
 export BUILD_VERSION_NAME=${BUILD_VERSION_NAME:-dev-$(git -C "$ROOT" rev-parse --short HEAD)}
 rm -rf "$SRC/app/build/outputs/apk/release"
+# shellcheck disable=SC2086 # GRADLE_ARGS may hold several arguments
 (cd "$SRC" && ./gradlew --console=plain ${GRADLE_ARGS:-} :app:assembleRelease)
 apk=$(find "$SRC/app/build/outputs/apk/release" -name "*$BUILD_ABI*.apk" -print -quit)
 [[ -n $apk ]] || { echo 'no APK was produced' >&2; exit 1; }

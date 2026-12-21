@@ -4,9 +4,11 @@
 
 行云是 Rime 插件。中文仍由万象转换，英文识别、错拼修正和个人术语由插件处理。仓库只带源码、测试和公开语料脚本，不内置第三方词典、个人词表或用户数据。
 
+**下载**：安卓和 Windows 安装包都在 [Releases](https://github.com/Yongzhaooo/rime-flow/releases/latest)，由 GitHub Actions 自动构建和测试。
+
 **Windows** 版是一个给小狼毫用的安装包，解压后双击“安装.bat”，不用装 Python 和 Rust，见 [Windows 说明](windows/README.md)。
 
-**Android** 版是单个 App“行云输入法”，基于 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 二次开发（非官方版本），和桌面端共用混输算法。词库内置，离线语音模型首次使用时自动下载，按住空格说话，松开上屏。安装包由 [GitHub Actions](https://github.com/Yongzhaooo/rime-flow/actions/workflows/android-apk.yml) 自动构建；[Releases](https://github.com/Yongzhaooo/rime-flow/releases) 里的 v0.1.0 是已暂停的 Trime 版。见 [Android 说明](android/README.md)和[跨平台架构](docs/architecture.md)。
+**Android** 版是单个 App“行云输入法”，基于 [fcitx5-android](https://github.com/fcitx5-android/fcitx5-android) 二次开发（非官方版本），和桌面端共用混输算法。词库内置，离线语音模型首次使用时自动下载，按住空格说话，松开上屏。v0.1.0 是已暂停的 Trime 版，属于另一个 App。见 [Android 说明](android/README.md)和[跨平台架构](docs/architecture.md)。
 
 ## 桌面端快速开始
 

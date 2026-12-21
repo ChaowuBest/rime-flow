@@ -28,6 +28,8 @@ python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/ri
 
 不想自己编译的 Windows 用户直接用[安装包](../windows/README.md)。`windows/build.sh` 在 Linux 上交叉编译插件并打包，`windows/check.py` 用小狼毫自带的引擎检查已安装的目录。
 
+改动提交前运行 `tools/check.sh`，CI 用同一个脚本，另外在 Windows 上用小狼毫自带的引擎跑 `eval/check_commit.py`。发布时先写好 `docs/releases/<标签>.md` 并推送主分支，在 Actions 里手动运行一次 Release 演练，再推送 `v*` 标签；检查和两个安装包全部通过后才会创建 Release。
+
 Windows 未传 `--lib` 时 `eval/check_commit.py` 默认使用 `C:\Program Files\Rime\weasel-0.17.4\rime.dll`。
 
 ## Linux 与 Fcitx5

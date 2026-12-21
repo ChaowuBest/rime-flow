@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The checks to run before a commit; CI runs the same script. Needs Rust, uv and, on Linux, libpulse.
+# Typing in a real engine is covered by eval/check_commit.py, which CI runs with Weasel on Windows.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+step() { printf '\n== %s\n' "$*"; }
+
+step 'Workflows and shell scripts'
+uv run -q --no-project --with actionlint-py==1.7.7.23 --with shellcheck-py==0.10.0.1 bash -c \
+  'actionlint && shellcheck -x -P android/fcitx5 android/fcitx5/*.sh windows/*.sh tools/*.sh'
+
+step 'Plugin'
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+
+step 'Voice core'
+(cd voice/core && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+
+# Its Windows-only code is unused elsewhere, so clippy would only report that.
+step 'Voice frontend for Windows'
+(cd voice/windows && cargo fmt --check && cargo test --locked)
+
+step 'Python'
+uv run -q --no-project --with pypinyin==0.55.0 --with psutil python -B -m unittest discover -s tests

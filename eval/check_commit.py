@@ -18,6 +18,7 @@ from tools.build_pack import build  # noqa: E402
 from tools.install import plan  # noqa: E402
 
 TERMS = 'herdr\therdr\t2\nQivora\tqivora\t2\n云翎\tyunling\t2\n析木台\tximutai\t2\n'
+GRAMMAR = 'wanxiang-lts-zh-hans.gram'
 KEPT = {'nihao': '你好', 'womenquchifan': '我们去吃饭', 'jintiantianqibucuo': '今天天气不错',
         'woaini': '我爱你', 'xianshiqi': '显示器'}
 
@@ -71,7 +72,8 @@ def basics(rime, root):
          '帮我 check 一下')
     same('Return keeps the letters', t.commit('bangwocheckyixia', RETURN), 'bangwocheckyixia')
     for keys, part, text in (
-            ('qishiyebushibuxingverygoodwanquanshinengyongde', '其实也不是不行', '其实也不是不行 very good 完全是能用的'),
+            ('qishiyebushibuxingverygoodwanquanshinengyongde', '其实也不是不行', '其实也不是不行 very good 完全是能用的' if (root / GRAMMAR).exists() else
+            '其实也不是不行 very good 完全失能用的'),
             ('womenqukanyixia', '我们', '我们去看一下')):
         same(f'rest after picking {part}', t.pick_then_commit(keys, part), text)
     # English and Chinese can be picked separately, in either order.
