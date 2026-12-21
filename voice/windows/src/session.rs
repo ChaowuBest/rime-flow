@@ -68,9 +68,11 @@ impl Piece {
     }
 }
 
-/// What the candidate window shows.
+/// What the candidate window shows. `status` is the floating listening indicator or an
+/// error; what was heard so far is already the one candidate, as in the input method's box.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct View {
+    pub status: String,
     pub aux: String,
     pub candidates: Vec<String>,
     pub cursor: Option<usize>,
@@ -86,6 +88,8 @@ pub struct Session {
     /// Tells this session's answers from those of an earlier one.
     pub id: u64,
     status: String,
+    /// What was heard so far.
+    heard: String,
 }
 
 impl Session {
@@ -205,6 +209,7 @@ impl Session {
         self.final_len = 0;
         self.focus = None;
         self.status.clear();
+        self.heard.clear();
     }
 
     /// The message stays until the next key press or focus change.
@@ -214,6 +219,7 @@ impl Session {
         }
         self.state = Some(State::Failed);
         self.status = reason;
+        self.heard.clear();
         vec![Action::Draw]
     }
 
@@ -248,7 +254,7 @@ impl Session {
         match kind {
             // Only now is the microphone really open.
             "recording" => self.status = "正在听…".into(),
-            "partial" => self.status = text.into(),
+            "partial" => self.heard = text.into(),
             "error" => return self.fail(format!("语音输入失败：{text}")),
             "final" if text.is_empty() => {
                 let mut actions = Vec::new();
@@ -289,21 +295,28 @@ impl Session {
     pub fn view(&self) -> Option<View> {
         match self.state() {
             State::Idle => None,
-            State::Recording | State::Recognizing | State::Failed if self.status.is_empty() => None,
+            State::Recording | State::Recognizing | State::Failed
+                if self.status.is_empty() && self.heard.is_empty() =>
+            {
+                None
+            }
             State::Recording | State::Recognizing | State::Failed => Some(View {
-                aux: self.status.clone(),
+                status: self.status.clone(),
+                candidates: Vec::from_iter((!self.heard.is_empty()).then(|| self.heard.clone())),
+                cursor: (!self.heard.is_empty()).then_some(0),
                 ..View::default()
             }),
             State::Confirming => Some(match self.focus {
                 None => View {
-                    aux: String::new(),
                     candidates: vec![self.sentence(false)],
                     cursor: Some(0),
+                    ..View::default()
                 },
                 Some(at) => View {
                     aux: self.sentence(true),
                     candidates: self.pieces[at].options.clone(),
                     cursor: self.pieces[at].chosen,
+                    ..View::default()
                 },
             }),
         }
@@ -365,8 +378,13 @@ mod tests {
             s.key(Key::Trigger, false),
             (true, vec![Action::Send("stop", 1, String::new())])
         );
+        assert_eq!(s.message("recording\t1\t"), vec![Action::Draw]);
         assert_eq!(s.message("partial\t1\t帮我"), vec![Action::Draw]);
+        // The status floats; what was heard is already the candidate.
+        let view = s.view().unwrap();
+        assert_eq!((view.status.as_str(), view.candidates), ("正在听…", vec!["帮我".to_string()]));
         assert_eq!(s.message("final\t1\t帮我 check 一下"), vec![Action::Draw]);
+        assert_eq!(s.view().unwrap().status, "");
         let (kept, actions) = s.key(Key::Space, true);
         assert!(kept);
         assert!(actions.contains(&Action::Commit("帮我 check 一下".into())));
@@ -434,7 +452,7 @@ mod tests {
         s.key(Key::Trigger, true);
         s.message("error\t0\tno microphone");
         assert_eq!(s.state(), State::Failed);
-        assert_eq!(s.view().unwrap().aux, "语音输入失败：no microphone");
+        assert_eq!(s.view().unwrap().status, "语音输入失败：no microphone");
         let (kept, _) = s.key(Key::Other, true);
         assert!(!kept);
         assert_eq!(s.state(), State::Idle);

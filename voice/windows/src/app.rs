@@ -1,8 +1,10 @@
 //! Windows integration: key hook, focus tracking, core process, candidate window, tray icon.
 //! Everything runs on the UI thread except the reader of the core's output.
 //!
-//! Where Weasel is the input method, a session shows in Weasel's own candidate window through
-//! `lua/mixed_voice.lua` (see `rime.rs`); elsewhere this program draws its own.
+//! Where Weasel is the input method, what was heard shows in Weasel's own candidate window
+//! through `lua/mixed_voice.lua` (see `rime.rs`), from the first partial result to the commit,
+//! and only the listening indicator floats in this program's window; elsewhere that window
+//! shows the candidates too.
 use crate::config::{self, Config};
 use crate::rime::{self, Op};
 use crate::session::{Action, Key, Session, State, View};
@@ -16,6 +18,7 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -35,7 +38,8 @@ const WM_TRAY: u32 = WM_APP + 5;
 const WM_REFRESH: u32 = WM_APP + 6;
 const TIMER_ACK: usize = 1;
 /// How long Rime may take to show the first view before this program draws its own window.
-const ACK_LIMIT: Duration = Duration::from_millis(600);
+const ACK_LIMIT: Duration = Duration::from_millis(300);
+const ACK_POLL_MS: u32 = 30;
 const MENU_SETTINGS: usize = 1;
 const MENU_EXIT: usize = 2;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -98,6 +102,9 @@ struct Item {
     highlight: bool,
     muted: bool,
     wrap: bool,
+    /// The listening indicator: a red dot in the inset before the text.
+    dot: bool,
+    alert: bool,
 }
 
 struct App {
@@ -121,10 +128,15 @@ struct App {
     replacing: bool,
     /// Rime shows this session's candidates.
     rime_shown: bool,
-    /// The last window where Rime acknowledged a view.
-    rime_window: Option<HWND>,
+    /// The newest view for Rime and its window, written and announced with F24 from the
+    /// message loop rather than the key hook.
+    pending: Option<(HWND, String)>,
+    /// A window whose Rime may still show a session that ended while it was in the background.
+    stale: Option<HWND>,
     window: HWND,
     popup: HWND,
+    /// Windows 11 rounds the popup's corners and draws its border.
+    rounded: bool,
     uia: Option<IUIAutomation>,
     items: Vec<Item>,
     font: Option<(u32, HFONT)>,
@@ -133,8 +145,11 @@ struct App {
 impl App {
     fn key(&mut self, vk: u16, down: bool) -> bool {
         let key = classify(vk, self.config.trigger);
-        self.replacing = self.session.state() != State::Idle;
+        let active = self.session.state() != State::Idle;
         let (mut kept, actions) = self.session.key(key, down);
+        if actions.contains(&Action::Listen) {
+            self.replacing = active;
+        }
         if down && kept && !self.swallowed.contains(&vk) {
             self.swallowed.push(vk);
         } else if !down {
@@ -205,6 +220,10 @@ impl App {
         if event == EVENT_OBJECT_FOCUS {
             self.last_focus = (hwnd, object, child);
         }
+        if event == EVENT_SYSTEM_FOREGROUND && self.stale == Some(hwnd) {
+            self.stale = None;
+            self.queue_rime(hwnd, rime::format(self.session.id, Op::Clear, None, ""));
+        }
         let Some(target) = &self.target else { return };
         if self.session.state() == State::Idle {
             return;
@@ -230,6 +249,14 @@ impl App {
     }
 
     fn commit(&mut self) {
+        if self.commits.is_empty() {
+            return;
+        }
+        // Rime may not have answered yet; `settle` posts the commit again once it decides.
+        self.settle();
+        if matches!(self.presenter, Presenter::Probe { .. }) {
+            return;
+        }
         let Some((id, text)) = self.commits.pop_front() else {
             return;
         };
@@ -239,11 +266,11 @@ impl App {
         if target.is_none_or(|t| unsafe { GetForegroundWindow() } != t.foreground) {
             return;
         }
-        self.settle(true);
         if let Presenter::Rime { window } = self.presenter {
             // Through Rime, so the text replaces the composition Weasel shows.
             self.rime_shown = false;
-            return self.to_rime(window, &rime::format(id, Op::Commit, None, &text));
+            self.queue_rime(window, rime::format(id, Op::Commit, None, &text));
+            return self.refresh(); // before a new session's view could replace it
         }
         let inputs: Vec<INPUT> = text
             .encode_utf16()
@@ -392,50 +419,84 @@ impl App {
 
     // ---- Weasel's candidate window ----
 
-    /// Status and partial text float beside the caret in the frontend's own window; only the
-    /// candidates go to Rime, which shows them in Weasel's window like typed input.
+    /// What was heard goes to Rime from the first partial result on, so Weasel's window shows
+    /// it like typed input; only the status floats here, above the caret, clear of Weasel's
+    /// window below it. Until Rime answers, nothing but the status shows here either.
     fn draw(&mut self) {
         let view = self.session.view();
-        let (window, probing) = match self.presenter {
-            Presenter::Panel => return self.draw_panel(view),
-            Presenter::Probe { window, .. } => (window, true),
-            Presenter::Rime { window } => (window, false),
+        let window = match self.presenter {
+            Presenter::Panel => return self.draw_panel(view, false),
+            Presenter::Probe { window, .. } | Presenter::Rime { window } => window,
         };
-        let Some(view) = view.filter(|v| !v.candidates.is_empty()) else {
-            // Listening, recognizing, failed or over. A pending commit ends what Rime shows.
-            if self.rime_shown && self.commits.is_empty() {
-                self.rime_shown = false;
-                self.to_rime(window, &rime::format(self.session.id, Op::Clear, None, ""));
+        let status = view
+            .as_ref()
+            .filter(|v| !v.status.is_empty())
+            .map(|v| View {
+                status: v.status.clone(),
+                ..View::default()
+            });
+        match view.filter(|v| !v.candidates.is_empty()) {
+            Some(view) => {
+                self.rime_shown = true;
+                self.queue_rime(window, rime::format(self.session.id, Op::Show, Some(&view), ""));
+                if let Presenter::Probe {
+                    since: since @ None,
+                    ..
+                } = &mut self.presenter
+                {
+                    *since = Some(Instant::now());
+                    unsafe { SetTimer(Some(self.window), TIMER_ACK, ACK_POLL_MS, None) };
+                }
             }
-            return self.draw_panel(self.session.view());
-        };
-        self.rime_shown = true;
-        self.to_rime(window, &rime::format(self.session.id, Op::Show, Some(&view), ""));
-        if let Presenter::Probe {
-            since: since @ None,
-            ..
-        } = &mut self.presenter
-        {
-            *since = Some(Instant::now());
-            unsafe { SetTimer(Some(self.window), TIMER_ACK, 50, None) };
+            // Over. A pending commit ends what Rime shows.
+            None if self.rime_shown && self.commits.is_empty() => {
+                self.rime_shown = false;
+                self.queue_rime(window, rime::format(self.session.id, Op::Clear, None, ""));
+            }
+            None => {}
         }
-        // Until Rime answers, a window it has not answered in before keeps the candidate here.
-        let here = probing && self.rime_window != Some(window);
-        self.draw_panel(here.then_some(view));
+        self.draw_panel(status, true);
     }
 
-    /// Writes the view and has F24 pressed, unless the session's window lost the focus: then
-    /// the key would land somewhere else, and Rime there has nothing of this session.
-    fn to_rime(&self, window: HWND, contents: &str) {
-        let Some(dir) = &self.rime_dir else { return };
-        if unsafe { GetForegroundWindow() } != window || rime::write(dir, contents).is_err() {
+    /// Queues the newest view for Rime in `window`; the message loop writes it.
+    fn queue_rime(&mut self, window: HWND, contents: String) {
+        if self.rime_dir.is_some() {
+            self.pending = Some((window, contents));
+            post(self.window, WM_REFRESH, 0, 0);
+        }
+    }
+
+    /// Writes the queued view and presses F24, unless its window lost the focus: the key would
+    /// land somewhere else, and Rime there has nothing of this session. Rime in that window
+    /// then gets a clear when it comes back to the front.
+    fn refresh(&mut self) {
+        let (Some((window, contents)), Some(dir)) = (self.pending.take(), &self.rime_dir) else {
+            return;
+        };
+        if unsafe { GetForegroundWindow() } != window {
+            self.stale = Some(window);
             return;
         }
-        post(self.window, WM_REFRESH, 0, 0);
+        if rime::write(dir, &contents).is_err() {
+            return;
+        }
+        let inputs = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_F24,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: OWN_INPUT,
+                },
+            },
+        });
+        unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     }
 
-    /// Decides a pending probe once Rime acknowledged the view or took too long, or `now`.
-    fn settle(&mut self, now: bool) {
+    /// Decides a pending probe once Rime acknowledged the view or took too long.
+    fn settle(&mut self) {
         let Presenter::Probe { window, since } = self.presenter else {
             return;
         };
@@ -445,25 +506,28 @@ impl App {
             .is_some_and(|dir| rime::acknowledged(dir, self.session.id));
         if acknowledged {
             self.presenter = Presenter::Rime { window };
-            self.rime_window = Some(window);
-            self.draw_panel(None);
-        } else if !now && since.is_none_or(|since| since.elapsed() < ACK_LIMIT) {
+        } else if since.is_some_and(|since| since.elapsed() < ACK_LIMIT) {
             return;
         } else {
             // Weasel is not the input method there. Take back anything it shows late.
-            self.to_rime(window, &rime::format(self.session.id, Op::Clear, None, ""));
+            self.queue_rime(window, rime::format(self.session.id, Op::Clear, None, ""));
             self.rime_shown = false;
             self.presenter = Presenter::Panel;
-            self.draw_panel(self.session.view());
+            self.draw_panel(self.session.view(), false);
         }
         unsafe {
             let _ = KillTimer(Some(self.window), TIMER_ACK);
+        }
+        if !self.commits.is_empty() {
+            post(self.window, WM_COMMIT, 0, 0);
         }
     }
 
     // ---- own candidate window ----
 
-    fn draw_panel(&mut self, view: Option<View>) {
+    /// `above`: only the listening indicator, kept above the caret so it does not cover
+    /// Weasel's window below it.
+    fn draw_panel(&mut self, view: Option<View>, above: bool) {
         let (Some(view), Some((anchor, caret))) = (
             view,
             self.target.as_ref().map(|t| (t.anchor, t.caret)),
@@ -502,6 +566,33 @@ impl App {
         };
         let mut items = Vec::new();
         let (mut width, mut y) = (0, pad);
+        if !view.status.is_empty() {
+            let alert = self.session.state() == State::Failed;
+            let lead = if alert { 0 } else { scale(16) };
+            let text = wide(&view.status);
+            let (w, h) = measure(&text, true);
+            items.push(Item {
+                rect: RECT {
+                    left: pad,
+                    top: y,
+                    right: pad + lead + w,
+                    bottom: y + h,
+                },
+                inset: lead,
+                text,
+                highlight: false,
+                muted: !alert,
+                wrap: true,
+                dot: !alert,
+                alert,
+            });
+            width = width.max(lead + w);
+            y += h + if view.aux.is_empty() && view.candidates.is_empty() {
+                0
+            } else {
+                scale(6)
+            };
+        }
         if !view.aux.is_empty() {
             let text = wide(&view.aux);
             let (w, h) = measure(&text, true);
@@ -517,6 +608,8 @@ impl App {
                 highlight: false,
                 muted: !view.candidates.is_empty(),
                 wrap: true,
+                dot: false,
+                alert: false,
             });
             width = width.max(w);
             y += h + if view.candidates.is_empty() {
@@ -553,6 +646,8 @@ impl App {
                 highlight: view.cursor == Some(i),
                 muted: false,
                 wrap: !numbered,
+                dot: false,
+                alert: false,
             });
             x += w + gap;
             row = row.max(h);
@@ -564,7 +659,9 @@ impl App {
             ReleaseDC(Some(self.popup), dc);
         }
         let (w, h) = (width + 2 * pad, y + pad);
-        let (mut left, mut top) = if caret {
+        let (mut left, mut top) = if caret && above {
+            (anchor.left, anchor.top - h - scale(6))
+        } else if caret {
             (anchor.left, anchor.bottom + scale(4))
         } else {
             (
@@ -572,8 +669,10 @@ impl App {
                 anchor.bottom - h - scale(48),
             )
         };
-        if caret && top + h > work.bottom {
+        if caret && !above && top + h > work.bottom {
             top = anchor.top - h - scale(4); // no room below the caret
+        } else if caret && above && top < work.top {
+            top = anchor.bottom + scale(4); // no room above it
         }
         left = left.clamp(work.left, (work.right - w).max(work.left));
         top = top.clamp(work.top, (work.bottom - h).max(work.top));
@@ -632,8 +731,11 @@ impl App {
             let background = CreateSolidBrush(COLORREF(0x00FF_FFFF));
             let border = CreateSolidBrush(COLORREF(0x00C8_C8C8));
             let accent = CreateSolidBrush(COLORREF(0x00DF_6C2B)); // BGR: #2B6CDF
+            let red = CreateSolidBrush(COLORREF(0x004D_48E5)); // BGR: #E5484D
             FillRect(dc, &client, background);
-            FrameRect(dc, &client, border);
+            if !self.rounded {
+                FrameRect(dc, &client, border); // Windows 11 draws its own around rounded corners
+            }
             if let Some((_, font)) = self.font {
                 let old = SelectObject(dc, font.into());
                 SetBkMode(dc, TRANSPARENT);
@@ -642,15 +744,29 @@ impl App {
                     let color = if item.highlight {
                         FillRect(dc, &rect, accent);
                         0x00FF_FFFF
+                    } else if item.alert {
+                        0x002B_2BD0 // BGR: #D02B2B
                     } else if item.muted {
                         0x0055_5555
                     } else {
                         0x0020_2020
                     };
                     SetTextColor(dc, COLORREF(color));
-                    rect.left += item.inset;
-                    rect.right -= item.inset;
-                    rect.top += item.inset / 2;
+                    if item.dot {
+                        // The inset leads the text here; the dot sits in it.
+                        let d = item.inset / 2;
+                        let top = (rect.top + rect.bottom - d) / 2;
+                        let old_brush = SelectObject(dc, red.into());
+                        let old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+                        let _ = Ellipse(dc, rect.left, top, rect.left + d, top + d);
+                        SelectObject(dc, old_pen);
+                        SelectObject(dc, old_brush);
+                        rect.left += item.inset;
+                    } else {
+                        rect.left += item.inset;
+                        rect.right -= item.inset;
+                        rect.top += item.inset / 2;
+                    }
                     let flags = DT_NOPREFIX
                         | if item.wrap {
                             DT_WORDBREAK
@@ -661,7 +777,7 @@ impl App {
                 }
                 SelectObject(dc, old);
             }
-            for brush in [background, border, accent] {
+            for brush in [background, border, accent, red] {
                 let _ = DeleteObject(brush.into());
             }
             let _ = EndPaint(self.popup, &ps);
@@ -833,22 +949,10 @@ unsafe extern "system" fn window_proc(
             with_app(App::commit);
         }
         WM_REFRESH => {
-            let inputs = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VK_F24,
-                        wScan: 0,
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: OWN_INPUT,
-                    },
-                },
-            });
-            SendInput(&inputs, size_of::<INPUT>() as i32);
+            with_app(App::refresh);
         }
         WM_TIMER if wparam.0 == TIMER_ACK => {
-            with_app(|app| app.settle(false));
+            with_app(App::settle);
         }
         WM_TRAY if matches!((lparam.0 & 0xFFFF) as u32, WM_RBUTTONUP | WM_CONTEXTMENU) => {
             tray_menu(window)
@@ -1042,6 +1146,14 @@ pub fn run() {
         let (Ok(window), Ok(popup)) = (window, popup) else {
             return complain("无法创建窗口");
         };
+        let round = DWMWCP_ROUND;
+        let rounded = DwmSetWindowAttribute(
+            popup,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const round).cast(),
+            size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+        )
+        .is_ok();
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         add_tray(window, &config.trigger_name);
         APP.with(|cell| {
@@ -1060,7 +1172,9 @@ pub fn run() {
                 rime_dir: rime::dir().inspect(|dir| rime::forget(dir)),
                 replacing: false,
                 rime_shown: false,
-                rime_window: None,
+                pending: None,
+                stale: None,
+                rounded,
                 window,
                 popup,
                 uia: None,

@@ -17,6 +17,10 @@ pub fn dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("rime-flow").join("voice"))
 }
 
+/// Shown in place of a dropped word's replacements: Rime always highlights a candidate, so the
+/// unhighlighted list the other frontends show would look as if Backspace did nothing.
+const DROPPED: &str = "（已删，退格恢复）";
+
 /// The view file for `lua/mixed_voice.lua`. Line breaks inside the text become spaces.
 pub fn format(id: u64, op: Op, view: Option<&View>, text: &str) -> String {
     let clean = |s: &str| s.replace(['\r', '\n'], " ");
@@ -25,7 +29,11 @@ pub fn format(id: u64, op: Op, view: Option<&View>, text: &str) -> String {
         Op::Commit => "commit",
         Op::Clear => "clear",
     };
+    let dropped = [DROPPED.to_owned()];
     let (cursor, preedit, candidates) = match view {
+        Some(view) if view.cursor.is_none() && !view.candidates.is_empty() => {
+            (0, view.aux.replace("〔〕", "〔已删〕"), &dropped[..])
+        }
         Some(view) => {
             let cursor = view.cursor.map_or(-1, |c| c as i64);
             // The sentence with the current word marked, or else the highlighted candidate.
@@ -87,9 +95,9 @@ mod tests {
     #[test]
     fn whole_sentence_shows_as_the_input_and_one_candidate() {
         let view = View {
-            aux: String::new(),
             candidates: vec!["帮我 check 一下".into()],
             cursor: Some(0),
+            ..View::default()
         };
         assert_eq!(
             format(3, Op::Show, Some(&view), ""),
@@ -103,6 +111,7 @@ mod tests {
             aux: "帮我〔check〕一下".into(),
             candidates: vec!["check".into(), "Check".into()],
             cursor: Some(1),
+            ..View::default()
         };
         assert_eq!(
             format(4, Op::Show, Some(&view), ""),
@@ -111,15 +120,21 @@ mod tests {
     }
 
     #[test]
-    fn status_has_no_candidates_and_commit_carries_the_text() {
+    fn a_dropped_word_says_so_instead_of_highlighting_a_replacement() {
         let view = View {
-            aux: "正在听…".into(),
+            aux: "并且〔〕".into(),
+            candidates: vec!["好像".into(), "好想".into()],
+            cursor: None,
             ..View::default()
         };
         assert_eq!(
-            format(5, Op::Show, Some(&view), ""),
-            "rime-flow-voice 1\n5\nshow\n-1\n正在听…\nend\n"
+            format(6, Op::Show, Some(&view), ""),
+            format!("rime-flow-voice 1\n6\nshow\n0\n并且〔已删〕\n{DROPPED}\nend\n")
         );
+    }
+
+    #[test]
+    fn commit_carries_the_text() {
         assert_eq!(
             format(5, Op::Commit, None, "一行\n两行"),
             "rime-flow-voice 1\n5\ncommit\n-1\n一行 两行\nend\n"

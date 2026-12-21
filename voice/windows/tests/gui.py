@@ -10,8 +10,9 @@ it draws its own window:
 hold, release, confirm with Space puts the sentence in; moving the focus away while the
 candidate shows puts nothing in and tells the core `reject`; Escape cancels while recognizing.
 Then it runs as installed with the Chinese layout and Weasel (lua/mixed_voice.lua installed),
-and while held the status still floats in the frontend's window, but the candidate shows in
-Weasel's window: Space commits through Rime, the arrows replace a word, and typing on drops it.
+and only the listening status floats in the frontend's window: what was heard shows in Weasel's
+window while held, Space commits through Rime, the arrows replace a word, Backspace drops one,
+and typing on drops the candidate.
 """
 import ctypes, ctypes.wintypes as wt, os, pathlib, subprocess, sys, tempfile, textwrap, time, tkinter as tk
 
@@ -199,7 +200,8 @@ def main():
             return 1
         entry.delete(0, 'end'); focus(entry)
         key(0xA5, extended=True); pump(0.6)
-        check('listening floats beside the field', panel_visible() and acknowledged() == '',
+        # Only the indicator floats; what was heard is already in Weasel's window.
+        check('heard text goes to Rime while held', panel_visible() and acknowledged() == '1',
               repr(panel_visible()))
         key(0xA5, up=True, extended=True); pump(0.8)
         check('Rime shows the candidate', acknowledged() == '1' and not panel_visible(),
@@ -216,9 +218,16 @@ def main():
 
         entry.delete(0, 'end'); focus(entry)
         session()
+        for vk in (0x27, 0x27, 0x08):  # Right to 帮我, Right to check, Backspace drops it
+            tap(vk); pump(0.2)
+        tap(0x0D); pump(0.6)
+        check('backspace drops a word in Weasel', entry.get() == '帮我  一下', repr(entry.get()))
+
+        entry.delete(0, 'end'); focus(entry)
+        session()
         tap(0x4E); pump(0.4)  # n: the user types on
         lines = log.read_text(encoding='utf-8').splitlines()
-        check('typing drops the candidate', SENTENCE not in entry.get() and 'reject\t3' in lines,
+        check('typing drops the candidate', SENTENCE not in entry.get() and 'reject\t4' in lines,
               repr((entry.get(), lines[-2:])))
         tap(0x1B); pump(0.3)
     finally:
