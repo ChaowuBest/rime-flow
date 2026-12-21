@@ -51,11 +51,16 @@ jobs:
         with:
           name: rime-flow-windows-x64
       - name: Install Weasel
+        timeout-minutes: 5
         run: |
           Invoke-WebRequest https://github.com/rime/weasel/releases/download/0.18.0/weasel-0.18.0.0-installer.exe -OutFile weasel.exe
           if ((Get-FileHash weasel.exe).Hash -ne $env:WEASEL_SHA256) { throw 'checksum mismatch' }
-          Start-Process .\weasel.exe /S -Wait
+          # -Wait would also wait for WeaselServer, which the installer leaves running.
+          $setup = Start-Process .\weasel.exe /S -PassThru
+          $setup.WaitForExit()
+          if ($setup.ExitCode) { throw "Weasel setup failed: $($setup.ExitCode)" }
       - name: Install, type, upgrade, uninstall
+        timeout-minutes: 8
         run: |
           Expand-Archive rime-flow-windows-x64.zip -DestinationPath $env:RUNNER_TEMP
           $package = "$env:RUNNER_TEMP\rime-flow-windows-x64"
