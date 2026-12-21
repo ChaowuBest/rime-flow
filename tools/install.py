@@ -50,6 +50,7 @@ def plan(terms):
         'lua/mixed_recent.lua': PROJECT / 'lua/mixed_recent.lua',
         'lua/mixed_emoji.lua': PROJECT / 'lua/mixed_emoji.lua',
         'lua/mixed_revise_menu.lua': PROJECT / 'lua/mixed_revise_menu.lua',
+        'lua/mixed_voice.lua': PROJECT / 'lua/mixed_voice.lua',
         f'mixed-input/{NATIVE}': PROJECT / 'target/release' / NATIVE,
         'mixed-input/english.tsv': PROJECT / 'private/english.tsv',
         'mixed-input/pinyin.tsv': PROJECT / 'private/pinyin.tsv',

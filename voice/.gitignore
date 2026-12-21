@@ -1,4 +1,5 @@
 /core/target/
 /android/target/
+/windows/target/
 *.so
 .prefix

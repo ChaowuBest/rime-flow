@@ -6,10 +6,16 @@ license = "GPL-3.0-or-later"
 publish = false
 description = "Push-to-talk streaming speech core for Rime Flow. One child process per frontend, line protocol on stdio."
 
-[dependencies]
+# The prebuilt static libraries need the MSVC linker. The C API DLL links with either Windows
+# toolchain, so Windows uses it and ships the DLLs beside the program.
+[target.'cfg(not(windows))'.dependencies]
 sherpa-onnx = "=2.0.4"
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(windows)'.dependencies]
+sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"] }
+wasapi = "0.13"
+
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
 libpulse-binding = "2"
 libpulse-simple-binding = "2"
 

@@ -5,6 +5,7 @@
 //! result appeared.
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -39,10 +40,11 @@ impl Keeper {
         else {
             return Ok(());
         };
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.directory)?;
+        let mut directory = DirBuilder::new();
+        directory.recursive(true);
+        #[cfg(unix)]
+        directory.mode(0o700);
+        directory.create(&self.directory)?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let name = format!("{}.wav", now.unwrap_or_default().as_millis());
         let mut audio = private(&self.directory.join(&name))?;
@@ -62,10 +64,14 @@ impl Keeper {
     }
 }
 
-/// Opened for appending, readable by the owner only.
+/// Opened for appending, readable by the owner only. On Windows the profile directory's
+/// inherited permissions already keep it to the user.
 fn private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.create(true).append(true).mode(0o600).open(path)
+    options.create(true).append(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    options.open(path)
 }
 
 fn wav(samples: &[f32]) -> Vec<u8> {
@@ -90,7 +96,6 @@ fn wav(samples: &[f32]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn writes_only_the_settled_result() {
@@ -108,11 +113,15 @@ mod tests {
         assert_eq!(rest, "0.0\taccept\t嗯，你好 hi\t\n");
         let audio = std::fs::read(directory.join(name)).unwrap();
         assert_eq!(audio[40..], [4, 0, 0, 0, 0, 0x40, 0, 0x80]);
-        let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;
-        assert_eq!(
-            (mode(&directory), mode(&directory.join(name))),
-            (0o700, 0o600)
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;
+            assert_eq!(
+                (mode(&directory), mode(&directory.join(name))),
+                (0o700, 0o600)
+            );
+        }
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

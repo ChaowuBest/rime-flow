@@ -1,0 +1,462 @@
+//! What keys and core messages do to one speech session. Mirrors the Fcitx5 frontend
+//! (`voice/fcitx5/rimeflowvoice.cpp`) and makes no Windows calls, so it is tested anywhere.
+//!
+//! A session belongs to the input box it started in. Hold the key and speak, let go, and the
+//! sentence becomes a candidate. Only confirming it puts text into the application.
+
+/// Unicode code points in the original final above which word editing is off.
+const MAX_EDITABLE: usize = 20;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum State {
+    Idle,
+    Recording,
+    Recognizing,
+    Confirming,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Key {
+    Trigger,
+    Escape,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Backspace,
+    Delete,
+    Space,
+    Enter,
+    Digit(u8),
+    Modifier,
+    Other,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Action {
+    /// Check the focused box and, if it may be recorded, start the core and send `start`.
+    Listen,
+    /// A protocol line: verb, session id and optional text.
+    Send(&'static str, u64, String),
+    Commit(String),
+    Draw,
+}
+
+struct Piece {
+    /// What was recognized, then replacements.
+    options: Vec<String>,
+    /// `None` when the word was dropped.
+    chosen: Option<usize>,
+}
+
+impl Piece {
+    fn text(&self) -> &str {
+        self.chosen.map_or("", |i| &self.options[i])
+    }
+    /// Spaces and punctuation are passed over.
+    fn word(&self) -> bool {
+        self.options.len() > 1
+            || self.options[0]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric)
+    }
+}
+
+/// What the candidate window shows. `status` is the floating listening indicator or an
+/// error; what was heard so far is already the one candidate, as in the input method's box.
+#[derive(Debug, Default, Eq, PartialEq)]
+pub struct View {
+    pub status: String,
+    pub aux: String,
+    pub candidates: Vec<String>,
+    pub cursor: Option<usize>,
+}
+
+#[derive(Default)]
+pub struct Session {
+    state: Option<State>,
+    pieces: Vec<Piece>,
+    final_len: usize,
+    /// `None` while the whole sentence is selected.
+    focus: Option<usize>,
+    /// Tells this session's answers from those of an earlier one.
+    pub id: u64,
+    status: String,
+    /// What was heard so far.
+    heard: String,
+}
+
+impl Session {
+    pub fn state(&self) -> State {
+        self.state.unwrap_or(State::Idle)
+    }
+
+    fn editable(&self) -> bool {
+        self.state() == State::Confirming && self.final_len <= MAX_EDITABLE
+    }
+
+    /// Returns whether the key is kept from the application, and what to do.
+    pub fn key(&mut self, key: Key, down: bool) -> (bool, Vec<Action>) {
+        let mut actions = Vec::new();
+        if key == Key::Trigger {
+            if !down {
+                if self.state() == State::Recording {
+                    actions.push(self.send("stop"));
+                    self.state = Some(State::Recognizing);
+                }
+            } else if self.state() != State::Recording {
+                // Key repeat while held changes nothing.
+                self.cancel(&mut actions);
+                self.state = Some(State::Recording);
+                self.id += 1;
+                actions.push(Action::Listen);
+            }
+            return (true, actions);
+        }
+        if !down || self.state() == State::Idle || key == Key::Modifier {
+            return (false, actions);
+        }
+        if key == Key::Escape {
+            if self.focus.is_some() {
+                // First back to what was recognized, then out.
+                self.pieces.iter_mut().for_each(|p| p.chosen = Some(0));
+                self.focus = None;
+                actions.push(Action::Draw);
+            } else {
+                self.cancel(&mut actions);
+            }
+            return (true, actions);
+        }
+        if self.editable() && self.revise(key) {
+            actions.push(Action::Draw);
+            return (true, actions);
+        }
+        let confirming = self.state() == State::Confirming;
+        if confirming && matches!(key, Key::Space | Key::Enter | Key::Digit(1)) {
+            let text = self.sentence(false);
+            actions.push(Action::Send("accept", self.id, text.clone()));
+            self.clear();
+            actions.extend([Action::Commit(text), Action::Draw]);
+            return (true, actions);
+        }
+        if confirming && !self.editable() && harmless(key) {
+            return (true, actions); // keep the long candidate on screen, without word editing
+        }
+        self.cancel(&mut actions); // the user went on typing; the key still does its normal work
+        (false, actions)
+    }
+
+    /// Left and right walk through the words, up and down or a number replace the current one,
+    /// backspace drops it. Returns whether the key was meant for this.
+    fn revise(&mut self, key: Key) -> bool {
+        if matches!(key, Key::Left | Key::Right) {
+            let size = self.pieces.len() as isize;
+            let step = if key == Key::Left { -1 } else { 1 };
+            let mut next = match self.focus {
+                None if key == Key::Left => size - 1,
+                None => 0,
+                Some(at) => at as isize + step,
+            };
+            while next >= 0 && next < size && !self.pieces[next as usize].word() {
+                next += step;
+            }
+            if next >= 0 && next < size {
+                self.focus = Some(next as usize);
+            }
+            return true; // moving the application's cursor now would only confuse
+        }
+        let Some(at) = self.focus else { return false };
+        let piece = &mut self.pieces[at];
+        let last = piece.options.len() - 1;
+        piece.chosen = match key {
+            Key::Up => Some(piece.chosen.unwrap_or(0).saturating_sub(1)),
+            Key::Down => Some(piece.chosen.map_or(0, |c| (c + 1).min(last))),
+            Key::Backspace if piece.chosen.is_none() => Some(0),
+            Key::Backspace => None,
+            Key::Digit(d) if d >= 1 => {
+                if usize::from(d) <= last + 1 {
+                    Some(usize::from(d) - 1)
+                } else {
+                    piece.chosen
+                }
+            }
+            _ => return false,
+        };
+        true
+    }
+
+    /// Ends the session without putting any text into the application.
+    pub fn cancel(&mut self, actions: &mut Vec<Action>) {
+        match self.state() {
+            State::Idle => return,
+            State::Recording | State::Recognizing => actions.push(self.send("cancel")),
+            State::Confirming => actions.push(self.send("reject")),
+            State::Failed => {}
+        }
+        self.clear();
+        actions.push(Action::Draw);
+    }
+
+    pub fn clear(&mut self) {
+        self.state = None;
+        self.pieces.clear();
+        self.final_len = 0;
+        self.focus = None;
+        self.status.clear();
+        self.heard.clear();
+    }
+
+    /// The message stays until the next key press or focus change.
+    pub fn fail(&mut self, reason: String) -> Vec<Action> {
+        if self.state() == State::Idle {
+            return Vec::new();
+        }
+        self.state = Some(State::Failed);
+        self.status = reason;
+        self.heard.clear();
+        vec![Action::Draw]
+    }
+
+    pub fn core_exited(&mut self) -> Vec<Action> {
+        match self.state() {
+            State::Recording | State::Recognizing => {
+                self.fail("语音核心已退出，再按一次会重新启动".into())
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// One line from the core: `KIND \t ID \t TEXT`.
+    pub fn message(&mut self, line: &str) -> Vec<Action> {
+        let mut fields = line.splitn(3, '\t');
+        let (Some(kind), Some(id), text) =
+            (fields.next(), fields.next(), fields.next().unwrap_or(""))
+        else {
+            return Vec::new();
+        };
+        let ours = id == self.id.to_string();
+        if kind == "choices" {
+            if self.editable() && ours && self.focus.is_none() {
+                self.pieces = split(text);
+            }
+            return Vec::new();
+        }
+        let waiting = matches!(self.state(), State::Recording | State::Recognizing);
+        if !waiting || !(ours || id == "0") {
+            return Vec::new();
+        }
+        match kind {
+            // Only now is the microphone really open.
+            "recording" => self.status = "正在听…".into(),
+            "partial" => self.heard = text.into(),
+            "error" => return self.fail(format!("语音输入失败：{text}")),
+            "final" if text.is_empty() => {
+                let mut actions = Vec::new();
+                self.cancel(&mut actions);
+                return actions;
+            }
+            "final" => {
+                self.state = Some(State::Confirming);
+                self.final_len = text.chars().count();
+                self.pieces = vec![Piece {
+                    options: vec![text.into()],
+                    chosen: Some(0),
+                }];
+                self.focus = None;
+            }
+            _ => return Vec::new(),
+        }
+        vec![Action::Draw]
+    }
+
+    fn sentence(&self, mark: bool) -> String {
+        let mut all = String::new();
+        for (i, piece) in self.pieces.iter().enumerate() {
+            let here = mark && self.focus == Some(i);
+            if here {
+                all.push('〔');
+            }
+            all.push_str(piece.text());
+            if here {
+                all.push('〕');
+            }
+        }
+        all
+    }
+
+    /// Either the whole sentence as the only candidate, or the sentence with the current word
+    /// marked above that word's replacements. Nothing before the microphone is open.
+    pub fn view(&self) -> Option<View> {
+        match self.state() {
+            State::Idle => None,
+            State::Recording | State::Recognizing | State::Failed
+                if self.status.is_empty() && self.heard.is_empty() =>
+            {
+                None
+            }
+            State::Recording | State::Recognizing | State::Failed => Some(View {
+                status: self.status.clone(),
+                candidates: Vec::from_iter((!self.heard.is_empty()).then(|| self.heard.clone())),
+                cursor: (!self.heard.is_empty()).then_some(0),
+                ..View::default()
+            }),
+            State::Confirming => Some(match self.focus {
+                None => View {
+                    candidates: vec![self.sentence(false)],
+                    cursor: Some(0),
+                    ..View::default()
+                },
+                Some(at) => View {
+                    aux: self.sentence(true),
+                    candidates: self.pieces[at].options.clone(),
+                    cursor: self.pieces[at].chosen,
+                    ..View::default()
+                },
+            }),
+        }
+    }
+
+    fn send(&self, verb: &'static str) -> Action {
+        Action::Send(verb, self.id, String::new())
+    }
+}
+
+/// Navigation and editing keys that must not dismiss a long candidate.
+fn harmless(key: Key) -> bool {
+    matches!(
+        key,
+        Key::Left
+            | Key::Right
+            | Key::Up
+            | Key::Down
+            | Key::Home
+            | Key::End
+            | Key::PageUp
+            | Key::PageDown
+            | Key::Backspace
+            | Key::Delete
+            | Key::Digit(1..=9)
+    )
+}
+
+/// `choices` fields: pieces separated by tabs, each followed by its replacements after U+001F.
+fn split(fields: &str) -> Vec<Piece> {
+    fields
+        .split('\t')
+        .map(|field| Piece {
+            options: field.split('\u{1f}').map(str::to_owned).collect(),
+            chosen: Some(0),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn confirming(final_text: &str, choices: &str) -> Session {
+        let mut s = Session::default();
+        s.key(Key::Trigger, true);
+        s.key(Key::Trigger, false);
+        s.message(&format!("final\t1\t{final_text}"));
+        s.message(&format!("choices\t1\t{choices}"));
+        s
+    }
+
+    #[test]
+    fn hold_release_confirm_commits_once() {
+        let mut s = Session::default();
+        assert_eq!(s.key(Key::Trigger, true), (true, vec![Action::Listen]));
+        assert_eq!(s.key(Key::Trigger, true), (true, vec![])); // repeat
+        assert_eq!(
+            s.key(Key::Trigger, false),
+            (true, vec![Action::Send("stop", 1, String::new())])
+        );
+        assert_eq!(s.message("recording\t1\t"), vec![Action::Draw]);
+        assert_eq!(s.message("partial\t1\t帮我"), vec![Action::Draw]);
+        // The status floats; what was heard is already the candidate.
+        let view = s.view().unwrap();
+        assert_eq!((view.status.as_str(), view.candidates), ("正在听…", vec!["帮我".to_string()]));
+        assert_eq!(s.message("final\t1\t帮我 check 一下"), vec![Action::Draw]);
+        assert_eq!(s.view().unwrap().status, "");
+        let (kept, actions) = s.key(Key::Space, true);
+        assert!(kept);
+        assert!(actions.contains(&Action::Commit("帮我 check 一下".into())));
+        assert_eq!(s.state(), State::Idle);
+    }
+
+    #[test]
+    fn late_answers_of_an_old_session_are_ignored() {
+        let mut s = Session::default();
+        s.key(Key::Trigger, true);
+        s.key(Key::Trigger, false);
+        s.key(Key::Trigger, true); // second session, id 2
+        assert!(s.message("final\t1\told").is_empty());
+        assert_eq!(s.state(), State::Recording);
+    }
+
+    #[test]
+    fn typing_cancels_and_lets_the_key_through() {
+        let mut s = confirming("你好", "你好\u{1f}拟好");
+        let (kept, actions) = s.key(Key::Other, true);
+        assert!(!kept);
+        assert_eq!(actions[0], Action::Send("reject", 1, String::new()));
+        assert_eq!(s.state(), State::Idle);
+    }
+
+    #[test]
+    fn words_are_revised_and_escape_restores() {
+        let mut s = confirming("用 python 写", "用\t \tpython\u{1f}Python\t \t写\u{1f}些");
+        s.key(Key::Left, true); // last word
+        s.key(Key::Down, true);
+        assert_eq!(s.view().unwrap().aux, "用 python 〔些〕");
+        s.key(Key::Left, true); // skips the space
+        s.key(Key::Digit(2), true);
+        s.key(Key::Backspace, true); // drop it
+        assert_eq!(s.sentence(false), "用  些");
+        s.key(Key::Backspace, true); // restore the first option
+        assert_eq!(s.sentence(false), "用 python 些");
+        s.key(Key::Escape, true);
+        assert_eq!(
+            s.view().unwrap().candidates,
+            vec!["用 python 写".to_string()]
+        );
+        assert_eq!(s.state(), State::Confirming);
+        s.key(Key::Escape, true);
+        assert_eq!(s.state(), State::Idle);
+    }
+
+    #[test]
+    fn long_results_confirm_whole_and_ignore_navigation() {
+        let long = "这是一句超过二十个字的很长很长的语音识别结果用来测试";
+        let mut s = confirming(long, long);
+        assert_eq!(s.key(Key::Left, true), (true, vec![]));
+        assert_eq!(s.view().unwrap().candidates, vec![long.to_string()]);
+        let (_, actions) = s.key(Key::Digit(1), true);
+        assert!(actions.contains(&Action::Commit(long.into())));
+    }
+
+    #[test]
+    fn empty_final_and_errors_end_the_session() {
+        let mut s = Session::default();
+        s.key(Key::Trigger, true);
+        s.key(Key::Trigger, false);
+        s.message("final\t1\t");
+        assert_eq!(s.state(), State::Idle);
+        s.key(Key::Trigger, true);
+        s.message("partial\t2\t听到一半"); // what was heard goes with the error
+        s.message("error\t0\tno microphone");
+        assert_eq!(s.state(), State::Failed);
+        assert_eq!(s.view().unwrap().status, "语音输入失败：no microphone");
+        assert!(s.view().unwrap().candidates.is_empty());
+        let (kept, _) = s.key(Key::Other, true);
+        assert!(!kept);
+        assert_eq!(s.state(), State::Idle);
+    }
+}

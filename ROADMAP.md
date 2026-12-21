@@ -69,6 +69,8 @@ Linux 版本按住说话、松开出候选、确认才上屏；Android 使用 Tr
 - [ ] **语气助词清洗。** 已实现保守填充词清洗与单元测试，仍需用本机 91 条录音核对语义语气词不被误删；原始识别结果保留供核对。
 - [x] **长语音关闭逐词候选。** 前端当前按 20 个 Unicode 码点（提案阈值）关闭逐词编辑，保留 1/空格/回车整句确认和短语音逐词选择；阈值仍需真实录音校准。
 - [x] **候选窗常显。** 左右选词时复用同一候选列表并持续显示，移动焦点不再重置候选面板；沙箱和隔离 GTK 窗口通过。
+- [x] **Windows 前端。** 小狼毫旁的托盘程序 `voice/windows` 按住右 Alt 说话、松开出候选、确认才上屏，按键逻辑与 Fcitx5 插件相同；核心改用 WASAPI 录音，预先建好录音客户端后按键到开麦约 25 到 70 ms。用 llvm-mingw 和 gnullvm 工具链免 Visual Studio 构建。
+- [ ] Windows 真实麦克风和真实窗口试用。重点看浏览器、Windows Terminal 和 VS Code 的候选位置、焦点切换，以及小狼毫中文模式下的上屏。
 - [ ] **语音独立开关。** 不卸载、不重启输入法就能打开或关闭语音。关闭后触发键还给应用，核心进程退出，打字不受影响。
 - [x] **Android Trime 前端。** 已有 26 键布局、工具栏语音、剪贴板、短语、长按空格和 JNI 离线语音；基线 `e29d35b07f` 已在 Android 17 arm64 手机上安装使用。用户主题已支持从应用专属 Rime 目录加载，坏主题回退并记录加载错误；Android JNI 现在复用 `voice/core` 的共享无 UI 会话 API，松键后通过 `poll_tail` 处理尾音，并拒绝在密码框启动录音。
 - [x] **Trime Fork 与可复现构建。** `android/build-trime.sh` 和 `android/trime-source.lock` 已能锁定上游 commit、校验补丁并重建下游工作树；正式本地 Fork 位于 `.work/android/trime-fork`，分支 `rime-flow/android-v1`，提交见 `android/trime-fork.lock`。远端 Fork 尚未推送。
