@@ -34,6 +34,24 @@ make -C fcitx5 install
 
 触发键、模型目录和 Rime 目录在 Fcitx5 配置的“附加组件 → 行云语音”里改。
 
+## Windows 实验版
+
+Windows 上语音是小狼毫旁边的托盘程序，操作与上表相同：按住右 Alt 说话，松开出候选，空格、回车或 1 上屏，方向键逐词改，Esc 取消。切换窗口或输入框时候选作废；小狼毫正在显示拼音候选时按触发键不起作用；UI 自动化报告为密码框的输入框不录音。候选窗跟随系统光标，浏览器、终端这类不提供系统光标的程序里显示在窗口下方。
+
+需要 Python 3、Rust，以及 MSVC 生成工具或 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)。不装 Visual Studio 时用 llvm-mingw 和 gnullvm 工具链，并把 llvm-mingw 的 `bin` 放进 `PATH`：
+
+```powershell
+winget install MartinStorsjo.LLVM-MinGW.UCRT
+rustup toolchain install stable-x86_64-pc-windows-gnullvm
+python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-windows-gnullvm
+```
+
+不需要管理员权限。安装器编译核心和前端，连同 sherpa-onnx 的 DLL 复制到 `%LOCALAPPDATA%\rime-flow\voice`，下载并校验模型到 `%LOCALAPPDATA%\rime-flow\voice-model`（已下载的压缩包用 `--model-archive` 复用），设为登录时启动并立即运行。核心加载模型约 10 秒，之后常驻约 400 MiB。`check` 检查安装状态，`uninstall` 移除程序和开机启动，加 `--remove-model` 同时删除模型。
+
+触发键、核心、模型、Rime 目录和录音目录在 `%APPDATA%\rime-flow\voice.ini` 里改，托盘菜单“设置…”直接打开它，改完从托盘退出再重新启动。右 Alt 在美式键盘上不承担其他功能；用 AltGr 输入符号的键盘布局应改成 `RCtrl`、`F13` 之类。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
+
+`voice/windows/tests/gui.py` 用脚本化的核心在真实窗口里检查上屏、失焦作废和 Esc 取消。它会抢占焦点并模拟按键约十秒，运行期间不要操作键盘。
+
 ## 词库
 
 语音自动读 Fcitx5 的 Rime 用户目录（`~/.local/share/fcitx5/rime`），不用另外登记：
@@ -90,6 +108,7 @@ let text = session.finish()?;
 
 - `core/`：共享的 Rust 识别库与桌面进程。库负责流式会话、词表、清洗和选词；进程负责录音与 stdin/stdout 协议。第一次使用时启动，之后常驻，连同万象词典约占 460 MiB 内存。协议见 `core/src/main.rs` 开头。
 - `fcitx5/`：按键、候选、确认、取消。
+- `windows/`：Windows 托盘前端，按键逻辑在 `src/session.rs`，与 `fcitx5/` 一一对应，可在任何系统上单元测试。
 - `android/`：Android JNI 桥。Trime 在输入法进程内录音，调用 `core/` 的识别、词表和清洗逻辑，不启动 Linux 语音进程。
 - `tests/`：在独立的 Fcitx5、虚拟麦克风和会话总线里运行，不接触正在使用的输入法。
 

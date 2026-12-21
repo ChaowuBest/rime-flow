@@ -12,14 +12,14 @@ mod asr;
 mod bpe;
 mod clean;
 mod keep;
+mod mic;
 mod revise;
 mod tail;
 mod terms;
 
 use asr::{Asr, Options};
 use keep::Keeper;
-use libpulse_binding::{def::BufferAttr, sample, stream::Direction};
-use libpulse_simple_binding::Simple;
+use mic::Mic;
 use revise::{Lexicon, Piece};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -52,50 +52,20 @@ struct Session {
 }
 
 fn record(id: u64, flags: &Flags, audio: &Sender<Vec<f32>>) -> Result<(), String> {
-    let spec = sample::Spec {
-        format: sample::Format::S16le,
-        channels: 1,
-        rate: 16_000,
-    };
-    let bytes = (FRAME * 2) as u32;
-    let latency = BufferAttr {
-        maxlength: u32::MAX,
-        tlength: u32::MAX,
-        prebuf: u32::MAX,
-        minreq: u32::MAX,
-        fragsize: bytes,
-    };
-    let source = Simple::new(
-        None,
-        "Rime Flow",
-        Direction::Record,
-        None,
-        "speech input",
-        &spec,
-        None,
-        Some(&latency),
-    )
-    .map_err(|e| e.to_string().unwrap_or_else(|| "no microphone".into()))?;
-    let mut buffer = [0u8; FRAME * 2];
+    let mut source = Mic::open()?;
+    let mut frame = [0f32; FRAME];
     let mut tail = Tail::default();
     for n in 0..MAX_SECONDS * 50 {
-        source
-            .read(&mut buffer)
-            .map_err(|e| e.to_string().unwrap_or_else(|| "recording failed".into()))?;
+        source.read(&mut frame)?;
         if flags.cancelled.load(Relaxed) {
             return Ok(());
         }
         if n == 0 {
             say("recording", id, "");
         }
-        let frame: Vec<f32> = buffer
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
-            .collect();
         tail.push(&frame);
-        if audio.send(frame).is_err() || (flags.released.load(Relaxed) && tail.finished()) {
+        if audio.send(frame.to_vec()).is_err() || (flags.released.load(Relaxed) && tail.finished())
+        {
             break;
         }
     }
@@ -140,6 +110,7 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
 }
 
 fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
+    std::thread::spawn(mic::prepare);
     let (sessions, queue) = channel::<Session>();
     let keeper = Arc::new(keeper);
     let offers = keeper.clone();
