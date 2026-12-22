@@ -56,7 +56,8 @@ pub fn text(input: &str) -> String {
         if !(after_separator && c.is_whitespace()) {
             out.push(c);
         }
-        after_separator = SOFT_SEPARATOR.contains(&c);
+        // Preserve the recognizer's English word boundary after an ASCII comma.
+        after_separator = matches!(c, '，' | '、');
     }
     out
 }
@@ -170,6 +171,15 @@ mod tests {
         );
         assert_eq!(text("呃你觉得呢"), "你觉得呢");
         assert_eq!(text("嗯嗯 继续"), "继续");
+    }
+
+    #[test]
+    fn preserves_english_spacing_after_a_comma() {
+        assert_eq!(candidate("The boy, and his dog."), "The boy, and his dog.");
+        assert_eq!(
+            candidate("Hello, world. 然后， 我知道了"),
+            "Hello, world. 然后，我知道了"
+        );
     }
 
     #[test]

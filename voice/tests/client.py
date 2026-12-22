@@ -41,6 +41,14 @@ def input_method():
     return str(o.CurrentInputMethod(dbus_interface='org.fcitx.Fcitx.Controller1'))
 
 
+def voice_config(**values):
+    controller = dbus.Interface(bus.get_object('org.fcitx.Fcitx5', '/controller'), 'org.fcitx.Fcitx.Controller1')
+    if values:
+        controller.SetConfig('fcitx://config/addon/rimeflowvoice', dbus.Dictionary(values, signature='sv'))
+    else:
+        controller.ReloadAddonConfig('rimeflowvoice')
+
+
 class Box:
     """One input box. `text` is what the user would see in it."""
 

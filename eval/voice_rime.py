@@ -7,6 +7,7 @@ Works on a copy of a deployed Wanxiang user directory with this checkout's Lua f
 directory, its learning records and Weasel are not touched.
 """
 import argparse
+import ctypes as c
 import os
 import shutil
 import sys
@@ -24,10 +25,29 @@ def view(id, op, cursor, preedit, *candidates):
     return '\n'.join(['rime-flow-voice 1', str(id), op, str(cursor), preedit, *candidates, 'end', ''])
 
 
+def protect(text, purpose=b'rime-flow-voice/view/v1'):
+    """Produce the Windows frontend's current-user envelope for this synthetic view."""
+    class Blob(c.Structure):
+        _fields_ = [('size', c.c_uint32), ('data', c.c_void_p)]
+
+    raw = text.encode('utf-8')
+    data = Blob(len(raw), c.cast(c.c_char_p(raw), c.c_void_p))
+    entropy = Blob(len(purpose), c.cast(c.c_char_p(purpose), c.c_void_p))
+    out = Blob()
+    if not c.windll.crypt32.CryptProtectData(c.byref(data), None, c.byref(entropy), None, None,
+                                            1, c.byref(out)):
+        raise c.WinError()
+    try:
+        return c.string_at(out.data, out.size)
+    finally:
+        c.windll.kernel32.LocalFree(c.c_void_p(out.data))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--user', type=Path, default=Path(os.environ.get('APPDATA', '')) / 'Rime')
     parser.add_argument('--library', type=Path, default=default_library())
+    parser.add_argument('--plugin', type=Path, help='test this rime_mixed_input.dll instead of the installed copy')
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix='voice-rime-'))
     shadow = work / 'user'
@@ -38,6 +58,8 @@ def main():
         shutil.copyfile(path, shadow / path.name)
     for name in ('mixed_hooks.lua', 'mixed_voice.lua'):
         shutil.copyfile(ROOT / 'lua' / name, shadow / 'lua' / name)
+    if args.plugin:
+        shutil.copyfile(args.plugin, shadow / 'mixed-input' / 'rime_mixed_input.dll')
     exchange = work / 'local' / 'rime-flow' / 'voice'
     exchange.mkdir(parents=True)
     os.environ['LOCALAPPDATA'] = str(work / 'local')  # read by the Lua module when it loads
@@ -53,11 +75,22 @@ def main():
     try:
         sid = rime.session()
 
-        def show(text):
-            (exchange / 'view').write_text(text, encoding='utf-8', newline='\n')
+        def deliver(payload):
+            (exchange / 'view').write_bytes(payload)
             accepted = rime.key(sid, F24)
             rime.api.process_key(sid, F24, RELEASE)
             return accepted
+
+        def show(text):
+            return deliver(protect(text))
+
+        sample = view(9, 'show', 0, '拒绝', '拒绝')
+        for name, payload in [('legacy plaintext', sample.encode()),
+                              ('wrong purpose', protect(sample, b'other')),
+                              ('truncated envelope', protect(sample)[:-8]),
+                              ('wrong format', protect('unrelated data'))]:
+            deliver(payload)
+            check(f'{name} ignored', not rime.context(sid)['input'] and not (exchange / 'ack').exists())
 
         check('F24 is taken', show(view(1, 'show', -1, '正在听…')))
         ctx = rime.context(sid)

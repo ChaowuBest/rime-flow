@@ -16,6 +16,9 @@ sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["share
 wasapi = "0.13"
 
 [target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
+base64 = "0.22"
+ring = "0.17"
+zeroize = "1"
 libpulse-binding = "2"
 libpulse-simple-binding = "2"
 

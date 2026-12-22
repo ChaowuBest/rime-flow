@@ -141,6 +141,10 @@ mod tests {
             ("node js, vs code.", "Node.js, VS Code."),
             ("i phone 和 mac book pro", "iPhone 和 MacBook Pro"),
             ("P C I E 接口", "PCIe 接口"),
+            ("启用 v a d，再导出 g g u f", "启用 VAD，再导出 GGUF"),
+            ("检查 A B I F F I 和 L S P R P C", "检查 ABI FFI 和 LSP RPC"),
+            ("配置 v l a n 和 c i d r", "配置 VLAN 和 CIDR"),
+            ("y y d s，x s w l！", "YYDS，XSWL！"),
         ] {
             assert_eq!(plain(heard), expected);
         }
@@ -166,6 +170,7 @@ mod tests {
             "3.14 和 10-20",
             "安卓原生的 material science",
             "go home and read a word",
+            "Abi wrote a script for the server.",
             " 前后有空格 a ",
         ] {
             assert_eq!(plain(text), text);
@@ -178,10 +183,11 @@ mod tests {
             "Github".to_owned(),
             "Foo Bar".to_owned(),
             "herdr".to_owned(),
+            "Gguf".to_owned(),
         ];
         assert_eq!(
-            write("git hub foobar HERDR", &terms),
-            "Github Foo Bar HERDR"
+            write("git hub foobar HERDR G G U F", &terms),
+            "Github Foo Bar HERDR Gguf"
         );
     }
 

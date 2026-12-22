@@ -2,9 +2,10 @@
 //!
 //! in:  `start ID`, `stop ID` (key released), `cancel ID`,
 //!      `accept ID TEXT`, `reject ID` (what became of a `final`; only matters with `--keep`)
-//! out: `ready`, `recording ID`, `partial ID TEXT`, `final ID TEXT`,
+//! out: `ready`, `recording ID`, `partial ID TEXT`, `editable ID 0|1` (before `final` if
+//!      normalization crossed the original 20-code-point boundary), `final ID TEXT`,
 //!      `choices ID PIECE...` (the same text in pieces; replacements follow each after U+001F),
-//!      `error ID REASON` (ID 0 is the process itself)
+//!      `error ID REASON` (ID 0 is the process itself), `save_error ID REASON` (decision stands)
 //!
 //! A cancelled ID gets no further `partial` or `final`. Closing stdin ends the process. The
 //! microphone is open only between `start` and the end of that utterance.
@@ -17,6 +18,7 @@ mod names;
 mod revise;
 mod tail;
 mod terms;
+mod vault;
 
 use asr::{Asr, Options};
 use keep::Keeper;
@@ -96,25 +98,32 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
         }
     }
     if let Some(recognized) = utterance.finish(cancelled).filter(|_| !cancelled()) {
-        let text = names::write(&clean::candidate(&recognized), &asr.terms());
+        let terms = asr.terms();
+        let text = names::write(&clean::candidate(&recognized), &terms);
         // Before the answer goes out, because the user's choice may come back at once. Keep the
         // raw recognition separate so automatic cleanup is not recorded as a user correction.
         if let Some(keeper) = keeper.filter(|_| !recognized.is_empty()) {
             keeper.offer(session.id, heard, &recognized, &text);
         }
+        let editable = recognized.chars().nth(20).is_none();
+        if editable != text.chars().nth(20).is_none() {
+            say("editable", session.id, if editable { "1" } else { "0" });
+        }
         say("final", session.id, &text);
         // Not worth holding the sentence back for.
-        let pieces = lexicon.pieces(&text, &asr.terms());
-        let pieces: Vec<_> = pieces.iter().map(Piece::to_field).collect();
-        say("choices", session.id, &pieces.join("\t"));
+        if editable {
+            let pieces = lexicon.pieces(&text, &terms);
+            let pieces: Vec<_> = pieces.iter().map(Piece::to_field).collect();
+            say("choices", session.id, &pieces.join("\t"));
+        }
     }
 }
 
 fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
     std::thread::spawn(mic::prepare);
     let (sessions, queue) = channel::<Session>();
-    let keeper = Arc::new(keeper);
-    let offers = keeper.clone();
+    let storage = keeper.map(Arc::new);
+    let offers = storage.clone();
     let lexicon = Arc::new(OnceLock::new());
     if let Some(rime) = options.rime.clone() {
         let slot = lexicon.clone();
@@ -133,10 +142,23 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
             recognize(
                 &asr,
                 &session,
-                offers.as_ref().as_ref(),
+                offers.as_deref(),
                 lexicon.get().unwrap_or(&none),
             )
         });
+    });
+    // Keyring access and disk sync must not delay the next start/stop/cancel command.
+    let writer = storage.clone().map(|keeper| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<keep::Recording>(1);
+        std::thread::spawn(move || {
+            for record in rx {
+                let id = record.id;
+                if keeper.save(record).is_err() {
+                    say("save_error", id, "录音保存失败");
+                }
+            }
+        });
+        tx
     });
     let mut current: Option<(u64, Arc<Flags>)> = None;
     for line in std::io::stdin().lock().lines() {
@@ -180,9 +202,12 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
                 }
             }
             "accept" | "reject" => {
-                if let Some(keeper) = keeper.as_ref() {
-                    // A full disk must not take speech input down with it.
-                    let _ = keeper.settle(id, verb, fields.next().unwrap_or(""));
+                if let (Some(tx), Some(keeper)) = (&writer, storage.as_ref()) {
+                    if let Some(record) = keeper.settle(id, verb, fields.next().unwrap_or("")) {
+                        if tx.try_send(record).is_err() {
+                            say("save_error", id, "录音保存失败");
+                        }
+                    }
                 }
             }
             _ => {}
@@ -214,10 +239,14 @@ fn replay(
         let (mut utterance, mut tail, mut waited) = (asr.start(), Tail::default(), 0);
         for n in 0.. {
             let start = n * FRAME;
-            let mut frame = samples.get(start..).unwrap_or(&[]).to_vec();
-            frame.resize(FRAME, 0.0); // silence after the recording ends
-            tail.push(&frame);
-            utterance.accept(&frame);
+            let mut padded = [0.0; FRAME];
+            let frame = samples.get(start..start + FRAME).unwrap_or_else(|| {
+                let rest = samples.get(start..).unwrap_or_default();
+                padded[..rest.len()].copy_from_slice(rest);
+                &padded
+            });
+            tail.push(frame);
+            utterance.accept(frame);
             if start + FRAME > release {
                 waited += 20;
                 if tail.finished() {
@@ -227,9 +256,10 @@ fn replay(
         }
         let clock = std::time::Instant::now();
         let recognized = utterance.finish(|| false).unwrap_or_default();
-        let text = names::write(&clean::candidate(&recognized), &asr.terms());
+        let terms = asr.terms();
+        let text = names::write(&clean::candidate(&recognized), &terms);
         let spent = clock.elapsed().as_millis();
-        let pieces = lexicon.pieces(&text, &asr.terms());
+        let pieces = lexicon.pieces(&text, &terms);
         let pieces: Vec<_> = pieces
             .iter()
             .map(|p| p.to_field().replace('\u{1f}', "/"))
@@ -240,7 +270,8 @@ fn replay(
 }
 
 const USAGE: &str = "rime-flow-voice --model DIR [--rime DIR] [--hotword-score N] \
-                     [--threads N] [--keep DIR] [--early MS] [--wav FILE...]";
+                     [--threads N] [--keep DIR] [--early MS] [--wav FILE...]\n\
+                     rime-flow-voice --export-recordings DIR NEW_DIR";
 
 fn main() {
     let fail = |reason: String| -> ! {
@@ -254,7 +285,17 @@ fn main() {
         rime: None,
         hotword_score: 2.0,
     };
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().map(String::as_str) == Some("--export-recordings") {
+        let paths: Vec<_> = args.skip(1).map(PathBuf::from).collect();
+        let [source, target] = paths.as_slice() else {
+            fail("expected DIR NEW_DIR".into())
+        };
+        if keep::export(source, target).is_err() {
+            fail("Cannot export recordings: check keys, data and new output directory".into());
+        }
+        return;
+    }
     while let Some(name) = args.next() {
         if name == "--wav" {
             files.extend(args.by_ref().map(PathBuf::from));

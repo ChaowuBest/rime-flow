@@ -3,6 +3,7 @@
 // Hold the key and speak, let go, and the sentence appears as a candidate. Only confirming it
 // puts text into the application. A session belongs to the input box it started in: once that
 // box loses focus the session is over, and whatever the core still sends is ignored.
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <fcitx-config/configuration.h>
@@ -20,6 +21,7 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <fcntl.h>
+#include <optional>
 #include <spawn.h>
 #include <string_view>
 #include <sys/socket.h>
@@ -40,6 +42,7 @@ using namespace fcitx;
 
 FCITX_CONFIGURATION(
     VoiceConfig,
+    Option<bool> enabled{this, "Enabled", "启用语音输入", true};
     Option<Key> trigger{this, "TriggerKey", "按住说话", Key(FcitxKey_Alt_R)};
     Option<std::string> core{this, "Core", "语音核心程序", RIMEFLOW_CORE};
     Option<std::string> model{this, "Model", "模型目录", RIMEFLOW_MODEL};
@@ -104,33 +107,48 @@ private:
         }
     };
 
-    bool editable() const { return state_ == State::Confirming && finalLength_ <= MaxEditableLength; }
+    bool editable() const { return state_ == State::Confirming && wordEdit_.value_or(false); }
 
     void key(KeyEvent &event) {
         auto *box = event.inputContext();
-        // Holding a modifier changes the reported state between press and release.
-        if (event.rawKey().sym() == config_.trigger->sym() && config_.trigger->sym() != FcitxKey_None) {
-            if (event.isRelease()) {
-                if (state_ == State::Recording) {
+        // A config change can cancel a session or change the trigger while a key is down.
+        // Match physical keys where available, irrespective of modifiers on release.
+        const auto raw = event.origKey();
+        const int keyId = raw.code() ? raw.code() : -static_cast<int>(raw.sym());
+        const auto held = std::find(held_.begin(), held_.end(), keyId);
+        if (event.isRelease()) {
+            if (held != held_.end()) {
+                held_.erase(held);
+                if (state_ == State::Recording && keyId == recordingKey_) {
                     send("stop");
                     state_ = State::Recognizing;
                 }
-            } else if (state_ != State::Recording) { // key repeat while held changes nothing
+                event.filterAndAccept();
+            }
+            return;
+        }
+        if (!*config_.enabled) {
+            if (held != held_.end()) {
+                event.filterAndAccept(); // repeat of a press already taken
+            }
+            return;
+        }
+        auto take = [&] {
+            if (held == held_.end()) {
+                held_.push_back(keyId);
+            }
+            event.filterAndAccept();
+        };
+        if (event.rawKey().sym() == config_.trigger->sym() && config_.trigger->sym() != FcitxKey_None) {
+            if (state_ != State::Recording) {
                 cancel();
                 if (!canListen(box)) {
                     return;
                 }
+                recordingKey_ = keyId;
                 listen(box);
             }
-            return event.filterAndAccept();
-        }
-        if (event.isRelease()) {
-            // Consume the release of a key handled while confirming. Letting it fall through
-            // makes the host input method redraw its empty panel and the candidate window flash.
-            if (state_ == State::Confirming && box_.get() == box && !event.key().isModifier()) {
-                return event.filterAndAccept();
-            }
-            return;
+            return take();
         }
         if (state_ == State::Idle || box_.get() != box || event.key().isModifier()) {
             return;
@@ -145,22 +163,22 @@ private:
             } else {
                 cancel();
             }
-            return event.filterAndAccept();
+            return take();
         }
         if (editable() && revise(event.key())) {
-            return event.filterAndAccept();
+            return take();
         }
         if (state_ == State::Confirming &&
             (event.key().check(FcitxKey_space) || event.key().check(FcitxKey_Return) ||
              event.key().check(FcitxKey_KP_Enter) || event.key().check(FcitxKey_1))) {
             const auto text = sentence();
-            send("accept", text);
+            settle("accept", text);
             clear();
             box->commitString(text);
-            return event.filterAndAccept();
+            return take();
         }
         if (state_ == State::Confirming && !editable() && harmless(event.key())) {
-            return event.filterAndAccept(); // keep the long candidate on screen, without word editing
+            return take(); // keep the long candidate on screen, without word editing
         }
         cancel(); // the user went on typing; the key itself still does its normal work
     }
@@ -232,6 +250,13 @@ private:
         send("start");
     }
 
+    void settle(const char *verb, const std::string &text = "") {
+        if (!config_.recordings->empty() && box_.get()) {
+            saveBox_ = box_.get()->watch(); // save_error can arrive after clear()
+        }
+        send(verb, text);
+    }
+
     // Ends the session without putting any text into the application.
     void cancel() {
         if (state_ == State::Idle) {
@@ -240,7 +265,7 @@ private:
         if (state_ == State::Recording || state_ == State::Recognizing) {
             send("cancel");
         } else if (state_ == State::Confirming) {
-            send("reject");
+            settle("reject");
         }
         clear();
     }
@@ -248,7 +273,7 @@ private:
     void clear() {
         state_ = State::Idle;
         pieces_.clear();
-        finalLength_ = 0;
+        wordEdit_.reset();
         focus_ = Whole;
         if (auto *box = box_.get()) {
             box->inputPanel().reset();
@@ -281,6 +306,14 @@ private:
         }
         const auto kind = line.substr(0, first);
         const auto id = line.substr(first + 1, second - first - 1);
+        if (kind == "save_error") {
+            auto *box = saveBox_.get();
+            if (state_ == State::Idle && id == std::to_string(id_) && box && canListen(box)) {
+                box_ = box->watch();
+                fail("录音保存失败"); // never display paths or other private details from the core
+            }
+            return;
+        }
         if (kind == "choices") {
             if (editable() && id == std::to_string(id_) && focus_ == Whole) {
                 pieces_ = split(line.substr(second + 1));
@@ -298,6 +331,8 @@ private:
             show(text);
         } else if (kind == "error") {
             fail("语音输入失败：" + text);
+        } else if (kind == "editable" && id != "0" && (text == "0" || text == "1")) {
+            wordEdit_ = text == "1";
         } else if (kind == "final") {
             if (text.empty()) {
                 return cancel();
@@ -308,7 +343,9 @@ private:
 
     void confirm(const std::string &text) {
         state_ = State::Confirming;
-        finalLength_ = utf8::length(text);
+        if (!wordEdit_.has_value()) {
+            wordEdit_ = utf8::length(text) <= MaxEditableLength;
+        }
         pieces_ = {Piece{{text}}}; // the words follow in a "choices" message
         focus_ = Whole;
         draw();
@@ -445,6 +482,7 @@ private:
     }
 
     void stopCore() {
+        saveBox_.unwatch();
         reader_.reset();
         socket_.reset();
         killCore();
@@ -452,8 +490,8 @@ private:
 
     void killCore() {
         if (core_ > 0) {
-            kill(core_, SIGKILL); // it keeps no files, so there is nothing to save
-            waitpid(core_, nullptr, 0);
+            kill(core_, SIGKILL);
+            while (waitpid(core_, nullptr, 0) < 0 && errno == EINTR) {}
             core_ = -1;
         }
     }
@@ -463,8 +501,11 @@ private:
     std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> watchers_;
     State state_ = State::Idle;
     TrackableObjectReference<InputContext> box_;
+    TrackableObjectReference<InputContext> saveBox_;
+    std::vector<int> held_;
+    int recordingKey_ = 0;
     std::vector<Piece> pieces_;
-    size_t finalLength_ = 0;
+    std::optional<bool> wordEdit_;
     int focus_ = Whole;
     uint64_t id_ = 0; // tells this session's answers from those of an earlier one
     pid_t core_ = -1;

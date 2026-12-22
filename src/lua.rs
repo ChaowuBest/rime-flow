@@ -3,6 +3,10 @@ use super::rank::{Model, Ranker};
 use super::segment::{lua_lines, Segmenter};
 use super::Mixed;
 use std::{cell::RefCell, ffi::c_void, os::raw::c_int, path::Path};
+#[cfg(windows)]
+#[path = "windows_dpapi.rs"]
+mod windows_dpapi;
+
 type State = *mut c_void;
 #[cfg_attr(windows, link(name = "rime", kind = "raw-dylib"))]
 #[cfg_attr(target_os = "linux", link(name = "lua5.5"))]
@@ -73,6 +77,45 @@ unsafe extern "C" fn luaopen_rime_mixed_input(l: State) -> c_int {
     if let Ok(Some(engine)) = loaded {
         slot.write(Box::into_raw(engine));
         lua_pushcclosure(l, query, 1);
+        1
+    } else {
+        0
+    }
+}
+
+// This export takes no path, purpose or ciphertext from Lua. Never return another
+// application's data, even if its DPAPI blob is copied over the view file.
+#[cfg(windows)]
+fn voice_view() -> Option<String> {
+    use std::io::Read;
+    const MAX_VIEW: u64 = 1024 * 1024;
+    let root = std::env::var_os("LOCALAPPDATA")?;
+    let path = Path::new(&root).join(r"rime-flow\voice\view");
+    let file = std::fs::File::open(path).ok()?;
+    let mut blob = Vec::new();
+    if file.take(MAX_VIEW + 1).read_to_end(&mut blob).ok()? > MAX_VIEW as usize {
+        return None;
+    }
+    let bytes = windows_dpapi::unprotect(&blob, b"rime-flow-voice/view/v1").ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    let mut lines = text
+        .strip_prefix("rime-flow-voice 1\n")?
+        .strip_suffix("\nend\n")?
+        .split('\n');
+    lines.next()?.parse::<u64>().ok()?;
+    if !matches!(lines.next()?, "show" | "commit" | "clear") {
+        return None;
+    }
+    lines.next()?.parse::<i32>().ok()?;
+    lines.next()?;
+    Some(text)
+}
+
+#[cfg(windows)]
+#[no_mangle]
+unsafe extern "C" fn luaopen_rime_mixed_voice(l: State) -> c_int {
+    if let Ok(Some(view)) = std::panic::catch_unwind(voice_view) {
+        lua_pushlstring(l, view.as_ptr(), view.len());
         1
     } else {
         0

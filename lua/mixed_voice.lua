@@ -7,7 +7,7 @@
 -- Weasel cannot be reached from outside any other way, and a key keeps the view in the input
 -- context it belongs to.
 --
--- The view file, all lines UTF-8:
+-- The native reader opens only the current user's DPAPI-protected view. Its payload is UTF-8:
 --   rime-flow-voice 1
 --   ID            the session, a number
 --   OP            show | commit | clear
@@ -27,8 +27,7 @@ local PROPERTY = 'rime_flow_voice'
 local root = os.getenv('LOCALAPPDATA')
 local dir = root and (root .. '\\rime-flow\\voice\\')
 
--- For tests: where the view and the acknowledgement live.
-function M.set_dir(path) dir = path end
+local reader
 
 function M.parse(data)
     local lines = {}
@@ -45,10 +44,14 @@ function M.parse(data)
 end
 
 local function read_view()
-    local file = io.open(dir .. 'view', 'rb')
-    if not file then return nil end
-    local data = file:read('a')
-    file:close()
+    if reader == nil then
+        reader = false
+        if type(package.loadlib) == 'function' then
+            local path = rime_api.get_user_data_dir() .. '/mixed-input/rime_mixed_input.dll'
+            reader = package.loadlib(path, 'luaopen_rime_mixed_voice') or false
+        end
+    end
+    local data = reader and reader()
     return data and M.parse(data)
 end
 

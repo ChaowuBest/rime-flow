@@ -5,6 +5,10 @@
 use crate::session::View;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+#[path = "../../../src/windows_dpapi.rs"]
+mod windows_dpapi;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Op {
     Show,
@@ -61,10 +65,12 @@ pub fn format(id: u64, op: Op, view: Option<&View>, text: &str) -> String {
 }
 
 /// Replaces the view in one step, so the reader never sees half of it.
+#[cfg(windows)]
 pub fn write(dir: &Path, contents: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let temporary = dir.join("view.tmp");
-    std::fs::write(&temporary, contents)?;
+    let encrypted = windows_dpapi::protect(contents.as_bytes(), b"rime-flow-voice/view/v1")?;
+    std::fs::write(&temporary, encrypted)?;
     let target = dir.join("view");
     let mut last = Ok(());
     // Rime may have the old view open for a moment.
@@ -75,6 +81,7 @@ pub fn write(dir: &Path, contents: &str) -> std::io::Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+    let _ = std::fs::remove_file(temporary);
     last
 }
 
@@ -82,14 +89,48 @@ pub fn acknowledged(dir: &Path, id: u64) -> bool {
     std::fs::read_to_string(dir.join("ack")).is_ok_and(|ack| ack.trim() == id.to_string())
 }
 
-/// A stale acknowledgement from an earlier run could match a new session number.
+/// Discard stale acknowledgements and any plaintext views left by an older frontend.
 pub fn forget(dir: &Path) {
-    let _ = std::fs::remove_file(dir.join("ack"));
+    for name in ["ack", "view", "view.tmp"] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn exchange_replaces_legacy_files_without_writing_plaintext() {
+        let dir = std::env::temp_dir().join(format!("rfv-view-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["view", "view.tmp", "ack"] {
+            std::fs::write(dir.join(name), "old").unwrap();
+        }
+        forget(&dir);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let candidate = "synthetic private candidate";
+        let view = View {
+            candidates: vec![candidate.into()],
+            cursor: Some(0),
+            ..View::default()
+        };
+        let text = format(7, Op::Show, Some(&view), "");
+        write(&dir, &text).unwrap();
+        let blob = std::fs::read(dir.join("view")).unwrap();
+        assert!(!blob.starts_with(b"rime-flow-voice 1"));
+        assert!(!blob
+            .windows(candidate.len())
+            .any(|w| w == candidate.as_bytes()));
+        assert_eq!(
+            windows_dpapi::unprotect(&blob, b"rime-flow-voice/view/v1").unwrap(),
+            text.as_bytes()
+        );
+        assert!(!dir.join("view.tmp").exists());
+        forget(&dir);
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn whole_sentence_shows_as_the_input_and_one_candidate() {

@@ -120,7 +120,8 @@ def main():
     wrapper.write_text(f'@"{sys.executable}" -X utf8 "{work / "core.py"}" %* "{log}"\r\n', encoding='utf-8')
     appdata = work / 'appdata'
     (appdata / 'rime-flow').mkdir(parents=True)
-    (appdata / 'rime-flow' / 'voice.ini').write_text(f'TriggerKey=RAlt\nCore={wrapper}\n', encoding='utf-8')
+    settings = appdata / 'rime-flow' / 'voice.ini'
+    settings.write_text(f'# test\nTriggerKey=RAlt\nCore={wrapper}\n', encoding='utf-8')
 
     was_running = EXE.name.lower() in subprocess.run(['tasklist'], capture_output=True, text=True).stdout.lower()
     subprocess.run(['taskkill', '/F', '/IM', EXE.name], capture_output=True)
@@ -232,6 +233,43 @@ def main():
         key(0xA5, extended=True); pump(0.6)
         check('recording starts after unmatched release', panel_visible())
         exposed_alt('right Alt release clears a leaked repeat while recording')
+
+        def toggle():
+            hwnd = user32.FindWindowW('RimeFlowVoice', '行云语音')
+            pid = wt.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            assert pid.value == frontend.pid
+            user32.SendMessageW(hwnd, 0x111, 3, 0)  # WM_COMMAND, MENU_ENABLED
+
+        session()
+        toggle()
+        pump(0.2)
+        tap(0x20); pump(0.2)
+        check('disable drops candidate and passes space', not panel_visible() and entry.get() == ' ')
+        entry.delete(0, 'end')
+        check('disable preserves settings', settings.read_text(encoding='utf-8') ==
+              f'# test\nTriggerKey=RAlt\nCore={wrapper}\nEnabled=False\n')
+        frontend.kill(); frontend.wait()
+        frontend = start(LOCALAPPDATA=str(work / 'local'))
+        pump(1.5)
+        focus(entry)
+        try:
+            key(0xA5, extended=True); time.sleep(0.1)
+            check('disabled after restart passes trigger', bool(user32.GetAsyncKeyState(0xA5) & 0x8000))
+        finally:
+            key(0xA5, up=True, extended=True)
+        toggle()
+        focus(entry)
+        key(0xA5, extended=True); pump(0.6)
+        try:
+            check('enable starts speech without restart', panel_visible())
+            toggle()
+            key(0xA5, extended=True); pump(0.1)
+            check('disable drops recording and keeps held repeat', not panel_visible() and
+                  not user32.GetAsyncKeyState(0xA5) & 0x8000)
+        finally:
+            key(0xA5, up=True, extended=True)
+        toggle()
 
         frontend.kill(); frontend.wait()
         log.write_text('', encoding='utf-8')

@@ -44,6 +44,7 @@ pub enum Action {
     /// A protocol line: verb, session id and optional text.
     Send(&'static str, u64, String),
     Commit(String),
+    SaveError,
     Draw,
 }
 
@@ -80,7 +81,7 @@ pub struct View {
 pub struct Session {
     state: Option<State>,
     pieces: Vec<Piece>,
-    final_len: usize,
+    word_edit: Option<bool>,
     /// `None` while the whole sentence is selected.
     focus: Option<usize>,
     /// Tells this session's answers from those of an earlier one.
@@ -94,7 +95,7 @@ impl Session {
     }
 
     fn editable(&self) -> bool {
-        self.state() == State::Confirming && self.final_len <= MAX_EDITABLE
+        self.state() == State::Confirming && self.word_edit == Some(true)
     }
 
     /// Returns whether to keep a press, and what to do. The hook pairs releases with
@@ -203,7 +204,7 @@ impl Session {
     pub fn clear(&mut self) {
         self.state = None;
         self.pieces.clear();
-        self.final_len = 0;
+        self.word_edit = None;
         self.focus = None;
         self.status.clear();
     }
@@ -235,6 +236,10 @@ impl Session {
         else {
             return Vec::new();
         };
+        // Saving can finish after acceptance, even during a new session.
+        if kind == "save_error" {
+            return vec![Action::SaveError];
+        }
         let ours = id == self.id.to_string();
         if kind == "choices" {
             if self.editable() && ours && self.focus.is_none() {
@@ -251,6 +256,10 @@ impl Session {
             "recording" => self.status = "正在听…".into(),
             "partial" => self.status = text.into(),
             "error" => return self.fail(format!("语音输入失败：{text}")),
+            "editable" if ours && matches!(text, "0" | "1") => {
+                self.word_edit = Some(text == "1");
+                return Vec::new();
+            }
             "final" if text.is_empty() => {
                 let mut actions = Vec::new();
                 self.cancel(&mut actions);
@@ -258,7 +267,8 @@ impl Session {
             }
             "final" => {
                 self.state = Some(State::Confirming);
-                self.final_len = text.chars().count();
+                self.word_edit
+                    .get_or_insert_with(|| text.chars().nth(MAX_EDITABLE).is_none());
                 self.pieces = vec![Piece {
                     options: vec![text.into()],
                     chosen: Some(0),
@@ -389,6 +399,22 @@ mod tests {
     }
 
     #[test]
+    fn save_failure_does_not_replace_candidates_or_capture_typing() {
+        let mut session = confirming("hello", "hello");
+        assert_eq!(
+            session.message("save_error\t1\tprivate"),
+            [Action::SaveError]
+        );
+        assert_eq!(session.view().unwrap().candidates, ["hello"]);
+        session.key(Key::Space, true);
+        assert_eq!(
+            session.message("save_error\t1\tprivate"),
+            [Action::SaveError]
+        );
+        assert_eq!(session.key(Key::Other, true), (false, vec![]));
+    }
+
+    #[test]
     fn unmatched_trigger_release_passes_through() {
         let mut s = Session::default();
         assert_eq!(s.key(Key::Trigger, false), (false, vec![]));
@@ -487,6 +513,22 @@ mod tests {
         s.key(Key::Escape, true);
         assert_eq!(s.view().unwrap().candidates, std::slice::from_ref(&text));
         assert!(s.key(Key::Digit(1), true).1.contains(&Action::Commit(text)));
+    }
+
+    #[test]
+    fn cleanup_across_the_limit_does_not_change_editability() {
+        let mut s = Session::default();
+        for (id, editable, text) in [(1, "0", "清洗后的短句"), (2, "1", "a long normalized name")]
+        {
+            s.key(Key::Trigger, true);
+            s.key(Key::Trigger, false);
+            s.message(&format!("editable\t{id}\t{editable}"));
+            s.message(&format!("final\t{id}\t{text}"));
+            let (taken, actions) = s.key(Key::Right, true);
+            assert!(taken);
+            assert_eq!(actions.contains(&Action::Draw), editable == "1");
+            s.clear();
+        }
     }
 
     #[test]

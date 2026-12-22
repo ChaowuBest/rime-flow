@@ -1,5 +1,5 @@
 # Technology names and the one way to write them, for typing and speech on every platform.
-# Written for this project; add a line to teach it a name.
+# Project-authored list (GPL-3.0-or-later, see ../LICENSE); no imported word lists.
 #
 # Speech: a match ignores spaces, case and punctuation: "C P U" -> CPU, "git hub" -> GitHub.
 # After a Tab come other ways the recognizer may write the name.
@@ -16,6 +16,7 @@ VLM
 NLP
 OCR
 ASR
+VAD
 TTS
 RAG
 MCP
@@ -62,8 +63,13 @@ RNN
 LSTM
 GAN
 RLHF
+SFT
+PEFT
 LoRA
 QLoRA
+GGUF
+FP16
+BF16
 DPO
 PPO
 GRPO
@@ -212,6 +218,11 @@ React Native
 
 # Development
 API
+ABI
+FFI
+IPC
+RPC
+LSP
 URL
 URI
 UUID
@@ -305,6 +316,10 @@ VPN
 CDN
 DNS
 DHCP
+ICMP
+BGP
+CIDR
+VLAN
 TCP
 TCP/IP
 UDP
@@ -330,6 +345,11 @@ IoT
 4G
 5G
 IP
+
+# Online shorthand (永远的神, 笑死我了, 真情实感)
+YYDS
+XSWL
+ZQSG
 
 # Apps, companies and formats
 YouTube

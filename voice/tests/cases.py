@@ -1,4 +1,4 @@
-"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|focus [switch|close]|failure|keep|terms|revise|panel|rime|speed"""
+"""Behaviour that must hold. Run through sandbox.sh: cases.py confirm|toggle|save_error|focus [switch|close]|failure|keep|terms|revise|panel|rime|speed"""
 import array, pathlib, sys, wave
 from client import *
 
@@ -103,24 +103,98 @@ def confirm():
     pump(seconds=1.5)
     check('a quick tap gives nothing', box.clean and len(box.commits) == count and not recording())
     works(box, 'next sentence after that')
-    check('no recording is kept unless asked for', not list(pathlib.Path('/t').rglob('*.wav')))
+    check('no recording is kept unless asked for', not any(any(pathlib.Path('/t').rglob(pattern))
+          for pattern in ('*.wav', '*.rfv', 'recordings.tsv')))
+
+
+def toggle():
+    assert pathlib.Path.home() == pathlib.Path('/t/home'), 'run through sandbox.sh'
+    config = pathlib.Path.home() / '.config/fcitx5/conf/rimeflowvoice.conf'
+    box = Box()
+
+    def stopped(pid, stage):
+        check(f'{stage}: core reaped, microphone closed, panel cleared',
+              pump(lambda: not pathlib.Path(f'/proc/{pid}').exists() and box.clean and not recording()))
+        check(f'{stage}: no stale result', not box.tap('space') and not box.commits)
+
+    assert box.key('talk') and pump(lambda: box.status == '正在听…', 8)
+    pid = core()
+    assert pid and recording()
+    voice_config(Enabled='False')
+    check('disable is persistent', 'Enabled=False' in config.read_text().splitlines())
+    check('held trigger repeat and release stay paired', box.key('talk') and box.key('talk', ALT, True))
+    stopped(pid, 'disable during recording')
+    voice_config()
+    check('new trigger passes through after reload', not box.key('talk') and not box.key('talk', ALT, True))
+    box.tap('a')
+    check('typing still works without spawning a core', box.text.endswith('a') and core() is None)
+
+    config.write_text('Enabled=True\n')
+    voice_config()
+    box.press()
+    assert pump(lambda: box.status == '正在听…', 8)
+    pid = core()
+    freeze()
+    box.release()
+    config.write_text('Enabled=False\n')
+    voice_config()
+    stopped(pid, 'reload during recognition')
+    check('disabled press passes through', not box.key('talk'))
+    voice_config(Enabled='True')
+    check('release of a passed press also passes after enabling', not box.key('talk', ALT, True))
+
+    box.talk('zh')
+    assert box.answer() and box.key('left')
+    pid = core()
+    voice_config(Enabled='False')
+    check('candidate navigation release stays paired', box.key('left', release=True))
+    stopped(pid, 'disable during confirmation')
+    voice_config(Enabled='True')
+    works(box, 're-enabled without restarting Fcitx or installing a dictionary')
+
+
+def save_error():
+    assert pathlib.Path.home() == pathlib.Path('/t/home'), 'run through sandbox.sh'
+    blocked = pathlib.Path('/t/not-a-directory')
+    blocked.touch()
+    voice_config(Recordings=str(blocked))
+    box = Box()
+    for key in ('space', 'esc'):
+        box.talk('zh')
+        word = box.answer()
+        assert word
+        before = box.text
+        box.tap(key)
+        check(f'{key}: save failure is reported', pump(lambda: box.status == '录音保存失败'))
+        box.tap('a')
+        expected = before + (word if key == 'space' else '') + 'a'
+        check(f'{key}: decision stands and typing works', pump(lambda: box.clean and box.text == expected))
+
+
+def exported(kept, target):
+    subprocess.run(['/usr/lib/rime-flow/rime-flow-voice', '--export-recordings', kept, target], check=True)
+    return [line.split('\t') for line in (target / 'recordings.tsv').read_text().splitlines()[1:]]
 
 
 def keep():
     box = Box()
     kept = pathlib.Path('/t/kept')
+    target = pathlib.Path('/t/export2')
+    snapshots = []
 
     def rows():
-        lines = (kept / 'recordings.tsv').read_text().splitlines() if kept.exists() else ['']
-        return [line.split('\t') for line in lines[1:]]
+        return snapshots[-1] if snapshots else []
 
     def settled(count):
-        return pump(lambda: len(rows()) >= count, 2) and len(rows()) == count
+        if not pump(lambda: len(list(kept.glob('*.rfv'))) >= count, 5):
+            return False
+        snapshots.append(exported(kept, pathlib.Path(f'/t/export{count}')))
+        return len(rows()) == count
 
     box.talk('zh')
     word = box.answer()
     pump(seconds=.3)
-    check('nothing is written before the user decides', not rows())
+    check('nothing is written before the user decides', not kept.exists())
     box.tap('space')
     check('confirmed speech is kept', settled(1) and rows()[0][2:] == ['accept', word, ''], rows=rows())
     box.talk('en')
@@ -135,9 +209,11 @@ def keep():
     box.release()
     player.kill()
     pump(seconds=1)
-    check('speech cancelled while recording is not kept', len(rows()) == 2 and len(list(kept.glob('*.wav'))) == 2)
+    check('speech cancelled while recording is not kept', len(list(kept.glob('*.rfv'))) == 2)
+    check('no plaintext in recording storage', not (kept / 'recordings.tsv').exists() and
+          not list(kept.glob('*.wav')) and all(word.encode() not in p.read_bytes() for p in kept.iterdir()))
     command = ['/usr/lib/rime-flow/rime-flow-voice', '--model', '/usr/share/rime-flow/voice-model', '--wav']
-    files = [str(kept / row[0]) for row in rows()]
+    files = [str(target / row[0]) for row in rows()]
     again = subprocess.run(command + files, capture_output=True, text=True).stdout.splitlines()
     check('the files give the same text again', [line.split('\t')[2] for line in again] == [word, other], again=again)
     check('only the owner can read them', {oct(p.stat().st_mode & 0o77) for p in [kept, *kept.iterdir()]} == {'0o0'})
@@ -184,21 +260,31 @@ for line in sys.stdin:
 ''')
     core.chmod(0o700)
     pathlib.Path('/t/home/.config/fcitx5/conf/rimeflowvoice.conf').write_text(f'Core={core}\n')
-    controller = dbus.Interface(bus.get_object('org.fcitx.Fcitx5', '/controller'), 'org.fcitx.Fcitx.Controller1')
-    controller.ReloadAddonConfig('rimeflowvoice')
+    voice_config()
     box = Box()
 
-    def ready(length):
+    def ready(length, override=''):
         tail = '中' * (length - 5) + '𠀀'
         text = '开放时间' + tail
         choices = '开放\x1f开饭\t时间\x1f事件\t' + tail
-        pathlib.Path('/t/result').write_text(f'final\t{{0}}\t{text}\nchoices\t{{0}}\t{choices}')
+        pathlib.Path('/t/result').write_text(override + f'final\t{{0}}\t{text}\nchoices\t{{0}}\t{choices}')
         box.press()
         assert pump(lambda: box.status == '正在听…'), box.status or 'recording did not start'
         box.release()
         assert box.answer() == text and box.candidates == [text] and not box.status
         box.seen.clear()
         return text
+
+    shortened = ready(20, 'editable\t{0}\t0\n')
+    count = len(box.commits)
+    check('cleaned long sentence cannot be deleted as one word', box.tap('right') and box.tap('backspace') and
+          box.tap('space') and pump(lambda: box.clean and box.commits[count:] == [shortened]))
+    expanded = ready(21, 'editable\t{0}\t1\n')
+    check('expanded short name remains editable', box.tap('right') and
+          pump(lambda: box.status == '〔开放〕' + expanded[2:]))
+    box.tap('esc')
+    box.tap('esc')
+    assert pump(lambda: box.clean)
 
     for key in ('left', 'right', 'up', 'down', 'one', 'two', 'backspace', 'a', 'esc', 'space', 'enter'):
         text = ready(21)
@@ -283,8 +369,10 @@ def revise():
     pump(seconds=.3)
     want = text.replace('时间', '事件')
     check('space commits the corrected sentence once', box.commits == [want] and box.clean, got=box.commits)
-    rows = pathlib.Path('/t/kept/recordings.tsv').read_text().splitlines()
-    check('the correction is kept with the recording', rows[-1].split('\t')[2:] == ['accept', text, want], row=rows[-1])
+    kept = pathlib.Path('/t/kept')
+    assert pump(lambda: len(list(kept.glob('*.rfv'))) >= 2, 5)
+    rows = exported(kept, pathlib.Path('/t/revision-export'))
+    check('the correction is kept with the recording', rows[-1][2:] == ['accept', text, want], row=rows[-1])
 
     text = ready()
     box.tap('left')

@@ -32,7 +32,7 @@ make -C fcitx5 install
 
 然后重启 Fcitx5。在 KDE Wayland 下它由 KWin 启动，不要用 `fcitx5 -r`，否则会失去与 KWin 的输入法连接。注销再登录，或在“系统设置 → 虚拟键盘”里先选“无”再选回 Fcitx 5。
 
-触发键、模型目录和 Rime 目录在 Fcitx5 配置的“附加组件 → 行云语音”里改。
+在 Fcitx5 配置的“附加组件 → 行云语音”里取消“启用语音输入”并应用，当前录音或候选作废，核心退出，右 Alt 还给应用。重新勾选后，下次按键启动核心。触发键、模型目录和 Rime 目录也在这里改。
 
 ## Windows 实验版
 
@@ -50,7 +50,9 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 不需要管理员权限。安装器编译核心和前端，连同 sherpa-onnx 的 DLL 复制到 `%LOCALAPPDATA%\rime-flow\voice`，下载并校验模型到 `%LOCALAPPDATA%\rime-flow\voice-model`（已下载的压缩包用 `--model-archive` 复用），设为登录时启动并立即运行。核心加载模型约 10 秒，之后常驻约 400 MiB。`check` 检查安装状态，`uninstall` 移除程序和开机启动，加 `--remove-model` 同时删除模型。
 
-触发键、核心、模型、Rime 目录和录音目录在 `%APPDATA%\rime-flow\voice.ini` 里改，托盘菜单“设置…”直接打开它，改完从托盘退出再重新启动。需要用右 Alt 操作快捷键或用 AltGr 输入符号时，可以把触发键改成 `RCtrl`、`F13` 等。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
+托盘菜单“启用语音输入”立即切换并记住选择，不用重启小狼毫。关闭时取消当前会话、关闭麦克风和核心，托盘保留。保存设置失败时，这次切换仍生效，重启后按原配置运行。
+
+托盘菜单“设置…”打开 `%APPDATA%\rime-flow\voice.ini`。手工修改触发键、核心、模型、Rime 目录或录音目录后，退出再重新启动托盘程序。需要用右 Alt 操作快捷键或用 AltGr 输入符号时，可以把触发键改成 `RCtrl`、`F13` 等。词库读取 `%APPDATA%\Rime`，规则与下一节相同。
 
 如果 Windows 收到了右 Alt 的按下事件，却没收到松开事件，普通打字也会触发 Alt 快捷键。行云语音只拦截自己接管的按键对应的松开事件。即使录音期间有一次重复按下传给了 Windows，也会让 Windows 收到松开事件，同时结束录音。`voice/windows/tests/gui.py` 覆盖了漏掉首次按下和漏掉重复按下两种情况。
 
@@ -77,15 +79,19 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 ## 进展与性能取向
 
-录音、流式识别、词表、选词、防误投、保存录音、个人词库符号接入、语气助词清洗、长语音关闭逐词候选和候选窗常显都已实现。当前不再把更大的模型作为方向，重点是扩充 AI、代码工程和网络热词词表，并用本机 91 条录音和 9 条校正做回归核对；真实麦克风、真实窗口和语音独立开关仍待验证或实现。识别结果超过 20 个 Unicode 码点（提案阈值，仍需真实录音校准）后只做整句确认，1、空格和回车都可以提交，短语音继续左右键按词替换；选词时复用同一候选列表，不再闪动。
+录音、流式识别、词表、选词、防误投、保存录音、个人词库符号接入、语气助词清洗、长语音关闭逐词候选和候选窗常显都已实现。当前不再把更大的模型作为方向，重点是扩充 AI、代码工程和网络热词词表，并用本机 91 条录音和 9 条校正做回归核对；[验证记录](../docs/verification.md#桌面语音与本机回放)区分了隔离窗口、录音回放与真机证据。识别结果超过 20 个 Unicode 码点（提案阈值，仍需真实录音校准）后只做整句确认，1、空格和回车都可以提交，短语音继续左右键按词替换；选词时复用同一候选列表，不再闪动。
 
-取舍顺序是速度、准确率、内存。短句从松键到候选的 P95 要在 100 ms 以内，现在是 81 ms。常驻内存约 460 MiB，400 到 500 MiB 都可以接受，不为省内存牺牲准确率。
+取舍顺序是速度、准确率、内存。短句从松键到候选的 P95 目标是 100 ms 以内，早期隔离基线为 81 ms。常驻内存约 460 MiB，400 到 500 MiB 都可以接受，不为省内存牺牲准确率。
 
-桌面语音的独立开关还没做，计划见[路线图](../ROADMAP.md#r9-voice--桌面实验与-android-正式前端)。
+不安装 Rime 也能单独转录 16 kHz 单声道 WAV。运行 `rime-flow-voice --model 模型目录 --wav 文件.wav`，每行第三列是清洗后的整句；标准输出包含明文，请勿把它写入共享日志。需要个人词表时另加 `--rime 目录`，放在 `--wav` 之前。
 
 ## 保存录音
 
-默认关闭。在配置的“保存录音和识别结果的目录”里填一个目录，之后每条出了候选的语音都会存成一个 16 kHz WAV，并在 `recordings.tsv` 里加一行：文件名、秒数、`accept`（上屏）或 `reject`（放弃）、识别结果，最后一列 `spoken` 是实际说的话：上屏前改过词的自动填入改后的句子，其余留空待核对。出候选前就取消的不保存。文件只有本人可读，只存在本机，不会自动删除，每小时语音约 115 MB。
+默认关闭。填入“保存录音和识别结果的目录”后，确认或放弃候选时，核心在后台把录音与文字加密存为一条 `.rfv`。出候选前取消不保存。清空设置会停止保存，不删除已有记录。密钥或目录不可用时不回退到明文。保存失败不撤销已上屏的文字。每小时语音约 115 MB。
+
+Linux 需要 `secret-tool` 和可用的桌面密钥环（Secret Service），请连同目录里的隐藏文件 `.voice-key-id` 一起保留；真正的密钥在密钥环中。Windows 使用当前用户 DPAPI。仅复制目录到另一台设备不能恢复录音。它们不隔离能以同一系统用户身份访问密钥的程序。升级前的 WAV 和 TSV 不会被自动改写、加密或删除。
+
+只在需要核对时运行 `rime-flow-voice --export-recordings 加密目录 不存在的新目录`。**导出目录是明文**，包含 16 kHz WAV 和 `recordings.tsv`（文件名、秒数、`accept` 或 `reject`、`recognized` 和 `spoken`）。用本机私有目录，不要放入仓库或同步盘。导出中断时可能已有部分文件；重试要另选新目录。
 
 上屏不等于识别正确，拿来当测试集之前要先核对并填好 `spoken`。语音核心在候选显示和提交前会清理明确的填充词；原始识别结果仍写入 `recognized`，自动清洗不算用户改词，不会填入 `spoken`。
 
@@ -125,6 +131,6 @@ tests/sandbox.sh 新目录 cases.py panel          # 与 Windows 共用 tests/pa
 NO_FCITX=1 tests/sandbox.sh 新目录 windows.py niri firefox
 ```
 
-`AUDIO` 需要 `zh`、`en`、`yue`、`long`（约 27 秒）、`zero`（静音）、`noise`、`click` 七个 16 kHz 单声道 WAV。`speed` 要在空闲的机器上单独运行。
+`AUDIO` 需要 `zh`、`en`、`yue`、`long`（约 27 秒）、`zero`（静音）、`noise`、`click` 七个 16 kHz 单声道 WAV。`speed` 要在空闲的机器上单独运行。`toggle` 验证启停与按键配对，`save_error` 验证保存失败不影响打字。`KEEP=1` 的沙箱需要 `secret-tool` 与 `gnome-keyring-daemon`，使用独立会话和临时密钥环；未全局安装后者时，可用 `KEYRING_USR` 指定其解包后的 `usr` 目录。
 
 代码为 GPL-3.0-or-later。[X-ASR](https://github.com/Gilgamesh-J/X-ASR) 模型和 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 为 Apache-2.0。

@@ -40,6 +40,7 @@ const ACK_LIMIT: Duration = Duration::from_millis(300);
 const ACK_POLL_MS: u32 = 30;
 const MENU_SETTINGS: usize = 1;
 const MENU_EXIT: usize = 2;
+const MENU_ENABLED: usize = 3;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Marks the text this program types, so its own input passes the key hook untouched.
 const OWN_INPUT: usize = 0x5246_5643; // "RFVC"
@@ -48,6 +49,8 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    // Releases must stay paired even when Windows reenters during a tray command.
+    static SWALLOWED: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `f` on the app unless it is already in use further up the stack, for example while a
@@ -113,8 +116,6 @@ struct App {
     deferred: Vec<(&'static str, u64, String)>,
     target: Option<Target>,
     last_focus: (HWND, i32, i32),
-    /// Presses we swallowed. Windows may still have seen a repeat during reentry.
-    swallowed: Vec<u16>,
     /// Session id and text.
     commits: VecDeque<(u64, String)>,
     presenter: Presenter,
@@ -140,6 +141,9 @@ struct App {
 
 impl App {
     fn key(&mut self, vk: u16, down: bool) -> bool {
+        if !self.config.enabled {
+            return false;
+        }
         let mut key = classify(vk, self.config.trigger);
         // Fcitx checks plain keys. A shortcut such as Ctrl+1 or Shift+Enter belongs to
         // the application, not to the candidate list. Leave the trigger itself alone.
@@ -155,23 +159,38 @@ impl App {
         // Weasel may still show the last session, or the commit that ends it may be on its way.
         let busy =
             self.session.state() != State::Idle || self.rime_shown || !self.commits.is_empty();
-        let (mut kept, actions) = self.session.key(key, down);
+        let (kept, actions) = self.session.key(key, down);
         if actions.contains(&Action::Listen) {
             self.replacing = busy;
         }
-        if down && kept && !self.swallowed.contains(&vk) {
-            self.swallowed.push(vk);
-        } else if !down {
-            if let Some(at) = self.swallowed.iter().position(|v| *v == vk) {
-                self.swallowed.swap_remove(at);
-                // The low-level hook runs before Windows updates its async state.
-                // If Windows saw a down (e.g. while with_app was busy), it needs
-                // this up even though we swallowed another down for the same key.
-                kept = unsafe { GetAsyncKeyState(i32::from(vk)) } >= 0;
-            }
-        }
         self.apply(actions);
         kept
+    }
+
+    fn toggle(&mut self) {
+        self.config.enabled = !self.config.enabled;
+        if self.config.enabled {
+            self.start_core();
+        } else {
+            self.commits.clear();
+            self.target = None;
+            self.listening = false;
+            self.deferred.clear();
+            self.session.clear();
+            self.draw(); // clear either presenter, including a pending Weasel commit
+            self.presenter = Presenter::Panel;
+            unsafe {
+                let _ = KillTimer(Some(self.window), TIMER_ACK);
+            }
+            self.stop_core();
+        }
+        tray_icon(self.window, &self.config, false);
+        if config::save_enabled(&settings_path(), self.config.enabled).is_err() {
+            notify(
+                self.window,
+                "开关已生效，但未能保存到 voice.ini。重启后将使用原设置。",
+            );
+        }
     }
 
     fn apply(&mut self, actions: Vec<Action>) {
@@ -207,13 +226,18 @@ impl App {
                     self.commits.push_back((self.session.id, text));
                     post(self.window, WM_COMMIT, 0, 0);
                 }
+                Action::SaveError => {
+                    notify(self.window, "录音或识别结果保存失败，请检查保存目录。")
+                }
                 Action::Draw => self.draw(),
             }
         }
     }
 
     fn listen(&mut self) {
-        self.listening = false;
+        if !std::mem::take(&mut self.listening) {
+            return;
+        }
         let deferred = std::mem::take(&mut self.deferred);
         if !matches!(self.session.state(), State::Recording | State::Recognizing) {
             return; // cancelled before it began: the core never heard of it
@@ -426,7 +450,7 @@ impl App {
             return;
         }
         if let Some(mut core) = self.core.take() {
-            let _ = core.child.kill(); // it keeps no files, so there is nothing to save
+            let _ = core.child.kill();
             let _ = core.child.wait();
         }
         let actions = self.session.core_exited();
@@ -503,6 +527,10 @@ impl App {
             return;
         }
         if rime::write(dir, &contents).is_err() {
+            notify(
+                self.window,
+                "无法更新小狼毫候选，请检查本地目录的写入权限。",
+            );
             return;
         }
         let inputs = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP].map(|flags| INPUT {
@@ -882,7 +910,24 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         // remapper's, counts like a real key.
         if info.dwExtraInfo != OWN_INPUT {
             let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-            if with_app(|app| app.key(info.vkCode as u16, down)) == Some(true) {
+            let vk = info.vkCode as u16;
+            let held = SWALLOWED.with_borrow(|keys| keys.contains(&vk));
+            if !down && held {
+                SWALLOWED.with_borrow_mut(|keys| keys.retain(|key| *key != vk));
+            }
+            let kept = with_app(|app| {
+                if down && held && (!app.config.enabled || vk == app.config.trigger) {
+                    return true; // do not restart on a repeat after disabling and enabling
+                }
+                app.key(vk, down)
+            });
+            if down && kept == Some(true) && !held {
+                SWALLOWED.with_borrow_mut(|keys| keys.push(vk));
+            }
+            // The async state still reflects the previous event: if Windows saw a
+            // leaked repeat it needs the up, even if we kept the original press.
+            if (down && kept.unwrap_or(held)) || (!down && held && GetAsyncKeyState(vk.into()) >= 0)
+            {
                 return LRESULT(1);
             }
         }
@@ -936,6 +981,9 @@ unsafe extern "system" fn window_proc(
             tray_menu(window)
         }
         WM_COMMAND => match wparam.0 & 0xFFFF {
+            MENU_ENABLED => {
+                with_app(App::toggle);
+            }
             MENU_SETTINGS => {
                 let path = HSTRING::from(settings_path().as_os_str());
                 ShellExecuteW(
@@ -958,8 +1006,7 @@ unsafe extern "system" fn window_proc(
             PostQuitMessage(0);
         }
         _ if message == TASKBAR_CREATED.load(Relaxed) && message != 0 => {
-            let name = with_app(|app| app.config.trigger_name.clone()).unwrap_or_default();
-            add_tray(window, &name); // Explorer restarted
+            with_app(|app| tray_icon(window, &app.config, true)); // Explorer restarted
         }
         _ => return DefWindowProcW(window, message, wparam, lparam),
     }
@@ -993,15 +1040,30 @@ fn tray_data(window: HWND) -> NOTIFYICONDATAW {
     }
 }
 
-fn add_tray(window: HWND, trigger: &str) {
+fn tray_icon(window: HWND, config: &Config, add: bool) {
     let mut data = tray_data(window);
     data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
     data.uCallbackMessage = WM_TRAY;
     data.hIcon = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default();
-    let tip = wide(&format!("行云语音：按住 {trigger} 说话"));
+    let tip = if config.enabled {
+        wide(&format!("行云语音：按住 {} 说话", config.trigger_name))
+    } else {
+        wide("行云语音：已停用")
+    };
     let n = tip.len().min(data.szTip.len() - 1);
     data.szTip[..n].copy_from_slice(&tip[..n]);
-    let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
+    let _ = unsafe { Shell_NotifyIconW(if add { NIM_ADD } else { NIM_MODIFY }, &data) };
+}
+
+fn notify(window: HWND, message: &str) {
+    let mut data = tray_data(window);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_WARNING;
+    let title = wide("行云语音");
+    data.szInfoTitle[..title.len()].copy_from_slice(&title);
+    let text = wide(message);
+    data.szInfo[..text.len()].copy_from_slice(&text);
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
 }
 
 fn remove_tray(window: HWND) {
@@ -1011,6 +1073,12 @@ fn remove_tray(window: HWND) {
 fn tray_menu(window: HWND) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
+        let checked = if with_app(|app| app.config.enabled) == Some(true) {
+            MF_CHECKED
+        } else {
+            MF_UNCHECKED
+        };
+        let _ = AppendMenuW(menu, MF_STRING | checked, MENU_ENABLED, w!("启用语音输入"));
         let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("设置…"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, MENU_EXIT, w!("退出行云语音"));
@@ -1032,13 +1100,16 @@ fn settings_path() -> PathBuf {
 
 fn load_config() -> Result<Config, String> {
     let path = settings_path();
-    if !path.exists() {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(path.parent().unwrap())
+                .and_then(|()| std::fs::write(&path, config::TEMPLATE))
+                .map_err(|_| "无法创建 voice.ini，语音输入未启动")?;
+            config::TEMPLATE.into()
         }
-        let _ = std::fs::write(&path, config::TEMPLATE);
-    }
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+        Err(_) => return Err("无法读取 voice.ini，语音输入未启动".into()),
+    };
     let env = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)
@@ -1133,7 +1204,7 @@ pub fn run() {
         )
         .is_ok();
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
-        add_tray(window, &config.trigger_name);
+        tray_icon(window, &config, true);
         APP.with(|cell| {
             *cell.borrow_mut() = Some(App {
                 config,
@@ -1144,7 +1215,6 @@ pub fn run() {
                 deferred: Vec::new(),
                 target: None,
                 last_focus: (HWND::default(), 0, 0),
-                swallowed: Vec::new(),
                 commits: VecDeque::new(),
                 presenter: Presenter::Panel,
                 rime_dir: rime::dir().inspect(|dir| rime::forget(dir)),
@@ -1166,7 +1236,7 @@ pub fn run() {
         };
         // Loading the model takes about ten seconds on Windows; do it before the first press,
         // not during it. A core that fails to start is retried on the next press.
-        with_app(App::start_core);
+        with_app(|app| app.config.enabled && app.start_core());
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let foreground = SetWinEventHook(
             EVENT_SYSTEM_FOREGROUND,

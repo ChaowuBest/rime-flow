@@ -74,6 +74,8 @@ jobs:
           }
           Step 安装 @()
           Step 安装 @()
+          python eval/voice_rime.py --library (Join-Path (Split-Path $server) 'rime.dll')
+          if ($LASTEXITCODE) { throw 'encrypted voice exchange failed' }
           Step 卸载 @('plain')
       - name: Commit check with Weasel's engine
         timeout-minutes: 5

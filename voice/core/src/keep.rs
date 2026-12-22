@@ -1,21 +1,30 @@
 //! Keeps recordings as test material, only when the user asked for it with `--keep`.
 //!
-//! Each utterance becomes one WAV file and one line in `recordings.tsv`. The last column is for
-//! what was really said: filled in if the user corrected the text, empty otherwise. Nothing is written for speech that was cancelled before a
-//! result appeared.
+//! One authenticated record contains both the audio and its transcript. Plaintext is
+//! produced only by an explicit export to a new directory, never in the archive.
+use crate::vault::Vault;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const HEADER: &str = "file\tseconds\toutcome\trecognized\tspoken\n";
 type Pending = (u64, Vec<f32>, String, String);
 
+pub struct Recording {
+    pub id: u64,
+    samples: Vec<f32>,
+    recognized: String,
+    spoken: String,
+    outcome: String,
+}
+
 pub struct Keeper {
     directory: PathBuf,
+    vault: OnceLock<Vault>,
     /// The candidate on screen, until the user accepts or rejects it.
     waiting: Mutex<Option<Pending>>,
 }
@@ -24,6 +33,7 @@ impl Keeper {
     pub fn new(directory: PathBuf) -> Self {
         Self {
             directory,
+            vault: OnceLock::new(),
             waiting: Mutex::default(),
         }
     }
@@ -33,50 +43,117 @@ impl Keeper {
             Some((id, samples, recognized.to_owned(), displayed.to_owned()));
     }
 
-    pub fn settle(&self, id: u64, outcome: &str, sent: &str) -> io::Result<()> {
-        let waiting = self.waiting.lock().unwrap().take();
-        let Some((_, samples, recognized, displayed)) =
-            waiting.filter(|(offered, ..)| *offered == id)
-        else {
-            return Ok(());
-        };
+    pub fn settle(&self, id: u64, outcome: &str, sent: &str) -> Option<Recording> {
+        let (_, samples, recognized, displayed) = self
+            .waiting
+            .lock()
+            .unwrap()
+            .take_if(|(offered, ..)| *offered == id)?;
+        Some(Recording {
+            id,
+            samples,
+            recognized,
+            outcome: outcome.to_owned(),
+            spoken: if sent == displayed {
+                String::new()
+            } else {
+                sent.to_owned()
+            },
+        })
+    }
+
+    pub fn save(&self, record: Recording) -> io::Result<()> {
+        let Recording {
+            id,
+            samples,
+            recognized,
+            spoken,
+            outcome,
+        } = record;
         let mut directory = DirBuilder::new();
         directory.recursive(true);
         #[cfg(unix)]
         directory.mode(0o700);
         directory.create(&self.directory)?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH);
-        let name = format!("{}.wav", now.unwrap_or_default().as_millis());
-        let mut audio = private(&self.directory.join(&name))?;
-        audio.write_all(&wav(&samples))?;
-        let mut list = private(&self.directory.join("recordings.tsv"))?;
-        // Cleanup changes the displayed candidate, not what the recognizer heard. Only text that
-        // differs from that candidate is a user correction and belongs in `spoken`.
-        let spoken = if sent == displayed { "" } else { sent };
+        if self.vault.get().is_none() {
+            let _ = self.vault.set(Vault::load(&self.directory, true)?);
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?;
+        let stem = format!("{}-{}-{id}", now.as_nanos(), std::process::id());
         let seconds = samples.len() as f32 / 16_000.0;
-        let line = format!("{name}\t{seconds:.1}\t{outcome}\t{recognized}\t{spoken}\n");
-        let header = if list.metadata()?.len() == 0 {
-            HEADER
-        } else {
-            ""
-        };
-        list.write_all(format!("{header}{line}").as_bytes())
+        let line = format!("{stem}.wav\t{seconds:.1}\t{outcome}\t{recognized}\t{spoken}\n");
+        let mut record = wav(&samples, line.len());
+        record.extend_from_slice(line.as_bytes());
+        let encrypted = self.vault.get().unwrap().seal(record)?;
+        let tmp = self.directory.join(format!("{stem}.tmp"));
+        let mut file = private(&tmp)?;
+        file.write_all(&encrypted)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(tmp, self.directory.join(format!("{stem}.rfv")))
     }
 }
 
-/// Opened for appending, readable by the owner only. On Windows the profile directory's
-/// inherited permissions already keep it to the user.
+/// Export never writes through an existing path, and never touches old WAV/TSV files.
+pub fn export(source: &Path, target: &Path) -> io::Result<()> {
+    let vault = Vault::load(source, false)?;
+    export_with(&vault, source, target)
+}
+
+fn export_with(vault: &Vault, source: &Path, target: &Path) -> io::Result<()> {
+    let mut records = Vec::new();
+    for entry in source.read_dir()? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() && entry.path().extension().is_some_and(|ext| ext == "rfv")
+        {
+            records.push(entry.path());
+        }
+    }
+    if records.is_empty() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    records.sort();
+    #[cfg(unix)]
+    DirBuilder::new().mode(0o700).create(target)?;
+    #[cfg(windows)]
+    std::fs::create_dir(target)?;
+    let mut list = private(&target.join("recordings.tsv"))?;
+    list.write_all(HEADER.as_bytes())?;
+    for path in records {
+        let record = vault.open(std::fs::read(&path)?)?;
+        let size = record.get(40..44).ok_or(io::ErrorKind::InvalidData)?;
+        let length = u32::from_le_bytes(size.try_into().unwrap()) as usize;
+        let line = record
+            .get(44 + length..)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let name = path.with_extension("wav");
+        let name = name
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        if line.split(|&b| b == b'\t').next() != Some(name.as_bytes()) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        private(&target.join(name))?.write_all(&record[..44 + length])?;
+        list.write_all(line)?;
+    }
+    Ok(())
+}
+
+/// The Windows profile directory supplies the ACL; on Unix request owner-only files.
 fn private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.create(true).append(true);
+    options.create_new(true).write(true);
     #[cfg(unix)]
     options.mode(0o600);
     options.open(path)
 }
 
-fn wav(samples: &[f32]) -> Vec<u8> {
+fn wav(samples: &[f32], metadata: usize) -> Vec<u8> {
     let size = samples.len() as u32 * 2;
-    let mut out = Vec::with_capacity(44 + size as usize);
+    let mut out = Vec::with_capacity(44 + size as usize + metadata + 28); // GCM tag and nonce
     out.extend(b"RIFF");
     out.extend((36 + size).to_le_bytes());
     out.extend(b"WAVEfmt ");
@@ -102,26 +179,52 @@ mod tests {
         let directory = std::env::temp_dir().join(format!("keep-test-{}", std::process::id()));
         let keeper = Keeper::new(directory.clone());
         keeper.offer(7, vec![0.5, -1.0], "嗯，你好 hi", "你好 hi");
-        keeper.settle(6, "accept", "").unwrap();
+        assert!(keeper.settle(6, "accept", "").is_none());
         assert!(!directory.exists());
-        keeper.offer(8, vec![0.5, -1.0], "嗯，你好 hi", "你好 hi");
-        keeper.settle(8, "accept", "你好 hi").unwrap();
-        keeper.settle(8, "reject", "").unwrap();
-        let list = std::fs::read_to_string(directory.join("recordings.tsv")).unwrap();
+        #[cfg(unix)]
+        assert!(keeper.vault.set(Vault::ephemeral()).is_ok());
+        keeper
+            .save(keeper.settle(7, "accept", "你好 hi").unwrap())
+            .unwrap();
+        assert!(keeper.settle(7, "reject", "").is_none());
+        let path = directory
+            .read_dir()
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(path.extension().unwrap(), "rfv");
+        let data = std::fs::read(&path).unwrap();
+        assert!(!data.windows(4).any(|s| s == b"RIFF"));
+        assert!(!data.windows("你好".len()).any(|s| s == "你好".as_bytes()));
+        let exported = directory.join("out");
+        let vault = keeper.vault.get().unwrap();
+        export_with(vault, &directory, &exported).unwrap();
+        assert!(export_with(vault, &directory, &exported).is_err());
+        let list = std::fs::read_to_string(exported.join("recordings.tsv")).unwrap();
         let line = list.strip_prefix(HEADER).unwrap();
         let (name, rest) = line.split_once('\t').unwrap();
         assert_eq!(rest, "0.0\taccept\t嗯，你好 hi\t\n");
-        let audio = std::fs::read(directory.join(name)).unwrap();
+        let audio = std::fs::read(exported.join(name)).unwrap();
         assert_eq!(audio[40..], [4, 0, 0, 0, 0, 0x40, 0, 0x80]);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = |p: &Path| p.metadata().unwrap().permissions().mode() & 0o777;
             assert_eq!(
-                (mode(&directory), mode(&directory.join(name))),
+                (mode(&directory), mode(&exported.join(name))),
                 (0o700, 0o600)
             );
         }
+        #[cfg(unix)]
+        assert!(Vault::ephemeral().open(data.clone()).is_err());
+        let mut damaged = data;
+        damaged[0] ^= 1;
+        std::fs::write(&path, damaged).unwrap();
+        let invalid = directory.join("damaged");
+        assert!(export_with(vault, &directory, &invalid).is_err());
+        assert!(!invalid.join(name).exists());
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
