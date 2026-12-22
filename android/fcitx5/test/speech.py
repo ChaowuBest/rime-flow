@@ -22,6 +22,11 @@ def collect(buf, size, _events):
 
 
 library.espeak_SetSynthCallback(collect)
+# The last two are pointers passed on the stack. Undeclared, ctypes writes a 32-bit 0 there and
+# leaves the upper half as it was, so eSpeak may write through a garbage address.
+library.espeak_Synth.argtypes = [c.c_char_p, c.c_size_t, c.c_uint, c.c_int, c.c_uint, c.c_uint,
+                                 c.c_void_p, c.c_void_p]
+library.espeak_SetVoiceByName.argtypes = [c.c_char_p]
 for output, voice, phrase in [('tail.pcm', b'en', b'Hello world. This is a keyboard test.'),
                               ('sample.pcm', b'en-us', b'Please open the window.')]:
     samples.clear()
