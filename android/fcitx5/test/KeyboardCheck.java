@@ -4,12 +4,16 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.PersistableBundle;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -28,10 +32,29 @@ import java.util.concurrent.TimeoutException;
 public final class KeyboardCheck extends Instrumentation {
     public static final class Editor extends Activity {
         EditText field;
+        String cutBehavior = "native";
+        volatile int handled;
 
         @Override public void onCreate(Bundle state) {
             super.onCreate(state);
-            field = new EditText(this);
+            field = new EditText(this) {
+                @Override public boolean onTextContextMenuItem(int id) {
+                    if (id != android.R.id.cut && id != android.R.id.copy) return super.onTextContextMenuItem(id);
+                    boolean result;
+                    if (id == android.R.id.copy || cutBehavior.equals("native")) {
+                        result = super.onTextContextMenuItem(id);
+                    } else {
+                        if (!cutBehavior.equals("reject")) {
+                            String selected = getText().subSequence(getSelectionStart(), getSelectionEnd()).toString();
+                            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CI", selected));
+                            if (cutBehavior.equals("moved")) setSelection(3, 5);
+                        }
+                        result = true;
+                    }
+                    handled++;
+                    return result;
+                }
+            };
             field.setInputType(InputType.TYPE_CLASS_TEXT);
             field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             setContentView(field);
@@ -93,13 +116,29 @@ public final class KeyboardCheck extends Instrumentation {
             }
             if (mode.equals("border-off") || mode.equals("legacy")) disableBorder();
             if (mode.equals("upgraded")) {
-                clickSetting("暂不启用");
                 voiceSwitch(false);
+                goHome();
             }
             editor = (Editor) startActivitySync(new Intent(getTargetContext(), Editor.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             awaitEditorFocus();
-            if (mode.equals("legacy") || mode.contains("height-")) {
+            if (mode.equals("photo-import")) {
+                // Pick the sole synthetic image on this fresh emulator through the real system picker.
+                importBackground();
+                result.putString("result", "FLOW_OK");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if (mode.equals("photo-check")) {
+                key("分词");
+                ui.waitForIdle(500, 5000);
+                snapshot("keyboard");
+                symbols("");
+            } else if (mode.equals("edit")) {
+                checkEditing();
+            } else if (mode.startsWith("clips-")) {
+                clipboard();
+            } else if (mode.equals("legacy") || mode.contains("height-")) {
                 key("分词");
                 ui.waitForIdle(500, 10000);
                 snapshot("keyboard");
@@ -221,11 +260,9 @@ public final class KeyboardCheck extends Instrumentation {
 
     private void disableBorder() throws TimeoutException {
         clickSetting("OK", "确定");
-        if (!mode.equals("legacy")) {
-            setting("离线语音");
-            setting("启用");
-            clickSetting("暂不启用");
-        }
+        setting("离线语音");
+        setting("启用");
+        clickSetting("暂不启用");
         clickSetting("I don't need it", "我不需要");
         if (!mode.equals("legacy")) verifySettings();
         clickSetting("Theme", "主题");
@@ -237,6 +274,48 @@ public final class KeyboardCheck extends Instrumentation {
         }
         clickSetting("Enable key border", "启用按键边框");
         ui.waitForIdle(250, 5000);
+        goHome();
+    }
+
+    private void importBackground() throws Exception {
+        Bitmap image = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(image);
+        android.graphics.Paint ink = new android.graphics.Paint();
+        canvas.drawColor(Color.WHITE);
+        for (int y = 0; y < image.getHeight(); y += 40) {
+            for (int x = y % 80; x < image.getWidth(); x += 80) {
+                canvas.drawRect(x, y, x + 40, y + 40, ink);
+            }
+        }
+        if (MediaStore.Images.Media.insertImage(editor.getContentResolver(), image, "FlowChecker", "CI") == null) {
+            throw new AssertionError("Cannot create local background");
+        }
+        image.recycle();
+        Intent main = new Intent().setClassName(FLOW, "org.fcitx.fcitx5.android.ui.main.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        editor.startActivity(main);
+        clickSetting("Theme");
+        clickSetting("New theme");
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        boolean picked = false;
+        while (!picked && SystemClock.uptimeMillis() < deadline) {
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null) {
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Photo taken")) {
+                    if (!node.isVisibleToUser()) continue;
+                    tap(bounds(node));
+                    picked = true;
+                    break;
+                }
+            }
+            if (!picked) SystemClock.sleep(80);
+        }
+        if (!picked) throw new AssertionError("Synthetic checkerboard missing from photo picker");
+        clickSetting("Crop");
+        clickSetting("Save");
+        clickSetting("Disable it");
+        setting("New theme");
+        ui.waitForIdle(300, 5000);
         goHome();
     }
 
@@ -372,6 +451,20 @@ public final class KeyboardCheck extends Instrumentation {
                 measuredHeight = height;
                 passed.add("requested " + percent + "%, measured " + height + "px");
             }
+            if (mode.equals("photo-check")) {
+                // Both shades must reach the actual IME, not only the theme preview.
+                Rect q = key("Q");
+                Rect a = key("A");
+                int left = key("Q").centerX(), right = key("P").centerX();
+                float min = 1, max = 0;
+                for (int x = left; x < right; x++) {
+                    float light = Color.luminance(screen.getPixel(x, (q.centerY() + a.centerY()) / 2));
+                    min = Math.min(min, light);
+                    max = Math.max(max, light);
+                }
+                if (max - min < 0.02f) throw new AssertionError("No background pattern on keyboard");
+                passed.add("custom background visible");
+            }
             // Detect the near-invisible white-on-light keys even when accessibility can tap them.
             // Use the glyph's actual bounds, not a reference screen or whole-key screenshot.
             for (String label : new String[]{"分词", "符", "123", "中", "#button_backspace"}) {
@@ -388,7 +481,7 @@ public final class KeyboardCheck extends Instrumentation {
                 float contrast = (max + 0.05f) / (min + 0.05f);
                 if (contrast < 3) throw new AssertionError(label + " contrast " + contrast + " < 3:1");
                 // Without a cap the label and an ordinary letter share the same background.
-                if (label.equals("中")) {
+                if (label.equals("中") && !mode.equals("photo-check")) {
                     float background = backgroundLight(screen, key(label));
                     boolean cap = Math.abs(background - backgroundLight(screen, key("Q"))) > 0.05f;
                     if (cap != mode.equals("portrait")) throw new AssertionError("Unexpected border: " + mode);
@@ -470,6 +563,197 @@ public final class KeyboardCheck extends Instrumentation {
         expect(pinyin + " without emoji", prefix + word);
     }
 
+    private String symbols(String prefix) throws IOException, TimeoutException {
+        final String[] rail = {"常用逗号", "常用句号", "常用问号"};
+        tap("符");
+        tap("1?#");
+        key("@");
+        ui.waitForIdle(250, 5000);
+        Rect[] fixed = {key(rail[0]), key(rail[1]), key(rail[2])};
+        if (fixed[0].centerX() != fixed[1].centerX() || fixed[1].centerX() != fixed[2].centerX()
+                || fixed[0].bottom > fixed[1].top || fixed[1].bottom > fixed[2].top
+                || fixed[0].right > key("1").left) throw new AssertionError("Common symbols not in a left column");
+        if (mode.equals("portrait") || mode.equals("landscape")) {
+            Bitmap screen = ui.takeScreenshot();
+            try { saveScreenshot(screen, "symbols"); } finally { if (screen != null) screen.recycle(); }
+        }
+        tap("1");
+        tap("2");
+        expect("symbol digits stay", prefix + "12");
+        tap("#button_backspace");
+        expect("picker backspace", prefix += "1");
+        tap("@");
+        key("分词");
+        expect("symbol returns", prefix += "@");
+        tap("符");
+        tap("锁定");
+        key("已锁定");
+        if (mode.equals("portrait")) {
+            ui.waitForIdle(250, 5000);
+            Bitmap screen = ui.takeScreenshot();
+            try { saveScreenshot(screen, "locked"); } finally { if (screen != null) screen.recycle(); }
+        }
+        if (mode.equals("portrait") || mode.equals("landscape")) {
+            Rect from = key("0"), to = key("1");
+            long down = SystemClock.uptimeMillis();
+            event(down, MotionEvent.ACTION_DOWN, from.centerX(), from.centerY());
+            for (int i = 1; i <= 8; i++) {
+                SystemClock.sleep(16);
+                event(down, MotionEvent.ACTION_MOVE, from.centerX() + (to.centerX() - from.centerX()) * i / 8, from.centerY());
+            }
+            event(down, MotionEvent.ACTION_UP, to.centerX(), to.centerY());
+            key("~");
+            ui.waitForIdle(300, 5000);
+            if (!key(rail[0]).equals(fixed[0])) throw new AssertionError("Rail moved on paging");
+            tap("~");
+            expect("locked second page", prefix += "~");
+            tap("1?#");
+            key("!");
+        }
+        tap("!");
+        tap(rail[0]);
+        tap(",");
+        expect("locked grid, rail and bottom", prefix += "!，,");
+        tap("( )");
+        key("（");
+        for (int i = 0; i < rail.length; i++) {
+            if (!key(rail[i]).equals(fixed[i])) throw new AssertionError("Rail moved: " + rail[i]);
+        }
+        tap("（");
+        tap("）");
+        expect("lock survives category change", prefix += "（）");
+        tap("已锁定");
+        key("锁定");
+        tap("（");
+        key("分词");
+        expect("unlocked bracket returns", prefix += "（");
+        tap("符");
+        tap("锁定");
+        key("已锁定");
+        letters();
+        for (int i = 0; i < rail.length; i++) {
+            tap("符");
+            key("锁定");
+            tap(rail[i]);
+            key("分词");
+            prefix += "，。？".charAt(i);
+            expect(rail[i], prefix);
+        }
+        tap("符");
+        tap("最近使用");
+        // The left rail contains the same glyph; the recent-use check must hit the grid.
+        ui.waitForIdle(250, 5000);
+        Rect recent = keyboard().findAccessibilityNodeInfosByText("？").stream()
+                .filter(AccessibilityNodeInfo::isVisibleToUser).map(this::bounds)
+                .filter(box -> box.centerX() > fixed[2].right).findFirst()
+                .orElseThrow(() -> new AssertionError("Recent symbol missing from grid"));
+        tap(recent);
+        key("分词");
+        expect("recent symbol returns", prefix += "？");
+        tap("符");
+        tap("1?#");
+        tap(".");
+        key("分词");
+        expect("bottom punctuation", prefix += ".");
+        tap("123");
+        tap("!?#");
+        tap(rail[0]);
+        key("!?#");
+        tap("6");
+        expect("number layout restored", prefix += "，6");
+        letters();
+        return prefix;
+    }
+
+    private void putClip(String value, boolean sensitive) {
+        runOnMainSync(() -> {
+            ClipData clip = ClipData.newPlainText("CI", value);
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", sensitive);
+            clip.getDescription().setExtras(extras);
+            editor.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+        });
+    }
+
+    private void checkEditing() throws TimeoutException {
+        key("分词");
+        for (String behavior : new String[]{"copy", "native", "copy-only", "moved", "reject"}) {
+            int previous = editor.handled;
+            runOnMainSync(() -> {
+                editor.cutBehavior = behavior;
+                editor.field.getText().replace(0, editor.field.length(), "前内容内容后");
+                editor.field.setSelection(1, 3);
+            });
+            ui.waitForIdle(250, 5000);
+            boolean copy = behavior.equals("copy");
+            if (copy) tap("Text Editing");
+            tap(copy ? "Copy" : "Cut");
+            long deadline = SystemClock.uptimeMillis() + 5000;
+            while (editor.handled == previous && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50);
+            if (editor.handled != previous + 1) throw new AssertionError("Missing or repeated " + behavior);
+            ui.waitForIdle(350, 5000);
+            boolean remove = behavior.equals("native") || behavior.equals("copy-only");
+            String expected = remove ? "前内容后" : "前内容内容后";
+            runOnMainSync(() -> {
+                actual = editor.field.getText().toString();
+                selectionStart = editor.field.getSelectionStart();
+                ClipboardManager manager = editor.getSystemService(ClipboardManager.class);
+                ClipData clip = manager.getPrimaryClip();
+                if (clip == null || !"内容".contentEquals(clip.getItemAt(0).getText())) actual += " [bad clipboard]";
+            });
+            if (!actual.equals(expected) || (remove && selectionStart != 1)) {
+                throw new AssertionError(behavior + ": " + actual + " @" + selectionStart);
+            }
+            passed.add(behavior);
+        }
+    }
+
+    private void clipboard() throws TimeoutException {
+        // Only used in a fresh disposable user. Never read or save the host clipboard.
+        String first = "FlowFixture-A42";
+        String second = "FlowFixture-B73";
+        key("分词");
+        if (mode.equals("clips-locked")) {
+            tap("N");
+            tap("I");
+            tap("你");
+            expect("typing survives key loss", "你");
+            tap("Clipboard");
+            key("剪贴板历史已锁定，无法读取或保存。");
+            putClip("FlowFixture-must-not-save", false);
+            ui.waitForIdle(500, 5000);
+            if (visible(keyboard(), first, second, "FlowFixture-must-not-save") != null) {
+                throw new AssertionError("Clipboard open with unavailable key");
+            }
+            passed.add("unavailable key blocks clipboard");
+            return;
+        }
+        tap("Clipboard");
+        if (mode.equals("clips-write")) {
+            putClip(first, false);
+            key(first);
+            putClip(second, false);
+            key(second);
+            putClip(first, true);
+            key("•".repeat(first.length()));
+            putClip(first, false);
+            ui.waitForIdle(350, 5000);
+            if (keyboard().findAccessibilityNodeInfosByText(first).stream()
+                    .filter(AccessibilityNodeInfo::isVisibleToUser).count() != 1) {
+                throw new AssertionError("Duplicate unmasked clip");
+            }
+        }
+        key("•".repeat(first.length()));
+        tap(second);
+        expect("paste saved history", second);
+        tap(first);
+        expect("paste after deduplication", second + first);
+        if (new java.io.File("/data/user/0/" + FLOW + "/databases/clbdb").canRead()) {
+            throw new AssertionError("Independent editor can read keyboard database");
+        }
+        passed.add("sensitive copy masked and ordinary editor cannot open clbdb");
+    }
+
     private void exercise() throws IOException, TimeoutException {
         if (mode.equals("portrait")) {
             long deadline = SystemClock.uptimeMillis() + 120000;
@@ -538,15 +822,11 @@ public final class KeyboardCheck extends Instrumentation {
         tap("5");
         expect("number pad", mixed + "15");
         letters();
-        tap("符");
-        key("ABC");
-        tap("@");
-        String prefix = mixed + "15@";
-        expect("symbol", prefix);
-        letters();
+        String prefix = symbols(mixed + "15");
         String face = new String(Character.toChars(0x1f600));
         String neighbor = new String(Character.toChars(0x1f603));
         openFaces(neighbor);
+        if (visible(keyboard(), "常用逗号", "锁定", "已锁定") != null) throw new AssertionError("Symbol controls in emoji picker");
         selectFace(face, neighbor, false);
         expect("face", prefix + face);
         tap(":-)");

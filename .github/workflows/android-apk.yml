@@ -16,10 +16,11 @@ on:
       - 'tools/build_*.py'
       - 'voice/android/**'
       - 'voice/core/**'
+      - 'voice/fetch_model.sh'
       - 'Cargo.*'
       - 'build.rs'
   pull_request:
-    paths: ['.github/workflows/android-apk.yml', 'tools/check.sh', 'tests/test_android_apk.py', 'android/fcitx5/**', 'data/**', 'lua/**', 'src/**', 'tools/bootstrap.py', 'tools/build_*.py', 'voice/android/**', 'voice/core/**', 'Cargo.*', 'build.rs']
+    paths: ['.github/workflows/android-apk.yml', 'tools/check.sh', 'tests/test_android_apk.py', 'android/fcitx5/**', 'data/**', 'lua/**', 'src/**', 'tools/bootstrap.py', 'tools/build_*.py', 'voice/android/**', 'voice/core/**', 'voice/fetch_model.sh', 'Cargo.*', 'build.rs']
   workflow_call:
   workflow_dispatch:
 
@@ -97,17 +98,45 @@ jobs:
           else
             echo 'REQUIRE_OFFICIAL_SIGNER=1' >> "$GITHUB_ENV"
           fi
+          if [[ $BUILD_ABI == x86_64 ]]; then
+            # The last pre-encryption keyboard is a real upgrade input, not a second
+            # copy of the candidate. Keep both test APKs on the same throwaway key.
+            baseline=db7a142b5c04fad6c827236b9fdb8e7f406ea4eb
+            legacy="$RUNNER_TEMP/previous-flow"
+            mkdir -p "$legacy"
+            git archive "$baseline" | tar -x -C "$legacy"
+            BUILD_VERSION_CODE="$(git rev-list --count "$baseline")" BUILD_VERSION_NAME=pre-vault \
+              RIME_FLOW_BUILD_CACHE="$PWD/.work/f5a-build" "$legacy/android/fcitx5/build.sh"
+            echo "FLOW_UPGRADE_FROM=$legacy/.work/android-out/rime-flow-android-x86_64.apk" >> "$GITHUB_ENV"
+          fi
           android/fcitx5/build.sh
+
+      - uses: astral-sh/setup-uv@v6
+        if: matrix.abi == 'x86_64'
+        with:
+          enable-cache: false
+      - uses: actions/cache@v4
+        if: matrix.abi == 'x86_64'
+        with:
+          path: .work/voice-test-model
+          key: android-asr-${{ hashFiles('voice/fetch_model.sh') }}
 
       - name: Prepare disposable Android 15 emulator
         if: matrix.abi == 'x86_64'
         run: |
+          sudo apt-get install -y ffmpeg
+          if [[ ! -d .work/voice-test-model ]]; then voice/fetch_model.sh .work/voice-test-model; fi
+          echo "FLOW_TEST_MODEL=$PWD/.work/voice-test-model" >> "$GITHUB_ENV"
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
 
       - name: Verify signed package and exercise the native emulator build
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
+          if [[ $BUILD_ABI == x86_64 ]]; then
+            test -s "${FLOW_UPGRADE_FROM:?}"
+            test -d "${FLOW_TEST_MODEL:?}"
+          fi
           apk="rime-flow-android-${BUILD_ABI%%-*}.apk"
           (cd .work/android-out && sha256sum -c "$apk.sha256")
           tools/check.sh android ".work/android-out/$apk" "$BUILD_ABI"

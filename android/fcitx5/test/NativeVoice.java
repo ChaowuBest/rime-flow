@@ -1,0 +1,75 @@
+package org.fcitx.fcitx5.android.input.voice;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.Locale;
+
+/** Standalone PCM consumer for the JNI libraries from the installed APK, without RECORD_AUDIO. */
+public final class NativeVoice {
+    private static native String engineInit(String dir, String words, int threads, float weight);
+    private static native boolean start(long id);
+    private static native String accept(long id, short[] samples);
+    private static native boolean release(long id);
+    private static native boolean afterRelease(long id, short[] samples);
+    private static native String finish(long id);
+    private static native void cancel(long id);
+
+    public static void main(String[] args) throws Exception {
+        System.load(args[0] + "/libonnxruntime.so");
+        System.load(args[0] + "/libsherpa-onnx-c-api.so");
+        System.load(args[0] + "/librime_flow_voice_android.so");
+        String error = engineInit(args[1], args[2], 2, 2f);
+        if (error != null) throw new AssertionError(error);
+        ShortBuffer pcm = read(args[3]);
+        short[] frame = new short[320];
+        if (!start(1)) throw new AssertionError("Cannot start recording");
+        pcm.get(frame);
+        accept(1, frame);
+        cancel(1);
+        if (finish(1) != null) throw new AssertionError("Cancelled recording committed");
+        verify(pcm, "pleaseopenthewindow");
+        // The two-clause fixture loses words with this model. Keep the known failure
+        // visible, and fail if early release loses anything the same model heard at 0ms.
+        verify(read(args[4]), null);
+    }
+
+    private static ShortBuffer read(String path) throws Exception {
+        return ByteBuffer.wrap(Files.readAllBytes(Paths.get(path)))
+                .order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+    }
+
+    private static void verify(ShortBuffer pcm, String expected) {
+        short[] frame = new short[320];
+        for (int early : new int[]{0, 300}) {
+            pcm.rewind();
+            if (!start(2)) throw new AssertionError("Cannot start after cancellation");
+            while (pcm.remaining() >= frame.length + 16 * early) {
+                pcm.get(frame);
+                accept(2, frame);
+            }
+            if (!release(2)) throw new AssertionError("Release failed");
+            boolean done = false;
+            for (int i = 0; i < 28 && !done; i++) {
+                int count = Math.min(frame.length, pcm.remaining());
+                pcm.get(frame, 0, count);
+                java.util.Arrays.fill(frame, count, frame.length, (short) 0);
+                done = afterRelease(2, frame);
+            }
+            if (!done) throw new AssertionError("Tail did not finish");
+            String result = finish(2);
+            String words = result == null ? "" : result.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+            if (expected == null) {
+                if (!words.startsWith("helloworldthisis")) throw new AssertionError("Lost reference prefix: " + result);
+                if (!words.equals("helloworldthisisakeyboardtest")) System.out.println("Known ASR omission: " + result);
+                expected = words;
+            }
+            if (!expected.equals(words) || result.indexOf(30) >= 0 || finish(2) != null) {
+                throw new AssertionError("Unexpected single transcript at -" + early + "ms: " + result);
+            }
+            System.out.println("JNI -" + early + "ms: " + result);
+        }
+    }
+}

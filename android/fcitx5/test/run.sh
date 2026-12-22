@@ -43,6 +43,11 @@ trap cleanup EXIT
 mkdir -p "$ANDROID_AVD_HOME" "$work/classes"
 javac -encoding UTF-8 --release 11 -classpath "$platform" -d "$work/classes" "$here"/*.java
 "$bt/d8" --lib "$platform" --min-api 30 --output "$work" "$work"/classes/net/rimeflow/check/*.class
+if [[ -n ${FLOW_TEST_MODEL:-} ]]; then
+    "$bt/d8" --lib "$platform" --min-api 30 --output "$work/voice.jar" \
+        "$work/classes/org/fcitx/fcitx5/android/input/voice/NativeVoice.class"
+    uv run -q --no-project --with espeakng-loader==0.2.4 python -B "$here/speech.py" "$work"
+fi
 "$bt/aapt2" link -I "$platform" --manifest "$here/AndroidManifest.xml" -o "$work/editor.apk"
 jar uf "$work/editor.apk" -C "$work" classes.dex
 keytool -genkeypair -keystore "$work/editor.jks" -storepass android -keypass android -alias editor \
@@ -75,9 +80,14 @@ device shell settings put secure show_ime_with_hard_keyboard 1
 device shell settings put global animator_duration_scale 0
 device shell settings put global transition_animation_scale 0
 device shell settings put global window_animation_scale 0
-device install "$apk"
-device install "$work/editor.apk"
 ime=io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.input.FcitxInputMethodService
+install_ime() {
+    device install --no-incremental "$@"
+    # Package installation can finish before InputMethodManager handles the package broadcast.
+    timeout 30 adb -s "$serial" shell "until ime list -a -s | grep -Fx '$ime' >/dev/null; do sleep 0.2; done"
+}
+install_ime "$apk"
+device install --no-incremental "$work/editor.apk"
 original=$(device shell settings get secure default_input_method)
 device shell ime enable "$ime"
 device shell ime set "$ime"
@@ -100,9 +110,13 @@ exercise() {
         return 1
     fi
     case $mode in
-        voice-*|privacy-*|settings-*) ;;
+        voice-*|privacy-*|settings-*|clips-*|edit|photo-import) ;;
         *) device pull "$screenshot" "$out/$mode.png" ;;
     esac
+    case $mode in
+        portrait|landscape) device pull /sdcard/Android/data/net.rimeflow.check/files/symbols.png "$out/$mode-symbols.png" ;;
+    esac
+    if [[ $mode == portrait ]]; then device pull /sdcard/Android/data/net.rimeflow.check/files/locked.png "$out/locked.png"; fi
 }
 voice_requests() {
     device logcat -d -v raw -s FlowVoiceModel:I | sed -n -e '/^probe$/p' -e '/^fetch$/p' > "$out/$1.requests.log"
@@ -131,7 +145,7 @@ device shell wm size reset
 device shell ime set "$original"
 device shell am start -W -n "net.rimeflow.check/.KeyboardCheck\\\$Editor"
 timeout 30 adb -s "$serial" shell "until dumpsys input_method | grep -F 'mCurId=$original ' >/dev/null; do sleep 1; done"
-device install -r "$apk"
+install_ime -r "$apk"
 # Reopen the app before the editor, just as on first install, so Fcitx can reconnect.
 device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
 device shell input keyevent KEYCODE_HOME
@@ -179,7 +193,45 @@ exercise privacy-write
 device shell am force-stop net.rimeflow.check
 exercise privacy-read
 
-# Optional local compatibility run. Both inputs must already have the same signer;
+if [[ -n ${FLOW_TEST_MODEL:-} ]]; then
+    device shell mkdir /data/local/tmp/test-model
+    for part in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt bpe.model; do
+        device push "$FLOW_TEST_MODEL/$part" /data/local/tmp/test-model/ >/dev/null
+    done
+    device push "$work/voice.jar" "$work/sample.pcm" "$work/tail.pcm" /data/local/tmp/ >/dev/null
+    device shell chmod 444 /data/local/tmp/voice.jar
+    package=$(device shell pm path io.github.yongzhaooo.rimeflow)
+    lib=${package#package:}
+    if ! device shell "CLASSPATH=/data/local/tmp/voice.jar app_process /system/bin org.fcitx.fcitx5.android.input.voice.NativeVoice ${lib%/*}/lib/x86_64 /data/local/tmp/test-model /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime /data/local/tmp/sample.pcm /data/local/tmp/tail.pcm" | tee "$out/voice-jni.log"; then
+        device logcat -d -b crash > "$out/crash.log"
+        exit 1
+    fi
+    [[ $(grep -c '^JNI -0ms: ' "$out/voice-jni.log") == 2 && $(grep -c '^JNI -300ms: ' "$out/voice-jni.log") == 2 ]]
+fi
+
+# Only elevate adbd on this disposable AVD, after running all native consumers as shell.
+# Inspect the actual IME database, not the editor's separate storage experiment.
+device root
+timeout 30 adb -s "$serial" wait-for-device
+[[ $(device shell id -u) == 0 && $(device emu avd name | head -1 | tr -d '\r') == "$name" ]]
+check_history() {
+    local phase=$1
+    local dir=$work/$phase
+    mkdir "$dir"
+    device pull /data/user/0/io.github.yongzhaooo.rimeflow/databases "$dir" >/dev/null
+    python3 -B "$here/check_history.py" "$dir/databases" "$phase"
+}
+exercise clips-write
+check_history fresh
+device shell am force-stop io.github.yongzhaooo.rimeflow
+device shell am start -W -n "$main"
+device shell input keyevent KEYCODE_HOME
+device shell ime set "$ime"
+exercise edit
+exercise photo-import
+exercise photo-check
+
+# Required in Actions, optional locally. Both inputs must already have the same signer;
 # never re-sign a user-supplied APK or touch a host device to make an update succeed.
 if [[ -n ${FLOW_UPGRADE_FROM:-} ]]; then
     "$bt/apksigner" verify --print-certs "$FLOW_UPGRADE_FROM" > "$out/previous-signature.txt"
@@ -195,18 +247,31 @@ if [[ -n ${FLOW_UPGRADE_FROM:-} ]]; then
     device shell svc wifi disable
     device shell ime set "$original"
     device uninstall io.github.yongzhaooo.rimeflow
-    device install "$FLOW_UPGRADE_FROM"
+    install_ime "$FLOW_UPGRADE_FROM"
     device shell ime enable "$ime"
     device shell ime set "$ime"
     device shell am start -W -n "$main"
     timeout 120 adb -s "$serial" shell 'until grep -q last_build_time /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime/user.yaml 2>/dev/null; do sleep 1; done'
     exercise legacy
+    exercise clips-write
+    check_history legacy
     device shell ime set "$original"
     device shell am start -W -n "net.rimeflow.check/.KeyboardCheck\\\$Editor"
     timeout 30 adb -s "$serial" shell "until dumpsys input_method | grep -F 'mCurId=$original ' >/dev/null; do sleep 1; done"
-    device install -r "$apk"
+    install_ime -r "$apk"
     device shell ime set "$ime"
     device shell am start -W -n "$main"
     exercise upgraded
+    exercise clips-read
+    check_history migrated
+    # Lose the wrapped keys in a disposable copy, not the device keystore. The next
+    # launch must refuse to overwrite surviving history and continue to accept typing.
+    device shell am force-stop io.github.yongzhaooo.rimeflow
+    device shell 'sqlite3 /data/user/0/io.github.yongzhaooo.rimeflow/databases/clbdb "UPDATE envelope SET keys=zeroblob(80)"'
+    device shell am start -W -n "$main"
+    device shell input keyevent KEYCODE_HOME
+    device shell ime set "$ime"
+    exercise clips-locked
+    check_history locked
 fi
 sha256sum -c "$out/apk.sha256"

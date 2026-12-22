@@ -37,6 +37,128 @@ index 53f1eb8..66c507d 100644
      }
      installPrebuiltAssets = true
  }
+diff --git a/app/schemas/org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase/5.json b/app/schemas/org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase/5.json
+new file mode 100644
+index 0000000..1ebfda5
+--- /dev/null
++++ b/app/schemas/org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase/5.json
+@@ -0,0 +1,115 @@
++{
++  "formatVersion": 1,
++  "database": {
++    "version": 5,
++    "identityHash": "d6e782eb693d91814b6c06f53e136cff",
++    "entities": [
++      {
++        "tableName": "clipboard",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tag` TEXT NOT NULL, `iv` BLOB NOT NULL, `body` BLOB NOT NULL, `pinned` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, `type` TEXT NOT NULL, `deleted` INTEGER NOT NULL, `sensitive` INTEGER NOT NULL)",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "tag",
++            "columnName": "tag",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "iv",
++            "columnName": "iv",
++            "affinity": "BLOB",
++            "notNull": true
++          },
++          {
++            "fieldPath": "body",
++            "columnName": "body",
++            "affinity": "BLOB",
++            "notNull": true
++          },
++          {
++            "fieldPath": "pinned",
++            "columnName": "pinned",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "timestamp",
++            "columnName": "timestamp",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "type",
++            "columnName": "type",
++            "affinity": "TEXT",
++            "notNull": true
++          },
++          {
++            "fieldPath": "deleted",
++            "columnName": "deleted",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "sensitive",
++            "columnName": "sensitive",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": true,
++          "columnNames": [
++            "id"
++          ]
++        }
++      },
++      {
++        "tableName": "envelope",
++        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `iv` BLOB NOT NULL, `keys` BLOB NOT NULL, `cleanup` INTEGER NOT NULL, PRIMARY KEY(`id`))",
++        "fields": [
++          {
++            "fieldPath": "id",
++            "columnName": "id",
++            "affinity": "INTEGER",
++            "notNull": true
++          },
++          {
++            "fieldPath": "iv",
++            "columnName": "iv",
++            "affinity": "BLOB",
++            "notNull": true
++          },
++          {
++            "fieldPath": "keys",
++            "columnName": "keys",
++            "affinity": "BLOB",
++            "notNull": true
++          },
++          {
++            "fieldPath": "cleanup",
++            "columnName": "cleanup",
++            "affinity": "INTEGER",
++            "notNull": true
++          }
++        ],
++        "primaryKey": {
++          "autoGenerate": false,
++          "columnNames": [
++            "id"
++          ]
++        }
++      }
++    ],
++    "setupQueries": [
++      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
++      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd6e782eb693d91814b6c06f53e136cff')"
++    ]
++  }
++}
+\ No newline at end of file
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index fcc089b..a2d77f2 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -172,6 +294,563 @@ index 3a2aa0b..da94d01 100644
              unregisterFcitxEventHandler(::handleFirstRunReadyEvent)
          }
      }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/ClipboardManager.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/ClipboardManager.kt
+index 92bc852..eec512a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/ClipboardManager.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/ClipboardManager.kt
+@@ -7,10 +7,16 @@ package org.fcitx.fcitx5.android.data.clipboard
+ import android.content.ClipboardManager
+ import android.content.Context
+ import android.os.Build
++import android.widget.Toast
+ import androidx.annotation.Keep
++import androidx.paging.PagingSource
++import androidx.paging.PagingState
+ import androidx.room.Room
+ import androidx.room.withTransaction
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
++import kotlinx.coroutines.async
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.launch
+@@ -20,17 +26,42 @@ import kotlinx.coroutines.withContext
+ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDao
+ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardDatabase
+ import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
++import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardKeys
++import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardVault
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+ import org.fcitx.fcitx5.android.utils.WeakHashSet
+ import org.fcitx.fcitx5.android.utils.appContext
+ import org.fcitx.fcitx5.android.utils.clipboardManager
+-import timber.log.Timber
+ 
+ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
+     CoroutineScope by CoroutineScope(SupervisorJob() + Dispatchers.Default) {
+     private lateinit var clbDb: ClipboardDatabase
+     private lateinit var clbDao: ClipboardDao
++    private lateinit var session: Deferred<ClipboardKeys>
++    private var locked = false
++
++    private fun warnLocked() {
++        launch(Dispatchers.Main) {
++            Toast.makeText(appContext, "剪贴板历史已锁定，无法读取或保存。请解锁设备后重启输入法。", Toast.LENGTH_LONG).show()
++        }
++    }
++
++    private suspend fun <T> access(block: suspend ClipboardKeys.() -> T): T? = withContext(Dispatchers.IO) {
++        mutex.withLock {
++            if (locked) return@withLock null
++            try {
++                session.await().block()
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                locked = true
++                lastEntry = null
++                warnLocked()
++                null
++            }
++        }
++    }
+ 
+     fun interface OnClipboardUpdateListener {
+         fun onUpdate(entry: ClipboardEntry)
+@@ -74,7 +105,7 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
+ 
+     @Keep
+     private val limitListener = ManagedPreference.OnChangeListener<Int> { _, _ ->
+-        launch { removeOutdated() }
++        launch { access { removeOutdated(); updateItemCount() } }
+     }
+ 
+     var lastEntry: ClipboardEntry? = null
+@@ -85,66 +116,91 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
+     }
+ 
+     fun init(context: Context) {
+-        clbDb = Room
+-            .databaseBuilder(context, ClipboardDatabase::class.java, "clbdb")
+-            // allow wipe the database instead of crashing when downgrade
+-            .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+-            .build()
+-        clbDao = clbDb.clipboardDao()
++        // Never create a second clipboard or a second key session in direct boot. The
++        // application restarts with credential storage when ACTION_USER_UNLOCKED arrives.
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && context.isDeviceProtectedStorage) {
++            locked = true
++            return
++        }
++        session = async(Dispatchers.IO) {
++            clbDb = Room.databaseBuilder(context, ClipboardDatabase::class.java, "clbdb")
++                .openHelperFactory(ClipboardVault.helperFactory)
++                .addMigrations(ClipboardVault.migration)
++                .addCallback(ClipboardVault)
++                .build()
++            val keys = ClipboardVault.unlock(clbDb.openHelper.writableDatabase)
++            clbDao = clbDb.clipboardDao()
++            keys
++        }
+         enabledListener.onChange(enabledPref.key, enabledPref.getValue())
+         enabledPref.registerOnChangeListener(enabledListener)
+-        limitListener.onChange(limitPref.key, limitPref.getValue())
++        launch { access { updateItemCount() } }
+         limitPref.registerOnChangeListener(limitListener)
+-        launch { updateItemCount() }
+     }
+ 
+-    suspend fun get(id: Int) = clbDao.get(id)
++    suspend fun get(id: Int) = access { clbDao.get(id)?.let { open(it) } }
+ 
+-    suspend fun haveUnpinned() = clbDao.haveUnpinned()
++    suspend fun haveUnpinned() = access { clbDao.haveUnpinned() }
+ 
+-    fun allEntries() = clbDao.allEntries()
++    suspend fun ready() = access { true } == true
+ 
+-    suspend fun pin(id: Int) = clbDao.updatePinStatus(id, true)
++    fun allEntries(): PagingSource<Int, ClipboardEntry> = object : PagingSource<Int, ClipboardEntry>() {
++        private val source = clbDao.allEntries().also { it.registerInvalidatedCallback { invalidate() } }
+ 
+-    suspend fun unpin(id: Int) = clbDao.updatePinStatus(id, false)
++        override fun getRefreshKey(state: PagingState<Int, ClipboardEntry>) =
++            state.anchorPosition?.let { (it - state.config.initialLoadSize / 2).coerceAtLeast(0) }
+ 
+-    suspend fun updateText(id: Int, text: String) {
+-        lastEntry?.let {
+-            if (id == it.id) updateLastEntry(it.copy(text = text))
++        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, ClipboardEntry> {
++            return access<LoadResult<Int, ClipboardEntry>> {
++                when (val page = source.load(params)) {
++                    is LoadResult.Page -> LoadResult.Page(page.data.map { open(it) }, page.prevKey,
++                        page.nextKey, page.itemsBefore, page.itemsAfter)
++                    is LoadResult.Invalid -> LoadResult.Invalid()
++                    is LoadResult.Error -> throw page.throwable
++                }
++            } ?: LoadResult.Error(IllegalStateException("Clipboard locked"))
+         }
+-        clbDao.updateText(id, text)
+     }
+ 
+-    suspend fun delete(id: Int) {
++    suspend fun pin(id: Int) = access { clbDao.updatePinStatus(id, true) }
++
++    suspend fun unpin(id: Int) = access { clbDao.updatePinStatus(id, false) }
++
++    suspend fun updateText(id: Int, text: String): Boolean = access {
++        val entry = if (id == 0) {
++            lastEntry?.takeIf { it.id == 0 } ?: return@access false
++        } else {
++            val entry = clbDao.get(id)?.let { open(it) } ?: return@access false
++            val row = seal(entry.copy(text = text))
++            if (clbDao.updateText(id, row.tag, row.iv, row.body) != 1) return@access false
++            entry
++        }
++        if (lastEntry?.id == id) updateLastEntry(entry.copy(text = text))
++        true
++    } == true
++
++    suspend fun delete(id: Int) = access {
+         clbDao.markAsDeleted(id)
+         updateItemCount()
+     }
+ 
+-    suspend fun deleteAll(skipPinned: Boolean = true): IntArray {
+-        val ids = if (skipPinned) {
+-            clbDao.findUnpinnedIds()
+-        } else {
+-            clbDao.findAllIds()
+-        }
++    suspend fun deleteAll(skipPinned: Boolean = true): IntArray? = access {
++        val ids = if (skipPinned) clbDao.findUnpinnedIds() else clbDao.findAllIds()
+         clbDao.markAsDeleted(*ids)
+         updateItemCount()
+-        return ids
++        ids
+     }
+ 
+-    suspend fun undoDelete(vararg ids: Int) {
++    suspend fun undoDelete(vararg ids: Int) = access {
+         clbDao.undoDelete(*ids)
+         updateItemCount()
+     }
+ 
+-    suspend fun realDelete() {
+-        clbDao.realDelete()
+-    }
++    suspend fun realDelete() = access { clbDao.realDelete() }
+ 
+-    suspend fun nukeTable() {
+-        withContext(coroutineContext) {
+-            clbDb.clearAllTables()
+-            updateItemCount()
+-        }
++    suspend fun nukeTable() = access {
++        clbDao.clear()
++        updateItemCount()
+     }
+ 
+     private var lastClipTimestamp = -1L
+@@ -168,42 +224,32 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
+             lastClipHash = hash
+         }
+         launch {
+-            mutex.withLock {
+-                val entry = ClipboardEntry.fromClipData(clip, transformer) ?: return@withLock
+-                if (entry.text.isBlank()) return@withLock
+-                try {
+-                    clbDao.find(entry.text, entry.sensitive)?.let {
+-                        updateLastEntry(it.copy(timestamp = entry.timestamp))
+-                        clbDao.updateTime(it.id, entry.timestamp)
+-                        return@withLock
+-                    }
+-                    val insertedEntry = clbDb.withTransaction {
+-                        val rowId = clbDao.insert(entry)
++            val entry = ClipboardEntry.fromClipData(clip, transformer) ?: return@launch
++            if (entry.text.isBlank()) return@launch
++            access {
++                val bytes = entry.text.toByteArray()
++                val tag = tag(bytes, entry.sensitive)
++                val existing = clbDao.find(tag)
++                if (existing != null) {
++                    val previous = open(existing)
++                    clbDao.updateTime(previous.id, entry.timestamp)
++                    updateLastEntry(previous.copy(timestamp = entry.timestamp))
++                } else {
++                    val row = seal(entry, bytes, tag)
++                    val inserted = clbDb.withTransaction {
++                        val id = clbDao.insert(row).toInt()
+                         removeOutdated()
+-                        // new entry can be deleted immediately if clipboard limit == 0
+-                        clbDao.get(rowId) ?: entry
++                        if (limitPref.getValue() <= 0) entry else entry.copy(id = id)
+                     }
+-                    updateLastEntry(insertedEntry)
++                    updateLastEntry(inserted)
+                     updateItemCount()
+-                } catch (exception: Exception) {
+-                    Timber.w("Failed to update clipboard database: $exception")
+-                    updateLastEntry(entry)
+                 }
+             }
+         }
+     }
+ 
+     private suspend fun removeOutdated() {
+-        val limit = limitPref.getValue()
+-        val unpinned = clbDao.getAllUnpinned()
+-        if (unpinned.size > limit) {
+-            // the last one we will keep
+-            val last = unpinned
+-                .sortedBy { it.id }
+-                .getOrNull(unpinned.size - limit)
+-            // delete all unpinned before that, or delete all when limit <= 0
+-            clbDao.markUnpinnedAsDeletedEarlierThan(last?.timestamp ?: System.currentTimeMillis())
+-        }
++        clbDao.trim(limitPref.getValue().coerceAtLeast(0))
+     }
+ 
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDao.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDao.kt
+index cf55dad..9e62c92 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDao.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDao.kt
+@@ -12,13 +12,13 @@ import androidx.room.Query
+ @Dao
+ interface ClipboardDao {
+     @Insert
+-    suspend fun insert(clipboardEntry: ClipboardEntry): Long
++    suspend fun insert(clipboardEntry: StoredClip): Long
+ 
+     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET pinned=:pinned WHERE id=:id")
+     suspend fun updatePinStatus(id: Int, pinned: Boolean)
+ 
+-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET text=:text WHERE id=:id")
+-    suspend fun updateText(id: Int, text: String)
++    @Query("UPDATE clipboard SET tag=:tag, iv=:iv, body=:body WHERE id=:id AND deleted=0")
++    suspend fun updateText(id: Int, tag: String, iv: ByteArray, body: ByteArray): Int
+ 
+     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET timestamp=:timestamp WHERE id=:id")
+     suspend fun updateTime(id: Int, timestamp: Long)
+@@ -27,22 +27,16 @@ interface ClipboardDao {
+     suspend fun itemCount(): Int
+ 
+     @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE id=:id AND deleted=0 LIMIT 1")
+-    suspend fun get(id: Int): ClipboardEntry?
+-
+-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE rowId=:rowId AND deleted=0 LIMIT 1")
+-    suspend fun get(rowId: Long): ClipboardEntry?
++    suspend fun get(id: Int): StoredClip?
+ 
+     @Query("SELECT EXISTS(SELECT 1 FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0)")
+     suspend fun haveUnpinned(): Boolean
+ 
+-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE pinned=0 AND deleted=0")
+-    suspend fun getAllUnpinned(): List<ClipboardEntry>
+-
+-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0 ORDER BY pinned DESC, timestamp DESC")
+-    fun allEntries(): PagingSource<Int, ClipboardEntry>
++    @Query("SELECT * FROM clipboard WHERE deleted=0 ORDER BY pinned DESC, timestamp DESC, id DESC")
++    fun allEntries(): PagingSource<Int, StoredClip>
+ 
+-    @Query("SELECT * FROM ${ClipboardEntry.TABLE_NAME} WHERE text=:text AND sensitive=:sensitive AND deleted=0 LIMIT 1")
+-    suspend fun find(text: String, sensitive: Boolean = false): ClipboardEntry?
++    @Query("SELECT * FROM clipboard WHERE tag=:tag AND deleted=0 LIMIT 1")
++    suspend fun find(tag: String): StoredClip?
+ 
+     @Query("SELECT id FROM ${ClipboardEntry.TABLE_NAME} WHERE deleted=0")
+     suspend fun findAllIds(): IntArray
+@@ -53,8 +47,13 @@ interface ClipboardDao {
+     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=1 WHERE id in (:ids)")
+     suspend fun markAsDeleted(vararg ids: Int)
+ 
+-    @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET DELETED=1 WHERE timestamp<:timestamp AND pinned=0 AND deleted=0")
+-    suspend fun markUnpinnedAsDeletedEarlierThan(timestamp: Long)
++    @Query("""UPDATE clipboard SET deleted=1 WHERE id IN (
++        SELECT id FROM clipboard WHERE pinned=0 AND deleted=0
++        ORDER BY timestamp DESC, id DESC LIMIT -1 OFFSET :limit)""")
++    suspend fun trim(limit: Int)
++
++    @Query("DELETE FROM clipboard")
++    suspend fun clear()
+ 
+     @Query("UPDATE ${ClipboardEntry.TABLE_NAME} SET deleted=0 WHERE id in (:ids) AND deleted=1")
+     suspend fun undoDelete(vararg ids: Int)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDatabase.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDatabase.kt
+index 1d71138..da19d1e 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDatabase.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardDatabase.kt
+@@ -4,13 +4,33 @@
+  */
+ package org.fcitx.fcitx5.android.data.clipboard.db
+ 
++import android.security.keystore.KeyGenParameterSpec
++import android.security.keystore.KeyProperties
++import android.util.Base64
+ import androidx.room.AutoMigration
+ import androidx.room.Database
++import androidx.room.Entity
++import androidx.room.PrimaryKey
+ import androidx.room.RoomDatabase
++import androidx.room.migration.Migration
++import androidx.sqlite.db.SupportSQLiteDatabase
++import androidx.sqlite.db.SupportSQLiteOpenHelper
++import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
++import java.security.KeyStore
++import java.security.SecureRandom
++import javax.crypto.Cipher
++import javax.crypto.KeyGenerator
++import javax.crypto.Mac
++import javax.crypto.SecretKey
++import javax.crypto.spec.GCMParameterSpec
++import javax.crypto.spec.SecretKeySpec
++
++@Entity(tableName = "envelope")
++data class Envelope(@PrimaryKey val id: Int, val iv: ByteArray, val keys: ByteArray, val cleanup: Boolean)
+ 
+ @Database(
+-    entities = [ClipboardEntry::class],
+-    version = 4,
++    entities = [StoredClip::class, Envelope::class],
++    version = 5,
+     autoMigrations = [
+         AutoMigration(from = 1, to = 2),
+         AutoMigration(from = 2, to = 3),
+@@ -19,4 +39,147 @@ import androidx.room.RoomDatabase
+ )
+ abstract class ClipboardDatabase : RoomDatabase() {
+     abstract fun clipboardDao(): ClipboardDao
+-}
+\ No newline at end of file
++}
++
++private const val STORE = "AndroidKeyStore"
++private const val ALIAS = "net.rimeflow.clipboard.v5"
++private const val GCM = "AES/GCM/NoPadding"
++
++internal class ClipboardKeys(material: ByteArray) {
++    private val dataKey = SecretKeySpec(material, 0, 32, "AES")
++    private val indexKey = SecretKeySpec(material, 32, 32, "HmacSHA256")
++
++    fun tag(bytes: ByteArray, sensitive: Boolean): String {
++        val mac = Mac.getInstance("HmacSHA256")
++        mac.init(indexKey)
++        mac.update(if (sensitive) 1.toByte() else 0.toByte())
++        return Base64.encodeToString(mac.doFinal(bytes), Base64.NO_WRAP)
++    }
++
++    private fun aad(sensitive: Boolean, tag: String) =
++        ((if (sensitive) "1" else "0") + tag).toByteArray(Charsets.US_ASCII)
++
++    fun seal(entry: ClipboardEntry, bytes: ByteArray = entry.text.toByteArray(),
++             tag: String = tag(bytes, entry.sensitive)): StoredClip {
++        val cipher = Cipher.getInstance(GCM)
++        cipher.init(Cipher.ENCRYPT_MODE, dataKey)
++        cipher.updateAAD(aad(entry.sensitive, tag))
++        return StoredClip(entry.id, tag, cipher.iv, cipher.doFinal(bytes), entry.pinned,
++            entry.timestamp, entry.type, entry.deleted, entry.sensitive)
++    }
++
++    fun open(row: StoredClip): ClipboardEntry {
++        val cipher = Cipher.getInstance(GCM)
++        cipher.init(Cipher.DECRYPT_MODE, dataKey, GCMParameterSpec(128, row.iv))
++        cipher.updateAAD(aad(row.sensitive, row.tag))
++        val text = cipher.doFinal(row.body).decodeToString(throwOnInvalidSequence = true)
++        return ClipboardEntry(row.id, text, row.pinned, row.timestamp, row.type, row.deleted, row.sensitive)
++    }
++}
++
++internal object ClipboardVault : RoomDatabase.Callback() {
++    // AndroidX's default corruption callback deletes the database, including the envelope.
++    val helperFactory = SupportSQLiteOpenHelper.Factory { config ->
++        val room = config.callback
++        val callback = object : SupportSQLiteOpenHelper.Callback(room.version) {
++            override fun onConfigure(db: SupportSQLiteDatabase) = room.onConfigure(db)
++            override fun onCreate(db: SupportSQLiteDatabase) = room.onCreate(db)
++            override fun onOpen(db: SupportSQLiteDatabase) = room.onOpen(db)
++            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
++                room.onUpgrade(db, oldVersion, newVersion)
++            override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
++                room.onDowngrade(db, oldVersion, newVersion)
++            override fun onCorruption(db: SupportSQLiteDatabase) {
++                error("Clipboard database is corrupt")
++            }
++        }
++        FrameworkSQLiteOpenHelperFactory().create(SupportSQLiteOpenHelper.Configuration.builder(config.context)
++            .name(config.name).callback(callback).build())
++    }
++
++    private fun wrappingKey(create: Boolean): SecretKey {
++        val store = KeyStore.getInstance(STORE).apply { load(null) }
++        val existing = store.getKey(ALIAS, null)
++        if (existing != null) return existing as SecretKey
++        check(create && !store.containsAlias(ALIAS))
++        val generator = KeyGenerator.getInstance("AES", STORE)
++        generator.init(KeyGenParameterSpec.Builder(ALIAS,
++            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
++            .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
++            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
++        return generator.generateKey()
++    }
++
++    private fun createEnvelope(db: SupportSQLiteDatabase, cleanup: Int) {
++        val cipher = Cipher.getInstance(GCM)
++        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey(create = true))
++        val material = ByteArray(64)
++        try {
++            SecureRandom().nextBytes(material)
++            db.execSQL("INSERT INTO envelope(id,iv,keys,cleanup) VALUES(1,?,?,?)",
++                arrayOf(cipher.iv, cipher.doFinal(material), cleanup))
++        } finally {
++            material.fill(0)
++        }
++    }
++
++    override fun onCreate(db: SupportSQLiteDatabase) {
++        createEnvelope(db, 0)
++    }
++
++    fun unlock(db: SupportSQLiteDatabase): ClipboardKeys {
++        val envelope = db.query("SELECT iv,keys,cleanup FROM envelope WHERE id=1").use {
++            check(it.moveToFirst())
++            Envelope(1, it.getBlob(0), it.getBlob(1), it.getInt(2) != 0)
++        }
++        val cipher = Cipher.getInstance(GCM)
++        cipher.init(Cipher.DECRYPT_MODE, wrappingKey(create = false), GCMParameterSpec(128, envelope.iv))
++        val material = cipher.doFinal(envelope.keys)
++        val keys = try {
++            check(material.size == 64)
++            ClipboardKeys(material)
++        } finally {
++            material.fill(0)
++        }
++        // VACUUM cannot run inside Room's upgrade transaction. Retry after an interrupted cleanup.
++        if (envelope.cleanup && !db.inTransaction()) {
++            db.execSQL("VACUUM")
++            db.query("PRAGMA wal_checkpoint(TRUNCATE)").use {
++                check(it.moveToFirst() && it.getInt(0) == 0)
++            }
++            db.execSQL("UPDATE envelope SET cleanup=0 WHERE id=1")
++        }
++        return keys
++    }
++
++    val migration = object : Migration(4, 5) {
++        override fun migrate(db: SupportSQLiteDatabase) {
++            db.query("PRAGMA secure_delete=ON").use { check(it.moveToFirst() && it.getInt(0) == 1) }
++            db.execSQL("""CREATE TABLE envelope(id INTEGER PRIMARY KEY NOT NULL, iv BLOB NOT NULL,
++                keys BLOB NOT NULL, cleanup INTEGER NOT NULL)""")
++            createEnvelope(db, 1)
++            // Verify that the persisted envelope can actually be opened before replacing any rows.
++            val keys = unlock(db)
++            db.execSQL("""CREATE TABLE encrypted(id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
++                tag TEXT NOT NULL, iv BLOB NOT NULL, body BLOB NOT NULL, pinned INTEGER NOT NULL,
++                timestamp INTEGER NOT NULL, type TEXT NOT NULL, deleted INTEGER NOT NULL,
++                sensitive INTEGER NOT NULL)""")
++            db.query("SELECT id,text,pinned,timestamp,type,deleted,sensitive FROM clipboard").use { rows ->
++                val count = rows.count
++                var migrated = 0
++                while (rows.moveToNext()) {
++                    val entry = ClipboardEntry(rows.getInt(0), rows.getString(1), rows.getInt(2) != 0,
++                        rows.getLong(3), rows.getString(4), rows.getInt(5) != 0, rows.getInt(6) != 0)
++                    val row = keys.seal(entry)
++                    check(keys.open(row) == entry)
++                    db.execSQL("INSERT INTO encrypted VALUES(?,?,?,?,?,?,?,?,?)", arrayOf(row.id,
++                        row.tag, row.iv, row.body, row.pinned, row.timestamp, row.type, row.deleted, row.sensitive))
++                    migrated++
++                }
++                check(migrated == count)
++            }
++            db.execSQL("DROP TABLE clipboard")
++            db.execSQL("ALTER TABLE encrypted RENAME TO clipboard")
++        }
++    }
++}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardEntry.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardEntry.kt
+index c98252b..5189212 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardEntry.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/clipboard/db/ClipboardEntry.kt
+@@ -7,24 +7,30 @@ package org.fcitx.fcitx5.android.data.clipboard.db
+ import android.content.ClipData
+ import android.content.ClipDescription
+ import android.os.Build
+-import androidx.room.ColumnInfo
+ import androidx.room.Entity
+ import androidx.room.PrimaryKey
+ import org.fcitx.fcitx5.android.utils.timestamp
+ 
+ @Entity(tableName = ClipboardEntry.TABLE_NAME)
++data class StoredClip(
++    @PrimaryKey(autoGenerate = true) val id: Int,
++    val tag: String,
++    val iv: ByteArray,
++    val body: ByteArray,
++    val pinned: Boolean,
++    val timestamp: Long,
++    val type: String,
++    val deleted: Boolean,
++    val sensitive: Boolean
++)
++
+ data class ClipboardEntry(
+-    @PrimaryKey(autoGenerate = true)
+     val id: Int = 0,
+     val text: String,
+     val pinned: Boolean = false,
+-    @ColumnInfo(defaultValue = "-1")
+     val timestamp: Long = System.currentTimeMillis(),
+-    @ColumnInfo(defaultValue = ClipDescription.MIMETYPE_TEXT_PLAIN)
+     val type: String = ClipDescription.MIMETYPE_TEXT_PLAIN,
+-    @ColumnInfo(defaultValue = "0")
+     val deleted: Boolean = false,
+-    @ColumnInfo(defaultValue = "0")
+     val sensitive: Boolean = false
+ ) {
+     companion object {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
 index bed1cbf..0d8ea22 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
@@ -962,6 +1641,125 @@ index 6121a82..80f61c3 100644
          }
      }
  
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/clipboard/ClipboardWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/clipboard/ClipboardWindow.kt
+index 6b6fac7..83068c6 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/clipboard/ClipboardWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/clipboard/ClipboardWindow.kt
+@@ -117,8 +117,7 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
+ 
+             override fun onDelete(id: Int) {
+                 service.lifecycleScope.launch {
+-                    ClipboardManager.delete(id)
+-                    showUndoSnackbar(id)
++                    if (ClipboardManager.delete(id) != null) showUndoSnackbar(id)
+                 }
+             }
+ 
+@@ -154,8 +153,8 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
+                 override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                     val entry = adapter.getEntryAt(viewHolder.bindingAdapterPosition) ?: return
+                     service.lifecycleScope.launch {
+-                        ClipboardManager.delete(entry.id)
+-                        showUndoSnackbar(entry.id)
++                        if (ClipboardManager.delete(entry.id) != null) showUndoSnackbar(entry.id)
++                        else adapter.refresh()
+                     }
+                 }
+             }).attachToRecyclerView(recyclerView)
+@@ -164,7 +163,7 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
+             }
+             deleteAllButton.setOnClickListener {
+                 service.lifecycleScope.launch {
+-                    promptDeleteAll(ClipboardManager.haveUnpinned())
++                    ClipboardManager.haveUnpinned()?.let { promptDeleteAll(it) }
+                 }
+             }
+         }
+@@ -187,7 +186,7 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
+             menu.add(android.R.string.cancel)
+             menu.item(android.R.string.ok) {
+                 service.lifecycleScope.launch {
+-                    val ids = ClipboardManager.deleteAll(skipPinned)
++                    val ids = ClipboardManager.deleteAll(skipPinned) ?: return@launch
+                     showUndoSnackbar(*ids)
+                 }
+             }
+@@ -268,6 +267,11 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
+             stateMachine.push(ClipboardDbUpdated, ClipboardDbEmpty to empty)
+         }
+         adapterSubmitJob = service.lifecycleScope.launch {
++            if (!ClipboardManager.ready()) {
++                snackbarInstance = Snackbar.make(snackbarCtx, ui.root,
++                    "剪贴板历史已锁定，无法读取或保存。", Snackbar.LENGTH_INDEFINITE).also { it.show() }
++                return@launch
++            }
+             clipboardEntriesPager.flow.collect {
+                 adapter.submitData(it)
+             }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingWindow.kt
+index 78e1725..1fc8a4d 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/editing/TextEditingWindow.kt
+@@ -4,6 +4,7 @@
+  */
+ package org.fcitx.fcitx5.android.input.editing
+ 
++import android.os.Build
+ import android.view.KeyEvent
+ import android.view.View
+ import org.fcitx.fcitx5.android.R
+@@ -16,8 +17,10 @@ import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
+ import org.fcitx.fcitx5.android.input.dependency.inputMethodService
+ import org.fcitx.fcitx5.android.input.dependency.theme
+ import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
++import org.fcitx.fcitx5.android.input.voice.VoicePrivacyPolicy
+ import org.fcitx.fcitx5.android.input.wm.InputWindow
+ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
++import org.fcitx.fcitx5.android.utils.clipboardManager
+ import org.mechdancer.dependency.manager.must
+ 
+ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
+@@ -40,6 +43,31 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
+         service.sendCombinationKeyEvents(keyEventCode, shift = hasSelection || userSelection)
+     }
+ 
++    private fun cutSelection() {
++        val input = service.currentInputConnection ?: return
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
++            VoicePrivacyPolicy.isPrivate(service.currentInputEditorInfo)) {
++            input.performContextMenuAction(android.R.id.cut)
++            return
++        }
++        // A successful dispatch isn't proof of deletion. Some editors handle Cut as Copy.
++        // Ask only for the selected range. Never replay a delete at a collapsed cursor.
++        val before = input.getSurroundingText(0, 0, 0)
++        val stamp = context.clipboardManager.primaryClipDescription?.timestamp
++        input.performContextMenuAction(android.R.id.cut)
++        if (before == null || before.offset < 0 || before.selectionStart == before.selectionEnd ||
++            before.selectionStart !in 0..before.text.length || before.selectionEnd !in 0..before.text.length) return
++        val after = input.getSurroundingText(0, 0, 0) ?: return
++        if (after.offset != before.offset || after.selectionStart != before.selectionStart ||
++            after.selectionEnd != before.selectionEnd || !before.text.contentEquals(after.text)) return
++        val selected = before.text.subSequence(minOf(before.selectionStart, before.selectionEnd),
++            maxOf(before.selectionStart, before.selectionEnd))
++        val clip = context.clipboardManager.primaryClip ?: return
++        if (clip.itemCount != 1 || clip.description.timestamp == stamp ||
++            !selected.contentEquals(clip.getItemAt(0).text) || service.currentInputConnection !== input) return
++        input.commitText("", 1)
++    }
++
+     private val ui by lazy {
+         TextEditingUi(context, theme, buttonRipple, buttonBorder, buttonRadius.toFloat()).apply {
+             fun CustomGestureView.onClickWithRepeating(block: () -> Unit) {
+@@ -78,7 +106,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
+             cutButton.setOnClickListener {
+                 // deactivate select button after operation
+                 userSelection = false
+-                service.currentInputConnection?.performContextMenuAction(android.R.id.cut)
++                cutSelection()
+             }
+             copyButton.setOnClickListener {
+                 userSelection = false
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt
 index 84a2144..96ce064 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/BaseKeyboard.kt
@@ -1726,20 +2524,32 @@ index 0000000..75cdfcb
 +    }
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
-index 248fbb1..2d32d95 100644
+index 248fbb1..633f34e 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerLayout.kt
-@@ -6,7 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
+@@ -6,7 +6,11 @@ package org.fcitx.fcitx5.android.input.picker
  
  import android.annotation.SuppressLint
  import android.content.Context
 +import android.view.View
++import android.widget.LinearLayout
++import android.widget.ToggleButton
  import androidx.constraintlayout.widget.ConstraintLayout
 +import androidx.recyclerview.widget.RecyclerView
  import androidx.viewpager2.widget.ViewPager2
  import org.fcitx.fcitx5.android.R
  import org.fcitx.fcitx5.android.data.theme.Theme
-@@ -24,20 +26,11 @@ import splitties.views.dsl.core.view
+@@ -17,27 +21,21 @@ import splitties.views.dsl.constraintlayout.below
+ import splitties.views.dsl.constraintlayout.bottomOfParent
+ import splitties.views.dsl.constraintlayout.centerHorizontally
+ import splitties.views.dsl.constraintlayout.lParams
++import splitties.views.dsl.constraintlayout.leftOfParent
++import splitties.views.dsl.constraintlayout.leftToRightOf
+ import splitties.views.dsl.constraintlayout.matchConstraints
++import splitties.views.dsl.constraintlayout.rightOfParent
+ import splitties.views.dsl.constraintlayout.topOfParent
+ import splitties.views.dsl.core.add
+ import splitties.views.dsl.core.view
  import splitties.views.imageResource
  
  @SuppressLint("ViewConstructor")
@@ -1763,7 +2573,7 @@ index 248fbb1..2d32d95 100644
      ) {
  
          class PunctuationKey(val symbol: String) : KeyDef(
-@@ -59,29 +52,59 @@ class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
+@@ -59,29 +57,109 @@ class PickerLayout(context: Context, theme: Theme, switchKey: KeyDef) :
          }
      }
  
@@ -1788,11 +2598,11 @@ index 248fbb1..2d32d95 100644
 +
 +    /** turns whole pages sideways; null when [list] is used */
 +    val pager = if (vertical) null else view(::ViewPager2) { }
- 
--    val pager = view(::ViewPager2) { }
++
 +    /** scrolls rows vertically; null when [pager] is used */
 +    val list = if (vertical) view(::RecyclerView) { itemAnimator = null } else null
-+
+ 
+-    val pager = view(::ViewPager2) { }
 +    private val content: View = pager ?: list!!
 +
 +    /** whether a swipe moves the content; off while a popup keyboard follows the finger */
@@ -1807,11 +2617,61 @@ index 248fbb1..2d32d95 100644
  
      val paginationUi = PickerPaginationUi(context, theme)
  
++    // Keep the toggle outside the scrolling tabs, just like the common punctuation rail.
++    val lock = if (vertical) null else ToggleButton(context, null, android.R.attr.borderlessButtonStyle).apply {
++        textOff = "锁定"
++        textOn = "已锁定"
++        text = textOff
++        setSingleLine()
++        textSize = 14f
++        setPadding(dp(6), 0, dp(6), 0)
++        setTextColor(theme.keyTextColor)
++        setOnCheckedChangeListener { _, checked ->
++            setTextColor(if (checked) theme.genericActiveForegroundColor else theme.keyTextColor)
++            setBackgroundColor(if (checked) theme.genericActiveBackgroundColor else theme.barColor)
++        }
++    }
++
++    val header: View = if (lock == null) tabsUi.root else LinearLayout(context).apply {
++        addView(tabsUi.root, LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
++        addView(lock, LinearLayout.LayoutParams(dp(64), LayoutParams.MATCH_PARENT))
++    }
++
++    private fun LinearLayout.addSymbol(theme: Theme, symbol: String, description: String) {
++        val appearance = KeyDef.Appearance.Text(
++            symbol, 23f, variant = KeyDef.Appearance.Variant.Alternative
++        )
++        addView(TextKeyView(context, theme, appearance).apply {
++            contentDescription = description
++            setOnClickListener {
++                embeddedKeyboard.keyActionListener?.onKeyAction(
++                    KeyAction.CommitAction(symbol), KeyActionListener.Source.Keyboard
++                )
++            }
++        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
++    }
++
      init {
 -        add(pager, lParams {
-+        add(content, lParams {
++        val rail = if (vertical) null else view(::LinearLayout) {
++            orientation = LinearLayout.VERTICAL
++            addSymbol(theme, "，", "常用逗号")
++            addSymbol(theme, "。", "常用句号")
++            addSymbol(theme, "？", "常用问号")
++        }
++        if (rail != null) add(rail, lParams {
++            leftOfParent()
              topOfParent()
-             centerHorizontally()
+-            centerHorizontally()
++            above(embeddedKeyboard)
++            matchConstraintPercentWidth = 0.1f
++        })
++        add(content, lParams {
++            topOfParent()
++            if (rail == null) centerHorizontally() else {
++                leftToRightOf(rail)
++                rightOfParent()
++            }
              above(embeddedKeyboard)
          })
          add(embeddedKeyboard, lParams {
@@ -1822,9 +2682,11 @@ index 248fbb1..2d32d95 100644
              matchConstraintPercentHeight = 0.25f
          })
 -        add(paginationUi.root, lParams(matchConstraints, dp(2)) {
-+        if (!vertical) add(paginationUi.root, lParams(matchConstraints, dp(2)) {
-             centerHorizontally()
+-            centerHorizontally()
 -            below(pager, dp(-1))
++        if (rail != null) add(paginationUi.root, lParams(matchConstraints, dp(2)) {
++            leftToRightOf(rail)
++            rightOfParent()
 +            below(content, dp(-1))
          })
      }
@@ -1870,7 +2732,7 @@ index b1a0f3e..25247e9 100644
          viewId = R.id.button_backspace
      )
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
-index 2966da4..4fccd95 100644
+index 2966da4..a7188ab 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerPagesAdapter.kt
 @@ -11,6 +11,7 @@ import org.fcitx.fcitx5.android.data.RecentlyUsed
@@ -1921,8 +2783,8 @@ index 2966da4..4fccd95 100644
              lastInvalidateKey = newKey
              rebuildCategories()
              notifyDataSetChanged()
-+        } else if (density.vertical) {
-+            // rows stay bound while the list is on screen, so that keys do not move under a finger
++        } else {
++            // Refresh on re-entry, never move a key while the user is pressing it.
 +            notifyItemRangeChanged(recentPages.first, recentPages.count())
          }
      }
@@ -1966,7 +2828,7 @@ index 2966da4..4fccd95 100644
              null
          } else {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
-index 957634b..48d86b0 100644
+index 957634b..75ed2c2 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
 @@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
@@ -2001,7 +2863,7 @@ index 957634b..48d86b0 100644
  import splitties.views.gravityCenter
  import splitties.views.imageDrawable
  
-@@ -93,27 +91,40 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+@@ -93,27 +91,43 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
  
      private var onTabClick: (TabUi.(Int) -> Unit)? = null
  
@@ -2034,9 +2896,14 @@ index 957634b..48d86b0 100644
              val category = categories[it]
              TabUi().apply {
                  position = it
-+                if (category == PickerData.RecentlyUsedCategory) root.contentDescription = "最近使用"
-                 if (category.icon != 0) setIcon(category.icon)
-                 else setLabel(category.label)
+-                if (category.icon != 0) setIcon(category.icon)
+-                else setLabel(category.label)
++                if (category.icon != 0) {
++                    setIcon(category.icon)
++                    root.contentDescription = if (category == PickerData.RecentlyUsedCategory) {
++                        "最近使用"
++                    } else category.label
++                } else setLabel(category.label)
                  setActive(false)
              }
          }
@@ -2051,7 +2918,7 @@ index 957634b..48d86b0 100644
      }
  
      fun activateTab(index: Int) {
-@@ -121,8 +132,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+@@ -121,8 +135,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
          if (selected >= 0) {
              tabs[selected].setActive(false)
          }
@@ -2067,7 +2934,7 @@ index 957634b..48d86b0 100644
  
      private fun onTabClick(tabUi: TabUi) {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
-index 20ccfba..944054b 100644
+index 20ccfba..df5e114 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindow.kt
 @@ -5,6 +5,8 @@
@@ -2079,7 +2946,33 @@ index 20ccfba..944054b 100644
  import androidx.transition.Transition
  import androidx.viewpager2.widget.ViewPager2
  import org.fcitx.fcitx5.android.data.theme.ThemeManager
-@@ -90,11 +92,11 @@ class PickerWindow(
+@@ -67,17 +69,16 @@ class PickerWindow(
+                 }
+             }
+ 
+-            is KeyAction.FcitxKeyAction -> {
+-                // we want the behavior of CommitAction (commit the character as-is),
+-                // but don't want to include it in recently used list
+-                commonKeyActionListener.listener.onKeyAction(KeyAction.CommitAction(it.act), source)
+-            }
+-
+             else -> {
+-                if (it is KeyAction.CommitAction) {
+-                    pickerPagesAdapter.insertRecent(it.text)
++                // Bottom punctuation commits literally but stays out of recents.
++                if (it is KeyAction.CommitAction) pickerPagesAdapter.insertRecent(it.text)
++                val action = if (it is KeyAction.FcitxKeyAction) KeyAction.CommitAction(it.act) else it
++                commonKeyActionListener.listener.onKeyAction(action, source)
++                if (key == Key.Symbol && action is KeyAction.CommitAction &&
++                    pickerLayout.lock?.isChecked != true && !action.text.all(Char::isDigit)) {
++                    // The detached keyboard retains its text or number layout.
++                    windowManager.attachWindow(KeyboardWindow)
+                 }
+-                commonKeyActionListener.listener.onKeyAction(it, source)
+             }
+         }
+     }
+@@ -90,11 +91,11 @@ class PickerWindow(
                  }
                  is PopupAction.ShowKeyboardAction -> {
                      // prevent ViewPager from consuming swipe gesture when popup keyboard shown
@@ -2093,7 +2986,7 @@ index 20ccfba..944054b 100644
                  }
                  else -> {}
              }
-@@ -102,7 +104,7 @@ class PickerWindow(
+@@ -102,7 +103,7 @@ class PickerWindow(
          }
      }
  
@@ -2102,7 +2995,7 @@ index 20ccfba..944054b 100644
          pickerLayout = this
          val bordered = followKeyBorder && keyBorder
          pickerPagesAdapter = PickerPagesAdapter(
-@@ -112,10 +114,30 @@ class PickerWindow(
+@@ -112,10 +113,30 @@ class PickerWindow(
          tabsUi.apply {
              setTabs(pickerPagesAdapter.getCategoryList())
              setOnTabClickListener { i ->
@@ -2135,6 +3028,23 @@ index 20ccfba..944054b 100644
              adapter = pickerPagesAdapter
              // show first symbol category by default, rather than recently used
              val range = pickerPagesAdapter.getRangeOfCategoryIndex(1)
+@@ -143,7 +164,7 @@ class PickerWindow(
+         }
+     }
+ 
+-    override fun onCreateBarExtension() = pickerLayout.tabsUi.root
++    override fun onCreateBarExtension() = pickerLayout.header
+ 
+     override fun onAttached() {
+         pickerLayout.embeddedKeyboard.also {
+@@ -154,6 +175,7 @@ class PickerWindow(
+     }
+ 
+     override fun onDetached() {
++        pickerLayout.lock?.isChecked = false
+         popup.dismissAll()
+         pickerLayout.embeddedKeyboard.keyActionListener = null
+     }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
 index 61067dd..d075a44 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerWindowPreset.kt
@@ -3520,6 +4430,74 @@ index 67e56b0..7592205 100644
                  startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.githubRepo)))
              }
              addPreference(R.string.license, Const.licenseSpdxId) {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/ClipboardEditActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/ClipboardEditActivity.kt
+index 3f9716a..2e57b02 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/ClipboardEditActivity.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/ClipboardEditActivity.kt
+@@ -7,7 +7,9 @@ package org.fcitx.fcitx5.android.ui.main
+ import android.app.Activity
+ import android.content.ClipData
+ import android.content.Intent
++import android.os.Build
+ import android.os.Bundle
++import android.os.PersistableBundle
+ import android.view.Gravity
+ import android.view.inputmethod.InputMethodManager
+ import android.widget.EditText
+@@ -29,12 +31,14 @@ class ClipboardEditActivity : Activity() {
+     private lateinit var editText: EditText
+ 
+     private var entryId: Int = -1
++    private var sensitive = false
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         window.attributes.gravity = Gravity.TOP
+         val binding = ActivityClipboardEditBinding.inflate(layoutInflater).apply {
+             editText = clipboardEditText
++            editText.isSaveEnabled = false
+             clipboardEditCancel.setOnClickListener { finish() }
+             clipboardEditOk.setOnClickListener { finishEditing() }
+             clipboardEditCopy.setOnClickListener { finishEditing(copy = true) }
+@@ -45,18 +49,26 @@ class ClipboardEditActivity : Activity() {
+     }
+ 
+     private fun finishEditing(copy: Boolean = false) {
++        if (entryId < 0) return
+         val str = editText.str
+         scope.launch {
+-            ClipboardManager.updateText(entryId, str)
++            if (!ClipboardManager.updateText(entryId, str)) return@launch
+             if (copy) {
+-                clipboardManager.setPrimaryClip(ClipData.newPlainText("", str))
++                val clip = ClipData.newPlainText("", str)
++                if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++                    clip.description.extras = PersistableBundle().apply {
++                        putBoolean("android.content.extra.IS_SENSITIVE", true)
++                    }
++                }
++                clipboardManager.setPrimaryClip(clip)
+             }
++            finish()
+         }
+-        finish()
+     }
+ 
+     private fun setEntry(entry: ClipboardEntry) {
+         entryId = entry.id
++        sensitive = entry.sensitive
+         editText.setText(entry.text)
+     }
+ 
+@@ -73,7 +85,7 @@ class ClipboardEditActivity : Activity() {
+                 } else {
+                     ClipboardManager.get(getIntExtra(ENTRY_ID, -1))
+                 }
+-            }?.let { setEntry(it) }
++            }?.let { setEntry(it) } ?: finish()
+         }
+     }
+ 
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
 new file mode 100644
 index 0000000..41e8fc1
@@ -4802,6 +5780,41 @@ index fe1fd3a..e4b7aca 100644
 +    <string name="flow_option_on">On</string>
 +    <string name="flow_option_off">Off</string>
  </resources>
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+index 50f753b..3d06547 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -1,6 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <data-extraction-rules>
+     <cloud-backup>
++        <exclude domain="database" path="." />
++        <exclude domain="device_database" path="." />
+         <exclude
+             domain="file"
+             path="usr" />
+@@ -15,6 +17,8 @@
+             path="README.md" />
+     </cloud-backup>
+     <device-transfer>
++        <exclude domain="database" path="." />
++        <exclude domain="device_database" path="." />
+         <exclude
+             domain="file"
+             path="usr" />
+diff --git a/app/src/main/res/xml/full_backup_content.xml b/app/src/main/res/xml/full_backup_content.xml
+index c2f1e53..bc80ebc 100644
+--- a/app/src/main/res/xml/full_backup_content.xml
++++ b/app/src/main/res/xml/full_backup_content.xml
+@@ -1,5 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <full-backup-content>
++    <!-- Clipboard history is tied to this device's Android Keystore. -->
++    <exclude domain="database" path="." />
++    <exclude domain="device_database" path="." />
+     <exclude
+         domain="file"
+         path="usr" />
 diff --git a/build-logic/convention/src/main/kotlin/Versions.kt b/build-logic/convention/src/main/kotlin/Versions.kt
 index 51ae91d..533bbda 100644
 --- a/build-logic/convention/src/main/kotlin/Versions.kt
