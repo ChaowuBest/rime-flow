@@ -26,7 +26,9 @@
 
 **Android 产品范围（2026-12-22）**：[符号单次返回、左栏和锁定](../android/features.md#日常输入与工具栏)已进测试包。Android 15 无头模拟器通过 26 次编辑器验收，包括真实设置、棋盘背景、选区保护、同一测试证书的 x86_64 版 1474 → 1484 和密钥失效。TB321FU（Android 16）通过冷启动、拒绝语音零请求、无边框、横竖屏和符号锁定。临时用户及测试应用已移除。主控保留 `.work/android-check/symbols.aBtMdPWP/` 的 APK 和校验文件，正式签名验收后复查清理；实机 arm64 SHA-256 `20cf7acea5ba5418d9f4bfc93ddb8d133b21f917f9bf717f8bc93254ae2720b6`。
 
-同一 arm64 包在一加 PHP110（Android 16）上通过冷启动、中文设置、无边框、横竖屏、符号锁定、五种编辑器行为及重启后历史粘贴。临时用户的 `clbdb`、WAL 和共享内存中未检出合成明文标记；已移除测试用户和应用。剪切验证覆盖“只复制”的测试宿主，未在小红书内验证，该应用不作为本轮门槛。
+**常驻实机：一加 PHP110，Android 16。** 复用 Android 用户「行云测试」（本机 ID 11），不要例行建号、清库、卸载或重装。用 `adb devices -l` 选唯一 `model:PHP110`，全程 `adb -s "$serial"`。先核对型号、`pm list users` 中的名字和 `am get-current-user`，需要时切到 11 并等 USB 重连，再核对。主用户 0 不装测试包、不改默认输入法。仅用合成数据；初装、迁移、故意损坏密钥的用例留给一次性模拟器。
+
+本机 `.work/phone-php110/` 保留独立签名的行云和测试编辑器、`SHA256SUMS` 和编辑器测试密钥。行云用本机标准 Android debug 签名，不是正式签名。用 `pm path --user 11` 核对包摘要；相同直接运行，不同先核对签名和版本，只对变化的包用同签名 `pm install -r --user 11` 覆盖更新。签名不符时保留现场。竖屏基线为语音关闭、无边框；检查入口 `adb -s "$serial" shell am instrument --user 11 -w -e mode disabled net.rimeflow.check/.KeyboardCheck`，须同时看到 `result=FLOW_OK` 和 `INSTRUMENTATION_CODE: -1`。横屏用 `landscape`，编辑用 `edit`。切回主用户再切回 11 已验证两包摘要及更新时间不变，`clips-read` 能粘贴已保存的合成历史。此前独立用户的 `clbdb`、WAL 和共享内存未检出合成明文标记；剪切验证覆盖“只复制”的测试宿主，未在小红书内验证。
 
 合成语音 JNI 的取消和提前松键一致，双句样本仍有[漏词](verification.md#合成英语句尾对照2026-12-22)。按[验收口径](product.md#验收口径)补齐其余设置组合、实际麦克风、小米、三星和国内网络。公开推送和发布另需授权。
 
