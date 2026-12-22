@@ -87,6 +87,28 @@ pub fn hotword_text(word: &str) -> Option<String> {
     }
 }
 
+/// The recognizer has different pieces for `astra` and `Astra`, and only a phrase in the case it is
+/// about to write gets any help. The spelling shown to the user still comes from the list.
+pub fn spellings(word: &str) -> Vec<String> {
+    let mut all = vec![word.to_owned()];
+    if word.is_ascii() {
+        let lower = word.to_ascii_lowercase();
+        let mut capital = lower.clone();
+        let starts: Vec<usize> = (0..lower.len())
+            .filter(|&i| i == 0 || lower.as_bytes()[i - 1] == b' ')
+            .collect();
+        for i in starts {
+            capital[i..=i].make_ascii_uppercase();
+        }
+        for other in [lower, capital] {
+            if !all.contains(&other) {
+                all.push(other);
+            }
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +126,17 @@ mod tests {
         assert_eq!(hotword_text("C++").as_deref(), Some("C++"));
         assert_eq!(hotword_text("C#"), None);
         assert_eq!(hotword_text("path/to").as_deref(), Some("path to"));
+    }
+
+    #[test]
+    fn helps_a_word_in_either_case() {
+        assert_eq!(spellings("Astra"), ["Astra", "astra"]);
+        assert_eq!(
+            spellings("Claude code"),
+            ["Claude code", "claude code", "Claude Code"]
+        );
+        assert_eq!(spellings("万象"), ["万象"]);
+        assert_eq!(spellings(""), [""]);
     }
 
     #[test]

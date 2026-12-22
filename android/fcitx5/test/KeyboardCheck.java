@@ -245,7 +245,7 @@ public final class KeyboardCheck extends Instrumentation {
     }
 
     private AccessibilityNodeInfo setting(String... labels) {
-        long deadline = SystemClock.uptimeMillis() + 10000;
+        long deadline = SystemClock.uptimeMillis() + 30000; // hosted emulators can be this slow
         do {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             if (root != null && FLOW.contentEquals(root.getPackageName())) {
@@ -372,7 +372,13 @@ public final class KeyboardCheck extends Instrumentation {
             if (!picked) SystemClock.sleep(80);
         }
         if (!picked) throw new AssertionError("Synthetic " + kind + " missing from photo picker");
-        clickSetting("Crop");
+        // A tap while the picture is still loading does nothing, so repeat it until it works.
+        long cropUntil = SystemClock.uptimeMillis() + 30000;
+        while (visible(setting("Save", "Crop"), "Crop") != null) {
+            if (SystemClock.uptimeMillis() > cropUntil) throw new AssertionError("Crop did not finish");
+            clickSetting("Crop");
+            SystemClock.sleep(1000);
+        }
         clickSetting("Save");
         if (kind.equals("checker")) clickSetting("Disable it");
         setting("New theme");

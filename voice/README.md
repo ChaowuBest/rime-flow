@@ -64,7 +64,7 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 | 文件 | 用途 |
 | --- | --- |
-| `mixed-input/terms.tsv` | 专名和术语，识别时优先考虑。与行云打字共用，改完下一句就生效 |
+| `mixed-input/terms.tsv` | 专名和术语，识别时优先考虑，英文不分大小写。与行云打字共用，改完下一句就生效 |
 | `mixed_birds.dict.yaml` | 鸟类词库；模型词表能编码的词条进入识别热词，全部词条进入逐词替换，单个汉字鸟名也会读取 |
 | `dicts/*.dict.yaml` 和目录下的其他 `*.dict.yaml` | 选词时的中文候选，例如万象词典和从其他输入法导入的词。重启 Fcitx5 后生效 |
 | `mixed-input/english.tsv` | 选词时拼写相近的英文候选 |
@@ -118,7 +118,7 @@ use rime_flow_voice::{Asr, Options, Session};
 let asr = Asr::load(&model_dir, &Options {
     threads: 2,
     rime: Some(rime_dir),
-    hotword_score: 2.0,
+    hotword_score: 1.5,
 })?;
 let mut session = Session::start(&asr);
 session.accept(&pcm_frame)?; // partial text is returned when it changes

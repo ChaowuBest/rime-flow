@@ -3503,7 +3503,7 @@ index 0000000..ddc7219
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
 new file mode 100644
-index 0000000..c6c9868
+index 0000000..5c0d9a5
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
 @@ -0,0 +1,498 @@
@@ -3665,7 +3665,7 @@ index 0000000..c6c9868
 +        else {
 +            val begin = SystemClock.elapsedRealtime()
 +            val failure = NativeVoice.engineInit(
-+                VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 2.0f
++                VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 1.5f
 +            )
 +            if (failure != null) {
 +                VoiceLog.note(service, VoiceLog.Event.ModelFailed)

@@ -22,7 +22,7 @@ public final class NativeVoice {
         System.load(args[0] + "/libonnxruntime.so");
         System.load(args[0] + "/libsherpa-onnx-c-api.so");
         System.load(args[0] + "/librime_flow_voice_android.so");
-        String error = engineInit(args[1], args[2], 2, 2f);
+        String error = engineInit(args[1], args[2], 2, 1.5f);
         if (error != null) throw new AssertionError(error);
         ShortBuffer pcm = read(args[3]);
         short[] frame = new short[320];

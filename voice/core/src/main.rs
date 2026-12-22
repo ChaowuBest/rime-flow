@@ -307,7 +307,7 @@ fn main() {
     let mut options = Options {
         threads: 2,
         rime: None,
-        hotword_score: 2.0,
+        hotword_score: 1.5,
     };
     let mut args = std::env::args().skip(1).peekable();
     if args.peek().map(String::as_str) == Some("--export-recordings") {

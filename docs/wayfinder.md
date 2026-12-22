@@ -30,7 +30,7 @@
 
 本机 `.work/phone-php110/` 保留独立签名的行云和测试编辑器、`SHA256SUMS` 和编辑器测试密钥。行云用本机标准 Android debug 签名，不是正式签名。用 `pm path --user 11` 核对包摘要；相同直接运行，不同先核对签名和版本，只对变化的包用同签名 `pm install -r --user 11` 覆盖更新。签名不符时保留现场。竖屏基线为语音关闭、无边框；检查入口 `adb -s "$serial" shell am instrument --user 11 -w -e mode disabled net.rimeflow.check/.KeyboardCheck`，须同时看到 `result=FLOW_OK` 和 `INSTRUMENTATION_CODE: -1`。横屏用 `landscape`，编辑用 `edit`。切回主用户再切回 11 已验证两包摘要及更新时间不变，`clips-read` 能粘贴已保存的合成历史。此前独立用户的 `clbdb`、WAL 和共享内存未检出合成明文标记；剪切验证覆盖“只复制”的测试宿主，未在小红书内验证。
 
-一加已实测稍后启用、下载模型、开麦、取消不插字，已撤销权限并恢复语音关闭。复测开麦时，先从设置返回桌面并确认焦点已经切走，再启动 `mic-cancel`。合成语音 JNI 的双句样本仍有[漏词](verification.md#合成英语句尾对照2026-12-22)。仍需真人口述、小米、三星、国内网络和实际备份恢复。最近核对的远端 [Checks](https://github.com/Yongzhaooo/rime-flow/actions/runs/50913769552) 为 `62acca784`，[Android APK](https://github.com/Yongzhaooo/rime-flow/actions/runs/50897351695) 为 `dedc1724f`，不覆盖此候选；公开推送和发布另需授权。`63351cf` 的 Android APK 检查段错误，原因是 `speech.py` 没有声明 eSpeak 的指针参数，已在本地修复，待推送后由 CI 验证。
+一加已实测稍后启用、下载模型、开麦、取消不插字，已撤销权限并恢复语音关闭。复测开麦时，先从设置返回桌面并确认焦点已经切走，再启动 `mic-cancel`。合成语音 JNI 的双句样本仍有[漏词](verification.md#合成英语句尾对照2026-12-22)。仍需真人口述、小米、三星、国内网络和实际备份恢复。最近核对的远端 [Checks](https://github.com/Yongzhaooo/rime-flow/actions/runs/50913769552) 为 `62acca784`，[Android APK](https://github.com/Yongzhaooo/rime-flow/actions/runs/50897351695) 为 `dedc1724f`，不覆盖此候选；公开推送和发布另需授权。`63351cf` 的 Android APK 检查段错误，原因是 `speech.py` 没有声明 eSpeak 的指针参数，已在 `21ee350` 修复，CI 越过该处并通过语音 JNI 检查，随后停在导入主题图片的裁剪步骤，已放宽该步等待，待下次 CI 验证。
 
 **R8-B edit 收尾**：[桌面引擎和 Linux 窗口对照](verification.md#混输与局部改词复核)已完成。仍要在 Windows 小狼毫的实际窗口检查改词菜单、失焦提交和回退，再决定是否默认开启。
 
@@ -38,7 +38,7 @@
 
 **R10-B 数据状态**：`.work/r10-b/delivery/SHA256SUMS` 全部通过；91 行快照的前 90 条前缀摘要与基线一致；9 条用户校正与交付包 9 条 `confirmed` 的文件名、`final_spoken`、`reviewer` 一致；`training-manifest.tsv` 9 行的 WAV 摘要与快照对齐。原始 TSV/WAV 只读，私人录音内容不进入仓库。
 
-**R9 语音可用性**：已补 AI、工程和网络缩略词。语音核心按原始识别结果决定 20 字边界，跨阈值时通知桌面前端；清洗不会把整句变成可一次删除的单词。9 条人工校正录音两路都没有整句命中。双句漏词已定位到松键后的收尾解码；4 路改 8 路 beam 在实际配置下[没有可靠收益](verification.md#合成英语句尾对照2026-12-22)，保留 4 路。[自动纠正同音字和调高热词权重](verification.md#同音字纠正与热词权重2026-12-22)都已否决，真实误识别以专名和英文为主，正在查词表内英文词为什么不生效。桌面新增[本机诊断日志](../voice/README.md#报告问题)，用 `shrunk` 标记收集真实漏词频率；Android 在“关于”页提供同类日志。不能按这 9 条硬编码结果。深蓝词库解码仍是长期项。
+**R9 语音可用性**：已补 AI、工程和网络缩略词。语音核心按原始识别结果决定 20 字边界，跨阈值时通知桌面前端；清洗不会把整句变成可一次删除的单词。9 条人工校正录音两路都没有整句命中。双句漏词已定位到松键后的收尾解码；4 路改 8 路 beam 在实际配置下[没有可靠收益](verification.md#合成英语句尾对照2026-12-22)，保留 4 路。[自动纠正同音字和调高热词权重](verification.md#同音字纠正与热词权重2026-12-22)都已否决，真实误识别以专名和英文为主，已[修正热词写法](verification.md#同音字纠正与热词权重2026-12-22)，改善小；下一步盲听 960 ms 分块模型，再评估在剪枝前加热词分。桌面新增[本机诊断日志](../voice/README.md#报告问题)，用 `shrunk` 标记收集真实漏词频率；Android 在“关于”页提供同类日志。不能按这 9 条硬编码结果。深蓝词库解码仍是长期项。
 
 **Trime 维护路径（已暂停）**：已完成本地 Trime downstream Fork，并将语音识别抽成无 UI、无 PulseAudio 依赖的 `voice/core` Rust crate，Android JNI 已复用同一会话 API。`voice/core` 会在新底座上继续使用。
 

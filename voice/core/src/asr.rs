@@ -147,7 +147,10 @@ impl Words {
                 // Keep the original terms for revision. Sherpa's slash is a phrase separator, so
                 // `path/to` is sent as the equivalent spoken phrase `path to`.
                 .filter_map(|w| terms::hotword_text(w))
+                .flat_map(|w| terms::spellings(&w))
                 .filter_map(|w| self.encoder.encode(&w))
+                // A lone word mark in front would raise the score of every new word.
+                .filter(|pieces| !pieces.starts_with("\u{2581} "))
                 .collect();
             self.ready = split.join("/"); // the separator this call of the library expects
             self.read_at = changed;
