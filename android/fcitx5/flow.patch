@@ -546,7 +546,7 @@ index 239e22c..5d26c3d 100644
          name = "MaterialLight",
          isDark = false,
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
-index 261d815..90f91cd 100644
+index 261d815..1e8722d 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/InputView.kt
 @@ -40,6 +40,8 @@ import org.fcitx.fcitx5.android.input.picker.emoticonPicker
@@ -622,7 +622,34 @@ index 261d815..90f91cd 100644
          scope += horizontalCandidate
          broadcaster.onScopeSetupFinished(scope)
      }
-@@ -237,6 +275,11 @@ class InputView(
+@@ -154,6 +192,8 @@ class InputView(
+         keyboardHeightPercentBase,
+     )
+ 
++    private var navigationSpace = 0
++
+     private val keyboardHeightPx: Int
+         get() {
+             val baseType = keyboardHeightPercentBase.getValue()
+@@ -172,8 +212,15 @@ class InputView(
+                 Configuration.ORIENTATION_LANDSCAPE -> keyboardHeightPercentLandscape
+                 else -> keyboardHeightPercent
+             }.getValue()
+-            Timber.d("keyboardHeightPx get(): baseType=${baseType}, base=${base}, percent=${percent}")
+-            return base * percent / 100
++            // The preference is a target, not permission to clip the editor, candidates or
++            // key labels. Reserve one line each for the editor and its composing text.
++            val window = minOf(base, resources.displayMetrics.heightPixels)
++            val lineHeight = (32 * resources.displayMetrics.scaledDensity).toInt()
++            val available = window - navigationSpace - keyboardBottomPaddingPx -
++                dp(KawaiiBarComponent.HEIGHT + 3) - 2 * lineHeight
++            val maximum = max(available, window / 3)
++            val minimum = minOf(maximum, dp(4 * 48))
++            return (base * percent / 100).coerceIn(minimum, maximum)
+         }
+ 
+     private val keyboardSidePaddingPx: Int
+@@ -237,6 +284,11 @@ class InputView(
                  topOfParent()
                  centerHorizontally()
              })
@@ -634,7 +661,7 @@ index 261d815..90f91cd 100644
              add(leftPaddingSpace, lParams {
                  below(kawaiiBar.view)
                  startOfParent()
-@@ -248,12 +291,24 @@ class InputView(
+@@ -248,12 +300,24 @@ class InputView(
                  bottomOfParent()
              })
              add(windowManager.view, lParams {
@@ -660,7 +687,7 @@ index 261d815..90f91cd 100644
              add(bottomPaddingSpace, lParams {
                  startToEndOf(leftPaddingSpace)
                  endToStartOf(rightPaddingSpace)
-@@ -262,6 +317,7 @@ class InputView(
+@@ -262,6 +326,7 @@ class InputView(
          }
  
          updateKeyboardSize()
@@ -668,19 +695,23 @@ index 261d815..90f91cd 100644
  
          add(preedit.ui.root, lParams(matchParent, wrapContent) {
              above(keyboardView)
-@@ -319,8 +375,14 @@ class InputView(
+@@ -319,8 +384,17 @@ class InputView(
      }
  
      override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+-        bottomPaddingSpace.updateLayoutParams<LayoutParams> {
+-            bottomMargin = getNavBarBottomInset(insets)
 +        val inset = getNavBarBottomInset(insets)
 +        // a taller navigation bar already holds the system's own switch button
 +        val showSwitch = inset < dp(36) &&
 +                resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 +        switchButton.visibility = if (showSwitch) VISIBLE else GONE
 +        clipboardButton.visibility = switchButton.visibility
-         bottomPaddingSpace.updateLayoutParams<LayoutParams> {
--            bottomMargin = getNavBarBottomInset(insets)
-+            bottomMargin = if (showSwitch) max(inset, dp(SWITCH_BAR_HEIGHT)) else inset
++        val space = if (showSwitch) max(inset, dp(SWITCH_BAR_HEIGHT)) else inset
++        if (navigationSpace != space) {
++            navigationSpace = space
++            bottomPaddingSpace.updateLayoutParams<LayoutParams> { bottomMargin = space }
++            updateKeyboardSize()
          }
          return insets
      }
@@ -1310,6 +1341,80 @@ index 9bfc478..c702593 100644
      }
  
      init {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt
+index 26dcded..7398e0a 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyboardWindow.kt
+@@ -9,6 +9,7 @@ import android.view.Gravity
+ import android.view.View
+ import android.view.inputmethod.EditorInfo
+ import android.widget.FrameLayout
++import android.widget.TextView
+ import androidx.core.content.ContextCompat
+ import androidx.transition.Slide
+ import org.fcitx.fcitx5.android.R
+@@ -64,6 +65,16 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
+         }
+ 
+     private lateinit var keyboardView: FrameLayout
++    private var schemaReady = false
++    private val preparing by lazy {
++        TextView(context).apply {
++            text = "正在准备中文词库…"
++            gravity = Gravity.CENTER
++            setTextColor(theme.candidateTextColor)
++            setBackgroundColor(theme.backgroundColor)
++            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
++        }
++    }
+ 
+     private val keyboards: HashMap<String, BaseKeyboard> by lazy {
+         hashMapOf(
+@@ -112,7 +123,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
+             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
+             it.onAttach()
+             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
+-            it.onInputMethodUpdate(fcitx.runImmediately { inputMethodEntryCached })
++            onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
+         }
+     }
+ 
+@@ -145,10 +156,34 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
+             else -> TextKeyboard.Name
+         }
+         switchLayout(targetLayout, remember = false)
++        if (!schemaReady && targetLayout == TextKeyboard.Name) {
++            // A new view may have missed the completion notification while detached.
++            service.postFcitxJob {
++                val entry = currentIme()
++                if (entry.uniqueName == "rime" && entry.subMode.label.isNotEmpty()) {
++                    keyboardView.post {
++                        if (keyboardView.isAttachedToWindow && !schemaReady) onImeUpdate(entry)
++                    }
++                }
++            }
++        }
+     }
+ 
+     override fun onImeUpdate(ime: InputMethodEntry) {
+-        currentKeyboard?.onInputMethodUpdate(ime)
++        val keyboard = currentKeyboard ?: return
++        // Fcitx is ready before librime finishes building its first schema. During
++        // maintenance the engine would pass pinyin straight through to the editor.
++        // Focus changes can carry only the IM entry, with no submode. Don't send an
++        // already usable keyboard back to the loading state on those notifications.
++        if (ime.uniqueName == "rime" && ime.subMode.label.isNotEmpty()) schemaReady = true
++        val loading = keyboard is TextKeyboard && ime.uniqueName == "rime" && !schemaReady
++        keyboard.visibility = if (loading) View.INVISIBLE else View.VISIBLE
++        if (loading && preparing.parent == null) {
++            keyboardView.apply { add(preparing, lParams(matchParent, matchParent)) }
++        } else if (!loading && keyboardView.childCount > 1) {
++            keyboardView.removeView(preparing)
++        }
++        keyboard.onInputMethodUpdate(ime)
+     }
+ 
+     override fun onPunctuationUpdate(mapping: Map<String, String>) {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
 index adea1fc..e598875 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
@@ -3762,6 +3867,34 @@ index 0ca9fac..6b64a9c 100644
                  label = ctx.getString(R.string.advanced)
              }
              fragment<DeveloperFragment, Developer> {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/TwinSeekBarPreference.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/TwinSeekBarPreference.kt
+index fc2c37f..2c0391d 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/TwinSeekBarPreference.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/TwinSeekBarPreference.kt
+@@ -26,10 +26,8 @@ import splitties.views.dsl.constraintlayout.matchConstraints
+ import splitties.views.dsl.constraintlayout.startOfParent
+ import splitties.views.dsl.constraintlayout.topOfParent
+ import splitties.views.dsl.core.add
+-import splitties.views.dsl.core.horizontalMargin
+ import splitties.views.dsl.core.seekBar
+ import splitties.views.dsl.core.textView
+-import splitties.views.dsl.core.verticalMargin
+ import splitties.views.dsl.core.wrapContent
+ import splitties.views.textAppearance
+ 
+@@ -140,9 +138,9 @@ class TwinSeekBarPreference @JvmOverloads constructor(
+         val dialogContent = context.constraintLayout {
+             if (dialogMessage != null) {
+                 messageText = textView { text = dialogMessage }
+-                add(messageText, lParams {
+-                    verticalMargin = dp(8)
+-                    horizontalMargin = dp(24)
++                add(messageText, lParams(matchConstraints, wrapContent) {
++                    topOfParent(dp(12))
++                    centerHorizontally(dp(24))
+                 })
+             }
+             primarySeekBar = addSeekBar(label, value, default, messageText)
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt
 index fe540fb..85ab41f 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt
@@ -3775,17 +3908,28 @@ index fe540fb..85ab41f 100644
 +    AppPrefs.getInstance().clipboard, "clipboard_enable", "clipboard_suggestion", "clipboard_mask_sensitive"
 +)
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
-index f8f2778..4ede53b 100644
+index f8f2778..99e1a5e 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
-@@ -7,4 +7,10 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
+@@ -4,7 +4,21 @@
+  */
+ package org.fcitx.fcitx5.android.ui.main.settings.behavior
+ 
++import android.os.Bundle
++import org.fcitx.fcitx5.android.R
  import org.fcitx.fcitx5.android.data.prefs.AppPrefs
  import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
++import org.fcitx.fcitx5.android.ui.main.settings.TwinSeekBarPreference
  
 -class KeyboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard)
 +class KeyboardSettingsFragment : ManagedPreferenceFragment(
 +    AppPrefs.getInstance().keyboard, "haptic_on_keypress", "keyboard_height_percent"
-+)
++) {
++    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
++        super.onCreatePreferences(savedInstanceState, rootKey)
++        findPreference<TwinSeekBarPreference>("keyboard_height_percent")?.setDialogMessage(R.string.flow_height_hint)
++    }
++}
 +
 +class FlowAdvancedSettingsFragment : ManagedPreferenceFragment(
 +    AppPrefs.getInstance().keyboard, "popup_on_key_press", "space_swipe_move_cursor"
@@ -4479,7 +4623,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..3ae8d8c 100644
+index 40ef2c9..7c17f43 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -4492,7 +4636,15 @@ index 40ef2c9..3ae8d8c 100644
      <string name="save">保存</string>
      <string name="input_methods">输入法</string>
      <string name="add_input_method">添加输入法</string>
-@@ -122,6 +122,7 @@
+@@ -62,6 +62,7 @@
+     <string name="delete">删除</string>
+     <string name="clipboard">剪贴板</string>
+     <string name="keyboard_height">键盘高度</string>
++    <string name="flow_height_hint">实际高度随窗口调整，确保按键、候选和输入的文字都能看清。</string>
+     <string name="virtual_keyboard">虚拟键盘</string>
+     <string name="clipboard_suggestion_timeout">剪贴板提示超时</string>
+     <string name="version">版本</string>
+@@ -122,6 +123,7 @@
      <string name="punctuation_position">标点位置</string>
      <string name="punctuation_pos_bottom">底部（仅限竖屏）</string>
      <string name="punctuation_pos_top_right">右上</string>
@@ -4500,7 +4652,7 @@ index 40ef2c9..3ae8d8c 100644
      <string name="punctuation_pos_none">无</string>
      <string name="expand_toolbar_by_default">默认展开工具栏</string>
      <string name="popup_on_key_press">按键时弹出显示字符</string>
-@@ -199,6 +200,7 @@
+@@ -199,6 +201,7 @@
      <string name="toolbar_num_row_on_password">输入密码时在工具栏上显示数字行</string>
      <string name="space_long_press_behavior">空格键长按行为</string>
      <string name="space_behavior_none">无</string>
@@ -4508,7 +4660,7 @@ index 40ef2c9..3ae8d8c 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
-@@ -321,4 +323,17 @@
+@@ -321,4 +324,17 @@
      <string name="keyboard_height_percent_base">键盘高度百分比</string>
      <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
      <string name="real_size">真实尺寸 (Display.getRealSize)</string>
@@ -4527,7 +4679,7 @@ index 40ef2c9..3ae8d8c 100644
 +    <string name="flow_option_off">关</string>
  </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..e18703c 100644
+index fa9bc4e..3da4ee7 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -4540,7 +4692,15 @@ index fa9bc4e..e18703c 100644
      <string name="save">儲存</string>
      <string name="input_methods">輸入法</string>
      <string name="add_input_method">新增輸入法</string>
-@@ -122,6 +122,7 @@
+@@ -62,6 +62,7 @@
+     <string name="delete">刪除</string>
+     <string name="clipboard">剪貼簿</string>
+     <string name="keyboard_height">鍵盤高度</string>
++    <string name="flow_height_hint">實際高度隨視窗調整，確保按鍵、候選和輸入的文字都能看清。</string>
+     <string name="virtual_keyboard">虛擬鍵盤</string>
+     <string name="clipboard_suggestion_timeout">剪貼簿項目逾時</string>
+     <string name="version">版本</string>
+@@ -122,6 +123,7 @@
      <string name="punctuation_position">標點符號的位置</string>
      <string name="punctuation_pos_bottom">底部（僅限直向）</string>
      <string name="punctuation_pos_top_right">右上</string>
@@ -4548,7 +4708,7 @@ index fa9bc4e..e18703c 100644
      <string name="punctuation_pos_none">無</string>
      <string name="expand_toolbar_by_default">預設展開工具列</string>
      <string name="popup_on_key_press">按鍵時彈出顯示字元</string>
-@@ -199,6 +200,7 @@
+@@ -199,6 +201,7 @@
      <string name="toolbar_num_row_on_password">輸入密碼時在工具欄上顯示數字列</string>
      <string name="space_long_press_behavior">空格鍵長按行為</string>
      <string name="space_behavior_none">無</string>
@@ -4556,7 +4716,7 @@ index fa9bc4e..e18703c 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
-@@ -316,4 +318,17 @@
+@@ -316,4 +319,17 @@
      <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
      <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
      <string name="preferred_voice_input">首選語音輸入</string>
@@ -4587,7 +4747,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..8f9920d 100644
+index fe1fd3a..e4b7aca 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -4600,7 +4760,15 @@ index fe1fd3a..8f9920d 100644
      <string name="save">Save</string>
      <string name="input_methods">Input Methods</string>
      <string name="add_input_method">Add Input Method</string>
-@@ -122,6 +122,7 @@
+@@ -62,6 +62,7 @@
+     <string name="delete">Delete</string>
+     <string name="clipboard">Clipboard</string>
+     <string name="keyboard_height">Keyboard height</string>
++    <string name="flow_height_hint">The keyboard adjusts to fit the window so you can still see the keys, candidates and your text.</string>
+     <string name="virtual_keyboard">Virtual Keyboard</string>
+     <string name="clipboard_suggestion_timeout">Clipboard suggestion timeout</string>
+     <string name="version">Version</string>
+@@ -122,6 +123,7 @@
      <string name="punctuation_position">Punctuation position</string>
      <string name="punctuation_pos_bottom">Bottom (Portrait only)</string>
      <string name="punctuation_pos_top_right">Top Right</string>
@@ -4608,7 +4776,7 @@ index fe1fd3a..8f9920d 100644
      <string name="punctuation_pos_none">None</string>
      <string name="expand_toolbar_by_default">Expand toolbar by default</string>
      <string name="popup_on_key_press">Popup on key press</string>
-@@ -199,6 +200,7 @@
+@@ -199,6 +201,7 @@
      <string name="toolbar_num_row_on_password">Show number row on toolbar when inputting password</string>
      <string name="space_long_press_behavior">Space key long press behavior</string>
      <string name="space_behavior_none">None</string>
@@ -4616,7 +4784,7 @@ index fe1fd3a..8f9920d 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
-@@ -321,4 +323,17 @@
+@@ -321,4 +324,17 @@
      <string name="keyboard_height_percent_base">Keyboard height percent base</string>
      <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
      <string name="real_size">Real size (Display.getRealSize)</string>

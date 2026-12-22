@@ -48,6 +48,7 @@ public final class KeyboardCheck extends Instrumentation {
     private Editor editor;
     private String actual;
     private int selectionStart, selectionEnd;
+    private int measuredHeight;
     private static final String FLOW = "io.github.yongzhaooo.rimeflow";
     private String mode;
     private final List<String> passed = new ArrayList<>();
@@ -66,6 +67,21 @@ public final class KeyboardCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             ui.setServiceInfo(info);
+            if (mode.startsWith("privacy-")) {
+                result.putString("checks", ClipboardPrivacy.run(getTargetContext(), mode.substring(8)));
+                result.putString("result", "FLOW_OK");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
+            if (mode.startsWith("settings-")) {
+                voiceSwitch(false);
+                SettingsCheck.run(ui, mode);
+                if (!mode.equals("settings-default")) goHome();
+                result.putString("checks", mode);
+                result.putString("result", "FLOW_OK");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if (mode.equals("voice-on") || mode.equals("voice-off")) {
                 boolean enable = mode.equals("voice-on");
                 voiceSwitch(!enable);
@@ -75,17 +91,42 @@ public final class KeyboardCheck extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
-            if (mode.equals("border-off")) disableBorder();
+            if (mode.equals("border-off") || mode.equals("legacy")) disableBorder();
+            if (mode.equals("upgraded")) {
+                clickSetting("暂不启用");
+                voiceSwitch(false);
+            }
             editor = (Editor) startActivitySync(new Intent(getTargetContext(), Editor.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             awaitEditorFocus();
-            exercise();
+            if (mode.equals("legacy") || mode.contains("height-")) {
+                key("分词");
+                ui.waitForIdle(500, 10000);
+                snapshot("keyboard");
+                tap("N");
+                tap("I");
+                tap("你");
+                expect(mode + " candidate", "你");
+            } else {
+                exercise();
+            }
+            if (measuredHeight > 0) result.putInt("height", measuredHeight);
             result.putString("checks", String.join(", ", passed));
             result.putString("result", "FLOW_OK");
             finish(Activity.RESULT_OK, result);
         } catch (Exception | AssertionError failure) {
             if (editor != null) {
                 runOnMainSync(() -> actual = editor.field.getText().toString());
+                if (editor.hasWindowFocus()) {
+                    Bitmap screen = ui.takeScreenshot();
+                    try {
+                        saveScreenshot(screen, "keyboard");
+                    } catch (IOException e) {
+                        result.putString("screenshot", e.toString());
+                    } finally {
+                        if (screen != null) screen.recycle();
+                    }
+                }
                 result.putString("editor", actual);
             }
             result.putString("failure", failure + "; passed=" + passed);
@@ -180,10 +221,26 @@ public final class KeyboardCheck extends Instrumentation {
 
     private void disableBorder() throws TimeoutException {
         clickSetting("OK", "确定");
-        setting("离线语音");
-        setting("启用");
-        clickSetting("暂不启用");
+        if (!mode.equals("legacy")) {
+            setting("离线语音");
+            setting("启用");
+            clickSetting("暂不启用");
+        }
         clickSetting("I don't need it", "我不需要");
+        if (!mode.equals("legacy")) verifySettings();
+        clickSetting("Theme", "主题");
+        setting("New theme", "新增主题");
+        clickSetting("Configure", "配置");
+        setting("Enable key border", "启用按键边框");
+        if (!mode.equals("legacy") && visible(ui.getRootInActiveWindow(), "Enable stroke for key border", "启用按键边框描边") != null) {
+            throw new AssertionError("Unexpected border stroke option");
+        }
+        clickSetting("Enable key border", "启用按键边框");
+        ui.waitForIdle(250, 5000);
+        goHome();
+    }
+
+    private void verifySettings() throws TimeoutException {
         voiceSwitch(false);
         if (visible(ui.getRootInActiveWindow(), "Global Options", "全局选项", "Plugins", "插件") != null) {
             throw new AssertionError("Unfiltered settings on home screen");
@@ -199,15 +256,9 @@ public final class KeyboardCheck extends Instrumentation {
                 {"Clipboard listening", "记录剪贴板历史"}, {"Show clipboard suggestions", "显示剪贴板提示"}},
                 "Clipboard history limit", "剪贴板历史记录上限");
         passed.add("offline voice declined and settings filtered");
-        clickSetting("Theme", "主题");
-        setting("New theme", "新增主题");
-        clickSetting("Configure", "配置");
-        setting("Enable key border", "启用按键边框");
-        if (visible(ui.getRootInActiveWindow(), "Enable stroke for key border", "启用按键边框描边") != null) {
-            throw new AssertionError("Unexpected border stroke option");
-        }
-        clickSetting("Enable key border", "启用按键边框");
-        ui.waitForIdle(250, 5000);
+    }
+
+    private void goHome() {
         if (!ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)) {
             throw new AssertionError("Home action rejected");
         }
@@ -293,14 +344,34 @@ public final class KeyboardCheck extends Instrumentation {
                 + "> selection=" + selectionStart + ".." + selectionEnd);
     }
 
+    private void saveScreenshot(Bitmap screen, String name) throws IOException {
+        if (screen == null) throw new IOException("No screenshot");
+        try (FileOutputStream file = new FileOutputStream(editor.getExternalFilesDir(null) + "/" + name + ".png")) {
+            if (!screen.compress(Bitmap.CompressFormat.PNG, 100, file)) throw new IOException(name);
+        }
+    }
+
     private void snapshot(String name) throws IOException {
         Bitmap screen = ui.takeScreenshot();
-        try (FileOutputStream file = new FileOutputStream(editor.getExternalFilesDir(null) + "/" + name + ".png")) {
+        try {
+            saveScreenshot(screen, name);
             if ((screen.getWidth() > screen.getHeight()) != mode.startsWith("landscape")) {
                 throw new AssertionError("Unexpected orientation: " + screen.getWidth() + "x" + screen.getHeight());
             }
             passed.add(screen.getWidth() + "x" + screen.getHeight());
-            if (!screen.compress(Bitmap.CompressFormat.PNG, 100, file)) throw new IOException(name);
+            if (mode.contains("height-")) {
+                int percent = Integer.parseInt(mode.substring(mode.lastIndexOf('-') + 1));
+                int height = key("#keyboard_view").height();
+                float density = editor.getResources().getDisplayMetrics().density;
+                float row = (key("A").centerY() - key("Q").centerY()) / density;
+                // The raw slider range used to overlap the top legend at 10% and
+                // place Q under the first candidate at 90%. Verify the usable layout.
+                if (row < 40 || key("Q").top < 80 * density || height >= screen.getHeight() * 0.9f) {
+                    throw new AssertionError("Unusable height: " + height + ", row dp=" + row);
+                }
+                measuredHeight = height;
+                passed.add("requested " + percent + "%, measured " + height + "px");
+            }
             // Detect the near-invisible white-on-light keys even when accessibility can tap them.
             // Use the glyph's actual bounds, not a reference screen or whole-key screenshot.
             for (String label : new String[]{"分词", "符", "123", "中", "#button_backspace"}) {
@@ -328,7 +399,7 @@ public final class KeyboardCheck extends Instrumentation {
             }
             passed.add("function key contrast and border state");
         } finally {
-            screen.recycle();
+            if (screen != null) screen.recycle();
         }
     }
 
@@ -400,6 +471,21 @@ public final class KeyboardCheck extends Instrumentation {
     }
 
     private void exercise() throws IOException, TimeoutException {
+        if (mode.equals("portrait")) {
+            long deadline = SystemClock.uptimeMillis() + 120000;
+            while (SystemClock.uptimeMillis() < deadline) {
+                AccessibilityNodeInfo root = keyboard();
+                if (root != null) {
+                    boolean loading = visible(root, "正在准备中文词库…") != null;
+                    if (visible(root, "分词") != null) {
+                        if (loading) throw new AssertionError("Keys exposed during dictionary preparation");
+                        break;
+                    }
+                    if (loading && passed.isEmpty()) passed.add("preparing dictionary");
+                }
+                SystemClock.sleep(100);
+            }
+        }
         key("分词");
         key("#button_space");
         key("#button_return");

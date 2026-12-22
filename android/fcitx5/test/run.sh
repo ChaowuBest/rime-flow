@@ -41,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$ANDROID_AVD_HOME" "$work/classes"
-javac -encoding UTF-8 --release 11 -classpath "$platform" -d "$work/classes" "$here/KeyboardCheck.java"
+javac -encoding UTF-8 --release 11 -classpath "$platform" -d "$work/classes" "$here"/*.java
 "$bt/d8" --lib "$platform" --min-api 30 --output "$work" "$work"/classes/net/rimeflow/check/*.class
 "$bt/aapt2" link -I "$platform" --manifest "$here/AndroidManifest.xml" -o "$work/editor.apk"
 jar uf "$work/editor.apk" -C "$work" classes.dex
@@ -82,22 +82,14 @@ original=$(device shell settings get secure default_input_method)
 device shell ime enable "$ime"
 device shell ime set "$ime"
 [[ $(device shell settings get secure default_input_method) == "$ime" ]]
-# The service and key views are available during first-run dictionary deployment.
-# librime writes this marker only after building the workspace (WorkspaceUpdate::Run).
-device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
-user_config=/sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime/user.yaml
-if ! timeout 120 adb -s "$serial" shell "until grep -q last_build_time $user_config 2>/dev/null; do sleep 1; done"; then
-    device logcat -d -b crash > "$out/crash.log"
-    echo 'Rime did not finish deploying the bundled workspace' >&2
-    exit 1
-fi
+main=io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
 
 exercise() {
     local mode=$1
     device shell wm size | tee "$out/$mode-size.txt"
     local screenshot=/sdcard/Android/data/net.rimeflow.check/files/keyboard.png
     device shell rm -f "$screenshot"
-    if ! timeout 90 adb -s "$serial" shell am instrument -w -e mode "$mode" net.rimeflow.check/.KeyboardCheck | tee "$out/$mode.log" ||
+    if ! timeout 155 adb -s "$serial" shell am instrument -w -e mode "$mode" net.rimeflow.check/.KeyboardCheck | tee "$out/$mode.log" ||
             ! grep -Fxq 'INSTRUMENTATION_RESULT: result=FLOW_OK' "$out/$mode.log" ||
             ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$out/$mode.log"; then
         if device shell test -s "$screenshot"; then device pull "$screenshot" "$out/$mode.png"; fi
@@ -107,7 +99,10 @@ exercise() {
         device logcat -d -s ActivityManager AndroidRuntime InputMethodManagerService Fcitx > "$out/system.log"
         return 1
     fi
-    if [[ $mode != voice-* ]]; then device pull "$screenshot" "$out/$mode.png"; fi
+    case $mode in
+        voice-*|privacy-*|settings-*) ;;
+        *) device pull "$screenshot" "$out/$mode.png" ;;
+    esac
 }
 voice_requests() {
     device logcat -d -v raw -s FlowVoiceModel:I | sed -n -e '/^probe$/p' -e '/^fetch$/p' > "$out/$1.requests.log"
@@ -119,9 +114,10 @@ assert_no_voice() {
         echo "Voice model storage initialized without consent: $1" >&2; exit 1
     fi
 }
+# Start the editor before waiting for a deployment marker: a visible keyboard must work.
 exercise portrait
 assert_no_voice undecided
-device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
+device shell am start -W -n "$main"
 exercise border-off
 assert_no_voice declined
 read -r width height < <(device shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
@@ -149,6 +145,22 @@ device shell svc wifi enable
 timeout 45 adb -s "$serial" shell 'until dumpsys connectivity | grep -E "Active default network: [0-9]+" >/dev/null; do sleep 1; done'
 device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
 assert_no_voice connected
+# Verify actual key layout and candidate selection, not just values in the slider dialog.
+for size in small large; do
+    exercise "settings-$size"
+    if [[ $size == small ]]; then portrait=10; else portrait=90; fi
+    exercise "height-$portrait"
+    device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
+    exercise "landscape-height-$((100 - portrait))"
+    device shell wm size reset
+    device shell am start -W -n "$main"
+done
+for prefix in '' landscape-; do
+    low=$(sed -n 's/^INSTRUMENTATION_RESULT: height=//p' "$out/${prefix}height-10.log")
+    high=$(sed -n 's/^INSTRUMENTATION_RESULT: height=//p' "$out/${prefix}height-90.log")
+    [[ -n $low && -n $high && $low -lt $high ]] || { echo "Height did not change: $low -> $high" >&2; exit 1; }
+done
+exercise settings-default
 exercise voice-on
 device shell test -d /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model
 if ! timeout 10 adb -s "$serial" logcat -v raw -s FlowVoiceModel:I -m 1 -e '^probe$' > "$out/probe.log"; then
@@ -163,4 +175,38 @@ device shell input keyevent KEYCODE_HOME
 exercise disabled
 voice_requests disabled
 cmp "$out/stopped.requests.log" "$out/disabled.requests.log"
+exercise privacy-write
+device shell am force-stop net.rimeflow.check
+exercise privacy-read
+
+# Optional local compatibility run. Both inputs must already have the same signer;
+# never re-sign a user-supplied APK or touch a host device to make an update succeed.
+if [[ -n ${FLOW_UPGRADE_FROM:-} ]]; then
+    "$bt/apksigner" verify --print-certs "$FLOW_UPGRADE_FROM" > "$out/previous-signature.txt"
+    previous_cert=$(grep 'certificate SHA-256 digest:' "$out/previous-signature.txt")
+    current_cert=$(grep 'certificate SHA-256 digest:' "$out/signature.txt")
+    [[ $previous_cert == "$current_cert" ]] || { echo 'Different upgrade signers' >&2; exit 1; }
+    version() { "$bt/aapt2" dump badging "$1" | sed -n "s/^package: name='io.github.yongzhaooo.rimeflow' versionCode='\\([0-9]*\\)'.*/\\1/p"; }
+    old=$(version "$FLOW_UPGRADE_FROM")
+    new=$(version "$apk")
+    [[ -n $old && -n $new && $old -lt $new ]] || { echo 'Expected older version of Rime Flow' >&2; exit 1; }
+    echo "Upgrade: $old -> $new"
+    sha256sum "$FLOW_UPGRADE_FROM" >> "$out/apk.sha256"
+    device shell svc wifi disable
+    device shell ime set "$original"
+    device uninstall io.github.yongzhaooo.rimeflow
+    device install "$FLOW_UPGRADE_FROM"
+    device shell ime enable "$ime"
+    device shell ime set "$ime"
+    device shell am start -W -n "$main"
+    timeout 120 adb -s "$serial" shell 'until grep -q last_build_time /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime/user.yaml 2>/dev/null; do sleep 1; done'
+    exercise legacy
+    device shell ime set "$original"
+    device shell am start -W -n "net.rimeflow.check/.KeyboardCheck\\\$Editor"
+    timeout 30 adb -s "$serial" shell "until dumpsys input_method | grep -F 'mCurId=$original ' >/dev/null; do sleep 1; done"
+    device install -r "$apk"
+    device shell ime set "$ime"
+    device shell am start -W -n "$main"
+    exercise upgraded
+fi
 sha256sum -c "$out/apk.sha256"
