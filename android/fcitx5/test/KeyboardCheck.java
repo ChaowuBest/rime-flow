@@ -337,7 +337,7 @@ public final class KeyboardCheck extends Instrumentation {
         passed.add("offline voice declined and settings filtered");
     }
 
-    private void goHome() {
+    private void goHome() throws TimeoutException {
         if (!ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)) {
             throw new AssertionError("Home action rejected");
         }
@@ -345,7 +345,11 @@ public final class KeyboardCheck extends Instrumentation {
         do {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
             if (root != null && !FLOW.contentEquals(root.getPackageName())
-                    && !"com.android.systemui".contentEquals(root.getPackageName())) return;
+                    && !"com.android.systemui".contentEquals(root.getPackageName())) {
+                // ColorOS can finish a pending Home transition after the editor starts.
+                ui.waitForIdle(500, 5000);
+                return;
+            }
             dismissTile(root);
             SystemClock.sleep(80);
         } while (SystemClock.uptimeMillis() < until);
@@ -675,6 +679,21 @@ public final class KeyboardCheck extends Instrumentation {
         });
     }
 
+    private void toolbar(String english, String chinese) throws TimeoutException {
+        ui.waitForIdle(500, 5000);
+        AccessibilityNodeInfo root = keyboard();
+        AccessibilityNodeInfo button = root == null ? null : visible(root, english, chinese);
+        if (button == null) throw new AssertionError("Missing toolbar button: " + english);
+        tap(bounds(button));
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        do {
+            root = keyboard();
+            if (root != null && visible(root, "Back to keyboard", "返回键盘") != null) return;
+            SystemClock.sleep(80);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Toolbar did not open: " + english);
+    }
+
     private void checkEditing() throws TimeoutException {
         key("分词");
         for (String behavior : new String[]{"copy", "native", "copy-only", "moved", "reject"}) {
@@ -686,8 +705,8 @@ public final class KeyboardCheck extends Instrumentation {
             });
             ui.waitForIdle(250, 5000);
             boolean copy = behavior.equals("copy");
-            if (copy) tap("Text Editing");
-            tap(copy ? "Copy" : "Cut");
+            if (copy) toolbar("Text Editing", "文本编辑");
+            tap(editor.getString(copy ? android.R.string.copy : android.R.string.cut));
             long deadline = SystemClock.uptimeMillis() + 5000;
             while (editor.handled == previous && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50);
             if (editor.handled != previous + 1) throw new AssertionError("Missing or repeated " + behavior);
@@ -718,7 +737,7 @@ public final class KeyboardCheck extends Instrumentation {
             tap("I");
             tap("你");
             expect("typing survives key loss", "你");
-            tap("Clipboard");
+            toolbar("Clipboard", "剪贴板");
             key("剪贴板历史已锁定，无法读取或保存。");
             putClip("FlowFixture-must-not-save", false);
             ui.waitForIdle(500, 5000);
@@ -728,7 +747,8 @@ public final class KeyboardCheck extends Instrumentation {
             passed.add("unavailable key blocks clipboard");
             return;
         }
-        tap("Clipboard");
+        toolbar("Clipboard", "剪贴板");
+        expect("clipboard opens without inserting text", "");
         if (mode.equals("clips-write")) {
             putClip(first, false);
             key(first);
@@ -748,7 +768,7 @@ public final class KeyboardCheck extends Instrumentation {
         expect("paste saved history", second);
         tap(first);
         expect("paste after deduplication", second + first);
-        if (new java.io.File("/data/user/0/" + FLOW + "/databases/clbdb").canRead()) {
+        if (new java.io.File(editor.getDataDir().getParentFile(), FLOW + "/databases/clbdb").canRead()) {
             throw new AssertionError("Independent editor can read keyboard database");
         }
         passed.add("sensitive copy masked and ordinary editor cannot open clbdb");
