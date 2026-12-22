@@ -52,7 +52,7 @@ python3 -B eval/check_commit.py --lib /usr/lib/librime.so --shared /usr/share/ri
   mixed_input/recent_file: false
 ```
 
-[方向键按词移动](r4-edit.md)会改变原先逐字母移动的操作。[近期学习](r4-learn.md)默认关闭，开启后默认保存到本地。示例第三行让偏好仅在内存中生效。按来源导入或撤销个人词表见[词表迁移工具](r4-learn.md#词表迁移工具)。
+[方向键按词移动](r4-edit.md)会改变原先逐字母移动的操作。[近期学习](r4-learn.md)默认关闭，开启后默认只在内存中生效。以前只写了 `recent: true` 的用户，升级后不再读写旧的 `recent.tsv`，旧文件保留。显式配置 `recent_file: true` 仍会写明文。按来源导入或撤销个人词表见[词表迁移工具](r4-learn.md#词表迁移工具)。
 
 ## 本地个性化
 
@@ -99,7 +99,7 @@ python -B tools/install.py check <Rime 用户目录>
 
 卸载移除标记块及内容未改动的插件文件，保留修改过的词表和学习记录。遇到文件占用时，退出小狼毫后重试。只想关闭改词或长句优化，可在方案补丁中分别设置 `mixed_input/revise: false` 或 `mixed_input/defer: false`。
 
-方案菜单里的“中英混输关”和万象自带的“英文关”都会停用混输候选。若要跨重启记住选择，在方案补丁里设 `mixed_input/remember: true`，插件只把英文词和正负计数写入 `mixed-input/learned.tsv`。
+方案菜单里的“中英混输关”和万象自带的“英文关”都会停用混输候选。英文选择计数默认只留在内存。旧配置 `mixed_input/remember: true` 会把英文词和正负计数写入未加密的 `mixed-input/learned.tsv`；不希望落盘时移除此项并重新部署，原文件不会自动删除。
 
 如果万象记住了一次误选的整句中文，再打相同的字母，高亮那条误选的中文，确认要让万象忘记它再按 **Ctrl+Delete**。此操作会修改万象用户词典，插件的撤销功能无法恢复它。验证条件见[学习实验](../eval/r3_personal_README.md)。
 

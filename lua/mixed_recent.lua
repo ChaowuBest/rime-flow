@@ -6,8 +6,8 @@
 -- slip ages out instead of adding up). Paging, previews, Escape, focus loss (a commit without a
 -- selection) and sentences being revised teach nothing. The key is the segment's letters and the
 -- chosen text, never a row number. Short words only: at most 4 characters of Chinese or one
--- ASCII word. Off unless the schema sets `mixed_input/recent: true`; `recent_file: false` keeps
--- the choices in memory only. Turning it off leaves the host's order untouched.
+-- ASCII word. Off unless the schema sets `mixed_input/recent: true`. Keep choices in memory
+-- by default; only the explicit legacy `recent_file: true` opts into the plaintext journal.
 --
 -- `recent_guard: true` (off by default) holds the choices of a commit back until the next key the
 -- session sees: BackSpace (or Control+z, Control+BackSpace) with nothing composed, within
@@ -223,7 +223,7 @@ function M.init(env)
         window = math.max(1, math.min(10, config:get_int('mixed_input/recent_guard_secs') or 2)),
     }
     local dir = rime_api.get_user_data_dir()
-    local disk = bool(config, 'recent_file', true)
+    local disk = bool(config, 'recent_file', false)
     local key = dir .. (disk and '/disk/' or '/memory/') .. settings.k
     if not stores[key] then
         local store = { recent = {}, order = {}, window = settings.k * 2 - 1 }

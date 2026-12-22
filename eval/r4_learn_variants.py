@@ -13,7 +13,7 @@ VARIANTS = {
     'streak3': {'recent': f'{MEMORY}{NO_CONFIRM}  mixed_input/recent_mode: streak\n'},
     'count2': {'recent': f'{MEMORY}{NO_CONFIRM}  mixed_input/recent_k: 2\n'},
     'count3-file': {'recent': f'{FILE}{NO_CONFIRM}'},
-    # The defaults: K 3, the file, and space on the first row of a contested input counts.
+    # Legacy file variant: K 3, and space on the first row of a contested input counts.
     'count3c-file': {'recent': f'{FILE}{CONFIRM}'},
     'count2-file': {'recent': f'{FILE}{NO_CONFIRM}  mixed_input/recent_k: 2\n'},
     'streak3-file': {'recent': f'{FILE}{NO_CONFIRM}  mixed_input/recent_mode: streak\n'},

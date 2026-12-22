@@ -17,7 +17,7 @@
 | 设置（`mixed_input/…`） | 默认 | 作用 |
 |---|---|---|
 | `recent` | `false` | 总开关。关闭时既不排序也不记录 |
-| `recent_file` | `true` | 写 `mixed-input/recent.tsv`，重启后保留；`false` 只在内存里，重启即失 |
+| `recent_file` | `false` | 只在内存里，重启即失。旧配置显式指定 `true` 仍读写未加密的 `mixed-input/recent.tsv` |
 | `recent_k` | `3` | 最近 2K−1 次里有 K 次同一选择才排到首位 |
 | `recent_confirm` | `true` | 已有明确选择的输入，空格接受首位也算一次，零星误触会被挤出窗口 |
 | `recent_guard` | `false` | 开启近期学习后，可再开启[退格保护](#退格保护)，延后计入刚上屏的选择 |
