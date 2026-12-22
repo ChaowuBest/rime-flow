@@ -34,10 +34,22 @@ public final class KeyboardCheck extends Instrumentation {
         EditText field;
         String cutBehavior = "native";
         volatile int handled;
+        volatile String awaitingDraw;
+        volatile long drawnAt;
 
         @Override public void onCreate(Bundle state) {
             super.onCreate(state);
             field = new EditText(this) {
+                @Override protected void onDraw(android.graphics.Canvas canvas) {
+                    super.onDraw(canvas);
+                    String expected = awaitingDraw;
+                    if (expected != null && expected.contentEquals(getText())
+                            && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(getText()) < 0) {
+                        awaitingDraw = null;
+                        drawnAt = SystemClock.uptimeMillis();
+                    }
+                }
+
                 @Override public boolean onTextContextMenuItem(int id) {
                     if (id != android.R.id.cut && id != android.R.id.copy) return super.onTextContextMenuItem(id);
                     boolean result;
@@ -68,17 +80,26 @@ public final class KeyboardCheck extends Instrumentation {
     }
 
     private UiAutomation ui;
-    private Editor editor;
+    private volatile Editor editor;
     private String actual;
     private int selectionStart, selectionEnd;
     private int measuredHeight;
     private static final String FLOW = "io.github.yongzhaooo.rimeflow";
     private String mode;
+    private long benchmarkDeadline;
+    private boolean photoBorder;
     private final List<String> passed = new ArrayList<>();
+
+    @Override public void callActivityOnResume(Activity activity) {
+        super.callActivityOnResume(activity);
+        // A fresh system image may recreate the editor while the first dictionary builds.
+        if (activity instanceof Editor) editor = (Editor) activity;
+    }
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         mode = args.getString("mode");
+        photoBorder = "on".equals(args.getString("border"));
         start();
     }
 
@@ -119,26 +140,46 @@ public final class KeyboardCheck extends Instrumentation {
                 voiceSwitch(false);
                 goHome();
             }
-            editor = (Editor) startActivitySync(new Intent(getTargetContext(), Editor.class)
+            long launch = SystemClock.uptimeMillis();
+            startActivitySync(new Intent(getTargetContext(), Editor.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             awaitEditorFocus();
-            if (mode.equals("photo-import")) {
-                // Pick the sole synthetic image on this fresh emulator through the real system picker.
-                importBackground();
-                result.putString("result", "FLOW_OK");
-                finish(Activity.RESULT_OK, result);
-                return;
-            }
-            if (mode.equals("photo-check")) {
+            if (mode.equals("mic-cancel")) {
+                // Opt-in physical-device check only. No audio, preview or screenshots are saved.
+                key("分词");
+                ui.waitForIdle(500, 5000);
+                tapTool("Voice input", "语音输入");
+                key("正在听");
+                tap("取消");
+                key("分词");
+                ui.waitForIdle(500, 5000);
+                runOnMainSync(() -> selectionStart = editor.field.length());
+                if (selectionStart != 0) throw new AssertionError("Cancelled voice committed text");
+                passed.add("microphone opened, cancel left the editor empty");
+            } else if (mode.equals("benchmark")) {
+                benchmark(result, launch);
+            } else if (mode.startsWith("photo-import-")) {
+                importBackground(photoKind());
+            } else if (mode.equals("photo-toggle")) {
+                openSettings();
+                clickSetting("Theme");
+                clickSetting("Configure");
+                result.putBoolean("border", SettingsCheck.toggleBorder(ui));
+                goHome();
+            } else if (mode.contains("photo-check-")) {
                 key("分词");
                 ui.waitForIdle(500, 5000);
                 snapshot("keyboard");
-                symbols("");
+                tap("N");
+                tap("I");
+                tap("你");
+                expect("custom theme candidate", "你");
+                if (mode.equals("photo-check-checker")) symbols("你");
             } else if (mode.equals("edit")) {
                 checkEditing();
             } else if (mode.startsWith("clips-")) {
                 clipboard();
-            } else if (mode.equals("legacy") || mode.contains("height-")) {
+            } else if (mode.equals("legacy") || mode.contains("height-") || mode.contains("builtin-")) {
                 key("分词");
                 ui.waitForIdle(500, 10000);
                 snapshot("keyboard");
@@ -154,7 +195,7 @@ public final class KeyboardCheck extends Instrumentation {
             result.putString("result", "FLOW_OK");
             finish(Activity.RESULT_OK, result);
         } catch (Exception | AssertionError failure) {
-            if (editor != null) {
+            if (editor != null && !mode.equals("benchmark") && !mode.equals("mic-cancel")) {
                 runOnMainSync(() -> actual = editor.field.getText().toString());
                 if (editor.hasWindowFocus()) {
                     Bitmap screen = ui.takeScreenshot();
@@ -277,43 +318,63 @@ public final class KeyboardCheck extends Instrumentation {
         goHome();
     }
 
-    private void importBackground() throws Exception {
-        Bitmap image = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas canvas = new android.graphics.Canvas(image);
-        android.graphics.Paint ink = new android.graphics.Paint();
-        canvas.drawColor(Color.WHITE);
-        for (int y = 0; y < image.getHeight(); y += 40) {
-            for (int x = y % 80; x < image.getWidth(); x += 80) {
-                canvas.drawRect(x, y, x + 40, y + 40, ink);
-            }
+    private String photoKind() {
+        String kind = mode.substring(mode.lastIndexOf('-') + 1);
+        if (!kind.equals("checker") && !kind.equals("light") && !kind.equals("dark")) {
+            throw new AssertionError("Unknown photo: " + kind);
         }
-        if (MediaStore.Images.Media.insertImage(editor.getContentResolver(), image, "FlowChecker", "CI") == null) {
-            throw new AssertionError("Cannot create local background");
-        }
-        image.recycle();
+        return kind;
+    }
+
+    private void openSettings() {
         Intent main = new Intent().setClassName(FLOW, "org.fcitx.fcitx5.android.ui.main.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         editor.startActivity(main);
+    }
+
+    private void importBackground(String kind) throws Exception {
+        Bitmap image = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(image);
+        android.graphics.Paint ink = new android.graphics.Paint();
+        canvas.drawColor(kind.equals("dark") ? Color.BLACK : Color.WHITE);
+        if (kind.equals("checker")) {
+            for (int y = 0; y < image.getHeight(); y += 40) {
+                for (int x = y % 80; x < image.getWidth(); x += 80) {
+                    canvas.drawRect(x, y, x + 40, y + 40, ink);
+                }
+            }
+        }
+        if (MediaStore.Images.Media.insertImage(editor.getContentResolver(), image, "Flow-" + kind, "CI") == null) {
+            throw new AssertionError("Cannot create local background");
+        }
+        image.recycle();
+        openSettings();
         clickSetting("Theme");
         clickSetting("New theme");
         long deadline = SystemClock.uptimeMillis() + 10000;
         boolean picked = false;
         while (!picked && SystemClock.uptimeMillis() < deadline) {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-            if (root != null) {
+            if (root != null && String.valueOf(root.getPackageName()).contains("providers.media")) {
+                // The disposable AVD's system picker shows newest first, left to right.
+                Rect newest = null;
                 for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("Photo taken")) {
                     if (!node.isVisibleToUser()) continue;
-                    tap(bounds(node));
+                    Rect tile = bounds(node);
+                    if (!tile.isEmpty() && (newest == null || tile.top < newest.top
+                            || (tile.top == newest.top && tile.left < newest.left))) newest = tile;
+                }
+                if (newest != null) {
+                    tap(newest);
                     picked = true;
-                    break;
                 }
             }
             if (!picked) SystemClock.sleep(80);
         }
-        if (!picked) throw new AssertionError("Synthetic checkerboard missing from photo picker");
+        if (!picked) throw new AssertionError("Synthetic " + kind + " missing from photo picker");
         clickSetting("Crop");
         clickSetting("Save");
-        clickSetting("Disable it");
+        if (kind.equals("checker")) clickSetting("Disable it");
         setting("New theme");
         ui.waitForIdle(300, 5000);
         goHome();
@@ -371,6 +432,7 @@ public final class KeyboardCheck extends Instrumentation {
     // after a layout change; a display width or a key's position in a row isn't a locator.
     private Rect key(String label) {
         long deadline = SystemClock.uptimeMillis() + 20000;
+        if (mode.equals("benchmark")) deadline = Math.min(deadline, benchmarkDeadline);
         do {
             AccessibilityNodeInfo root = keyboard();
             if (root != null) {
@@ -386,7 +448,7 @@ public final class KeyboardCheck extends Instrumentation {
                     if (!bounds.isEmpty()) return bounds;
                 }
             }
-            SystemClock.sleep(80);
+            SystemClock.sleep(mode.equals("benchmark") ? 4 : 80);
         } while (SystemClock.uptimeMillis() < deadline);
         throw new AssertionError("Missing IME key: " + label);
     }
@@ -427,6 +489,76 @@ public final class KeyboardCheck extends Instrumentation {
                 + "> selection=" + selectionStart + ".." + selectionEnd);
     }
 
+    // Only the external runner can arrange a cold IME process. Each invocation measures
+    // one editor launch, then repeated real touches on the same installed keyboard.
+    private void benchmark(Bundle result, long launch) throws TimeoutException {
+        benchmarkDeadline = launch + 120000;
+        key("分词");
+        report(result, "startup", new ArrayList<>(List.of(SystemClock.uptimeMillis() - launch)));
+        // Accessibility sees the keys before the IME has finished sliding into place.
+        ui.waitForIdle(500, 5000);
+        StringBuilder committed = new StringBuilder();
+        for (String[] sample : new String[][]{
+                {"short", "NIHAO", "你好"}, {"mixed", "BANGWOCHECKYIXIA", "帮我 check 一下"}}) {
+            List<Long> keys = new ArrayList<>(), confirms = new ArrayList<>();
+            String input = sample[1], sentence = sample[2];
+            for (int round = 0; round < 10; round++) {
+                for (int i = 0; i < input.length(); i++) {
+                    Rect letter = key(input.substring(i, i + 1));
+                    String previous = candidateRow();
+                    long start = SystemClock.uptimeMillis();
+                    tap(letter);
+                    long until = Math.min(benchmarkDeadline, start + 3000);
+                    while (true) {
+                        if (SystemClock.uptimeMillis() >= until) {
+                            throw new AssertionError(sample[0] + " candidate timeout, round " + (round + 1)
+                                    + ", key " + (i + 1) + ", empty=" + candidateRow().isEmpty());
+                        }
+                        String row = candidateRow();
+                        if (!row.isEmpty() && !row.equals(previous)
+                                && (i + 1 < input.length() || row.startsWith(sentence + '\n'))) break;
+                        SystemClock.sleep(4);
+                    }
+                    keys.add(SystemClock.uptimeMillis() - start);
+                }
+                Rect space = key("#button_space");
+                editor.drawnAt = 0;
+                editor.awaitingDraw = committed.append(sentence).toString();
+                long start = SystemClock.uptimeMillis();
+                tap(space);
+                long until = Math.min(benchmarkDeadline, start + 3000);
+                while (editor.drawnAt == 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(4);
+                if (editor.drawnAt == 0) throw new AssertionError(sample[0] + " commit draw timeout");
+                confirms.add(editor.drawnAt - start);
+            }
+            report(result, sample[0] + "_candidate", keys);
+            report(result, sample[0] + "_confirm", confirms);
+        }
+    }
+
+    private String candidateRow() {
+        AccessibilityNodeInfo root = keyboard();
+        if (root == null) return "";
+        StringBuilder row = new StringBuilder();
+        for (AccessibilityNodeInfo list : root.findAccessibilityNodeInfosByViewId(FLOW + ":id/candidate_view")) {
+            if (list.isVisibleToUser()) appendVisibleText(list, row);
+        }
+        return row.toString(); // used only for change detection, never logged
+    }
+
+    private void appendVisibleText(AccessibilityNodeInfo node, StringBuilder row) {
+        if (node == null || !node.isVisibleToUser()) return;
+        if (node.getText() != null) row.append(node.getText()).append('\n');
+        for (int i = 0; i < node.getChildCount(); i++) appendVisibleText(node.getChild(i), row);
+    }
+
+    private void report(Bundle result, String metric, List<Long> values) {
+        values.sort(null);
+        int n = values.size();
+        result.putString(metric, "n=" + n + " p50_ms=" + values.get((n - 1) / 2)
+                + " p95_ms=" + values.get((95 * n - 1) / 100));
+    }
+
     private void saveScreenshot(Bitmap screen, String name) throws IOException {
         if (screen == null) throw new IOException("No screenshot");
         try (FileOutputStream file = new FileOutputStream(editor.getExternalFilesDir(null) + "/" + name + ".png")) {
@@ -455,19 +587,35 @@ public final class KeyboardCheck extends Instrumentation {
                 measuredHeight = height;
                 passed.add("requested " + percent + "%, measured " + height + "px");
             }
-            if (mode.equals("photo-check")) {
-                // Both shades must reach the actual IME, not only the theme preview.
+            if (mode.contains("photo-check-")) {
+                // Sample between keycaps. The default dark photo filter dims even a white image.
                 Rect q = key("Q");
                 Rect a = key("A");
-                int left = key("Q").centerX(), right = key("P").centerX();
+                Rect z = key("Z");
+                int left = q.centerX(), right = key("P").centerX();
                 float min = 1, max = 0;
-                for (int x = left; x < right; x++) {
-                    float light = Color.luminance(screen.getPixel(x, (q.centerY() + a.centerY()) / 2));
-                    min = Math.min(min, light);
-                    max = Math.max(max, light);
+                // A single gap can coincide with a filtered checkerboard edge in landscape.
+                for (int y : new int[]{(q.bottom + a.top) / 2, (a.bottom + z.top) / 2,
+                        (z.bottom + key("符").top) / 2}) {
+                    for (int x = left; x < right; x++) {
+                        float light = Color.luminance(screen.getPixel(x, y));
+                        min = Math.min(min, light);
+                        max = Math.max(max, light);
+                    }
                 }
-                if (max - min < 0.02f) throw new AssertionError("No background pattern on keyboard");
-                passed.add("custom background visible");
+                String kind = photoKind();
+                boolean patterned = max - min >= 0.02f;
+                if (patterned != kind.equals("checker") || (kind.equals("light") && min < 0.02f)
+                        || (kind.equals("dark") && max >= 0.02f)) {
+                    throw new AssertionError("Unexpected " + kind + " photo luminance: " + min + ".." + max);
+                }
+                // The function key has an opaque accent cap only with borders enabled.
+                Rect cap = key("中");
+                cap.inset(cap.width() / 4, cap.height() / 4);
+                if ((backgroundLight(screen, cap) > 0.15f) != photoBorder) {
+                    throw new AssertionError("Unexpected rendered border on " + kind);
+                }
+                passed.add(kind + " background visible");
             }
             // Detect the near-invisible white-on-light keys even when accessibility can tap them.
             // Use the glyph's actual bounds, not a reference screen or whole-key screenshot.
@@ -485,11 +633,12 @@ public final class KeyboardCheck extends Instrumentation {
                 float contrast = (max + 0.05f) / (min + 0.05f);
                 if (contrast < 3) throw new AssertionError(label + " contrast " + contrast + " < 3:1");
                 // Without a cap the label and an ordinary letter share the same background.
-                if (label.equals("中") && !mode.equals("photo-check")) {
-                    float background = backgroundLight(screen, key(label));
-                    boolean cap = Math.abs(background - backgroundLight(screen, key("Q"))) > 0.05f;
-                    if (cap != mode.equals("portrait")) throw new AssertionError("Unexpected border: " + mode);
-                    if (!cap && (background < 0.5f) != mode.endsWith("dark")) {
+                if (label.equals("中") && !mode.contains("photo-check-")) {
+                    float background = backgroundLight(screen, key("Q"));
+                    boolean cap = Math.abs(background - backgroundLight(screen, key(label))) > 0.05f;
+                    boolean expectedCap = mode.equals("portrait") || mode.contains("builtin-cap-");
+                    if (cap != expectedCap) throw new AssertionError("Unexpected border: " + mode);
+                    if ((background < 0.5f) != mode.endsWith("dark")) {
                         throw new AssertionError("Unexpected theme: " + mode);
                     }
                 }
@@ -519,7 +668,7 @@ public final class KeyboardCheck extends Instrumentation {
     }
 
     private void openFaces(String neighbor) throws TimeoutException {
-        tap("Emoji");
+        tapTool("Emoji");
         key(neighbor);
         ui.waitForIdle(250, 5000);
         key(neighbor);
@@ -679,12 +828,24 @@ public final class KeyboardCheck extends Instrumentation {
         });
     }
 
+    private void tapTool(String... labels) throws TimeoutException {
+        AccessibilityNodeInfo root = keyboard();
+        // A fresh clipboard suggestion temporarily replaces the entire toolbar.
+        AccessibilityNodeInfo expand = root == null ? null : visible(root, "Expand toolbar", "展开工具栏");
+        if (expand != null) {
+            tap(bounds(expand));
+            ui.waitForIdle(250, 5000);
+            root = keyboard();
+        }
+        AccessibilityNodeInfo button = root == null ? null : visible(root, labels);
+        if (button == null) throw new AssertionError("Missing toolbar button: " + labels[0]);
+        tap(bounds(button));
+    }
+
     private void toolbar(String english, String chinese) throws TimeoutException {
         ui.waitForIdle(500, 5000);
-        AccessibilityNodeInfo root = keyboard();
-        AccessibilityNodeInfo button = root == null ? null : visible(root, english, chinese);
-        if (button == null) throw new AssertionError("Missing toolbar button: " + english);
-        tap(bounds(button));
+        tapTool(english, chinese);
+        AccessibilityNodeInfo root;
         long deadline = SystemClock.uptimeMillis() + 5000;
         do {
             root = keyboard();
@@ -774,6 +935,7 @@ public final class KeyboardCheck extends Instrumentation {
         passed.add("sensitive copy masked and ordinary editor cannot open clbdb");
     }
 
+
     private void exercise() throws IOException, TimeoutException {
         if (mode.equals("portrait")) {
             long deadline = SystemClock.uptimeMillis() + 120000;
@@ -801,9 +963,7 @@ public final class KeyboardCheck extends Instrumentation {
         ui.waitForIdle(500, 10000);
         snapshot("keyboard");
         if (mode.equals("portrait") || mode.equals("border-off") || mode.equals("disabled")) {
-            AccessibilityNodeInfo mic = visible(keyboard(), "Voice input", "语音输入");
-            if (mic == null) throw new AssertionError("Missing microphone");
-            tap(bounds(mic));
+            tapTool("Voice input", "语音输入");
             ui.waitForIdle(250, 5000);
             awaitEditorFocus();
             expect("disabled microphone leaves editor untouched", "");

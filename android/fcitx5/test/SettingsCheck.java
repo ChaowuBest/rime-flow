@@ -37,6 +37,20 @@ final class SettingsCheck {
         }
     }
 
+    static boolean toggleBorder(UiAutomation ui) throws Exception {
+        SettingsCheck check = new SettingsCheck(ui);
+        String label = "Enable key border";
+        // The text enters the viewport before its trailing switch during the tab slide.
+        check.text(label);
+        ui.waitForIdle(300, 5000);
+        AccessibilityNodeInfo toggle = find(check.row(label), AccessibilityNodeInfo::isCheckable);
+        if (toggle == null || !toggle.isEnabled()) throw new AssertionError("Missing border switch");
+        boolean next = !toggle.isChecked();
+        check.click(label);
+        check.verifySwitch(label, next);
+        return next;
+    }
+
     private void changeHeight(int oldPortrait, int oldLandscape, int portrait, int landscape) throws Exception {
         openHeight(oldPortrait, oldLandscape);
         setProgress("Portrait", portrait);

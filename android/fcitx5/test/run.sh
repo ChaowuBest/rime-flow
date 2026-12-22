@@ -95,23 +95,23 @@ device shell ime set "$ime"
 main=io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
 
 exercise() {
-    local mode=$1
-    device shell wm size | tee "$out/$mode-size.txt"
+    local mode=$1 label=${2:-$1}
+    device shell wm size | tee "$out/$label-size.txt"
     local screenshot=/sdcard/Android/data/net.rimeflow.check/files/keyboard.png
     device shell rm -f "$screenshot"
-    if ! timeout 155 adb -s "$serial" shell am instrument -w -e mode "$mode" net.rimeflow.check/.KeyboardCheck | tee "$out/$mode.log" ||
-            ! grep -Fxq 'INSTRUMENTATION_RESULT: result=FLOW_OK' "$out/$mode.log" ||
-            ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$out/$mode.log"; then
-        if device shell test -s "$screenshot"; then device pull "$screenshot" "$out/$mode.png"; fi
-        device exec-out screencap -p > "$out/$mode-failure.png"
+    if ! timeout 155 adb -s "$serial" shell am instrument -w -e mode "$mode" -e border "${3:-off}" net.rimeflow.check/.KeyboardCheck | tee "$out/$label.log" ||
+            ! grep -Fxq 'INSTRUMENTATION_RESULT: result=FLOW_OK' "$out/$label.log" ||
+            ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$out/$label.log"; then
+        if device shell test -s "$screenshot"; then device pull "$screenshot" "$out/$label.png"; fi
+        device exec-out screencap -p > "$out/$label-failure.png"
         device logcat -d -b crash > "$out/crash.log"
         device shell dumpsys input_method > "$out/ime.log"
         device logcat -d -s ActivityManager AndroidRuntime InputMethodManagerService Fcitx > "$out/system.log"
         return 1
     fi
     case $mode in
-        voice-*|privacy-*|settings-*|clips-*|edit|photo-import) ;;
-        *) device pull "$screenshot" "$out/$mode.png" ;;
+        voice-*|privacy-*|settings-*|clips-*|edit|photo-import-*|photo-toggle|benchmark) ;;
+        *) device pull "$screenshot" "$out/$label.png" ;;
     esac
     case $mode in
         portrait|landscape) device pull /sdcard/Android/data/net.rimeflow.check/files/symbols.png "$out/$mode-symbols.png" ;;
@@ -131,10 +131,20 @@ assert_no_voice() {
 # Start the editor before waiting for a deployment marker: a visible keyboard must work.
 exercise portrait
 assert_no_voice undecided
+read -r width height < <(device shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
+device shell cmd uimode night yes
+exercise builtin-cap-dark
+device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
+exercise landscape-builtin-cap-dark
+device shell cmd uimode night no
+exercise landscape-builtin-cap-light
+device shell wm size reset
 device shell am start -W -n "$main"
 exercise border-off
 assert_no_voice declined
-read -r width height < <(device shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
+device shell cmd uimode night yes
+exercise builtin-flat-dark
+device shell cmd uimode night no
 device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
 exercise landscape
 device shell cmd uimode night yes
@@ -223,13 +233,30 @@ check_history() {
 }
 exercise clips-write
 check_history fresh
+# Exercise screen-off and process recreation on the disposable device only.
+device shell input keyevent KEYCODE_SLEEP
+timeout 15 adb -s "$serial" shell 'until dumpsys power | grep "mWakefulness=Asleep" >/dev/null; do sleep 0.2; done'
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
 device shell am force-stop io.github.yongzhaooo.rimeflow
 device shell am start -W -n "$main"
 device shell input keyevent KEYCODE_HOME
 device shell ime set "$ime"
+exercise clips-read fresh-unlocked
 exercise edit
-exercise photo-import
-exercise photo-check
+for kind in checker light dark; do
+    exercise "photo-import-$kind"
+    for border in off on; do
+        exercise "photo-check-$kind" "$kind-$border" "$border"
+        device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
+        exercise "landscape-photo-check-$kind" "$kind-$border-landscape" "$border"
+        device shell wm size reset
+        exercise photo-toggle "$kind-toggle-$border"
+        expected=true
+        if [[ $border == on ]]; then expected=false; fi
+        grep -Fxq "INSTRUMENTATION_RESULT: border=$expected" "$out/$kind-toggle-$border.log"
+    done
+done
 
 # Required in Actions, optional locally. Both inputs must already have the same signer;
 # never re-sign a user-supplied APK or touch a host device to make an update succeed.
@@ -253,7 +280,9 @@ if [[ -n ${FLOW_UPGRADE_FROM:-} ]]; then
     device shell am start -W -n "$main"
     timeout 120 adb -s "$serial" shell 'until grep -q last_build_time /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime/user.yaml 2>/dev/null; do sleep 1; done'
     exercise legacy
-    exercise clips-write
+    exercise benchmark benchmark-before
+    exercise benchmark benchmark-before-repeat
+    exercise clips-write legacy-clips-write
     check_history legacy
     device shell ime set "$original"
     device shell am start -W -n "net.rimeflow.check/.KeyboardCheck\\\$Editor"
@@ -262,6 +291,8 @@ if [[ -n ${FLOW_UPGRADE_FROM:-} ]]; then
     device shell ime set "$ime"
     device shell am start -W -n "$main"
     exercise upgraded
+    exercise benchmark benchmark-after
+    exercise benchmark benchmark-after-repeat
     exercise clips-read
     check_history migrated
     # Lose the wrapped keys in a disposable copy, not the device keystore. The next

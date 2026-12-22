@@ -2023,7 +2023,7 @@ index c331341..90e293a 100644
      setOf(
          Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_space))),
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
-index 9bfc478..c702593 100644
+index 9bfc478..1b39245 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
 @@ -10,7 +10,6 @@ import android.content.res.ColorStateList
@@ -2034,10 +2034,23 @@ index 9bfc478..c702593 100644
  import android.graphics.drawable.ColorDrawable
  import android.graphics.drawable.Drawable
  import android.graphics.drawable.InsetDrawable
-@@ -76,6 +75,13 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
+@@ -27,6 +26,7 @@ import androidx.core.view.updateLayoutParams
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.theme.Theme
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
++import org.fcitx.fcitx5.android.data.theme.ThemePreset
+ import org.fcitx.fcitx5.android.data.theme.ThemePrefs.PunctuationPosition
+ import org.fcitx.fcitx5.android.input.AutoScaleTextView
+ import org.fcitx.fcitx5.android.input.keyboard.KeyDef.Appearance.Border
+@@ -76,6 +76,18 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
          vMargin = if (def.margin) dp(vMarginPref.getValue()) else 0
      }
  
++    // Saved photo themes also carry the old pale blue cap, below 3:1 against white.
++    private val accentBackground: Int
++        get() = if (theme is Theme.Custom && theme.backgroundImage != null)
++            ThemePreset.FlowLight.accentKeyBackgroundColor else theme.accentKeyBackgroundColor
++
 +    // Accent text assumes a colored keycap. Without it, use the same ink as the letters.
 +    // Return still draws its own accent oval in onSizeChanged.
 +    private val hasKeycap = (bordered && def.border != Border.Off) || def.border == Border.On
@@ -2048,7 +2061,7 @@ index 9bfc478..c702593 100644
      private val cachedLocation = intArrayOf(0, 0)
      private val cachedBounds = Rect()
      private var boundsValid = false
-@@ -118,7 +124,7 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
+@@ -118,11 +130,11 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
              id = def.viewId
          }
          // key border
@@ -2057,7 +2070,21 @@ index 9bfc478..c702593 100644
              val bkgColor = when (def.variant) {
                  Variant.Normal, Variant.AltForeground -> theme.keyBackgroundColor
                  Variant.Alternative -> theme.altKeyBackgroundColor
-@@ -261,7 +267,7 @@ open class TextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Text)
+-                Variant.Accent -> theme.accentKeyBackgroundColor
++                Variant.Accent -> accentBackground
+             }
+             val borderOrShadowWidth = dp(1)
+             // background: key border
+@@ -235,7 +247,7 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
+                 val hInset = (w - drawableSize) / 2
+                 val vInset = (h - drawableSize) / 2
+                 appearanceView.background = insetOvalDrawable(
+-                    hInset, vInset, theme.accentKeyBackgroundColor
++                    hInset, vInset, accentBackground
+                 )
+                 appearanceView.padding = 0
+                 setupPressHighlight(
+@@ -261,7 +273,7 @@ open class TextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Text)
          // keep original typeface, apply textStyle only
          setTypeface(typeface, def.textStyle)
          setTextColor(
@@ -2066,7 +2093,7 @@ index 9bfc478..c702593 100644
                  Variant.Normal -> theme.keyTextColor
                  Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
                  Variant.Accent -> theme.accentKeyTextColor
-@@ -285,13 +291,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -285,13 +297,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
          isClickable = false
          isFocusable = false
          // TODO hardcoded alt text size
@@ -2083,7 +2110,7 @@ index 9bfc478..c702593 100644
                  Variant.Accent -> theme.accentKeyTextColor
              }
          )
-@@ -324,6 +329,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -324,6 +335,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
          }
      }
  
@@ -2110,7 +2137,7 @@ index 9bfc478..c702593 100644
      private fun applyBottomAltTextPosition() {
          mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
              // reset
-@@ -362,6 +387,10 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -362,6 +393,10 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
                  Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
                  else -> applyBottomAltTextPosition()
              }
@@ -2121,7 +2148,7 @@ index 9bfc478..c702593 100644
              PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
              PunctuationPosition.None -> applyNoAltTextPosition()
          }
-@@ -378,7 +407,7 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -378,7 +413,7 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
  @SuppressLint("ViewConstructor")
  class ImageKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Image) :
      KeyView(ctx, theme, def) {
@@ -2130,7 +2157,7 @@ index 9bfc478..c702593 100644
  
      init {
          appearanceView.apply {
-@@ -406,7 +435,7 @@ private fun ImageView.configure(theme: Theme, @DrawableRes src: Int, variant: Va
+@@ -406,7 +441,7 @@ private fun ImageView.configure(theme: Theme, @DrawableRes src: Int, variant: Va
  class ImageTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.ImageText) :
      TextKeyView(ctx, theme, def) {
      val img = imageView {
