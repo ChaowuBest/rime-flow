@@ -79,13 +79,22 @@ final class SettingsCheck {
     }
 
     private void verifyHeight(String orientation, int percent) {
+        // The label, the number and the slider reach the accessibility tree one after another.
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        while (!showsHeight(orientation, percent)) {
+            if (SystemClock.uptimeMillis() > deadline) {
+                throw new AssertionError(orientation + " expected " + percent + " %, range 10–90 %");
+            }
+            SystemClock.sleep(80);
+        }
+    }
+
+    private boolean showsHeight(String orientation, int percent) {
         Rect label = bounds(text(orientation));
         Rect value = bounds(text(percent + " %"));
         AccessibilityNodeInfo.RangeInfo range = slider(orientation).getRangeInfo();
-        if (value.centerY() < label.top || value.centerY() >= label.bottom || range == null
-                || range.getMin() != 0 || range.getMax() != 80 || range.getCurrent() != percent - 10) {
-            throw new AssertionError(orientation + " expected " + percent + " %, range 10–90 %");
-        }
+        return value.centerY() >= label.top && value.centerY() < label.bottom && range != null
+                && range.getMin() == 0 && range.getMax() == 80 && range.getCurrent() == percent - 10;
     }
 
     private AccessibilityNodeInfo slider(String orientation) {

@@ -110,6 +110,8 @@ Linux librime 1.18.0、Lua 5.5、万象 18.4.0 的干净副本，`eval/check_com
 
 改善小，两个公开集的区间都没有排除零。没有一句比原来少 5 个以上字词。ASCEND 的热词表含有从同一批参考中挑出的漏词，只能用于配置之间比较。录音上比较过多种配置，数字可能偏乐观。用户点名的三个漏词仍未认出；放大音量能认出其中一个，960 ms 分块的同系列模型能认出另一个，两者对其他句子有好有坏，待盲听。[FLEURS](https://huggingface.co/datasets/google/fleurs) 为 CC BY 4.0，[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) 为 CC BY-SA 4.0，只在本机使用，未放进仓库。
 
+Linux 隔离沙箱用公开词表跑 `cases.py speed`：30 次短句松键到候选 P50 75 ms、P95 76 ms，27 秒长句 P95 67 ms，话音刚落就松键 P95 203 ms。带此修正的 x86_64 APK 在 Android 15 无头模拟器通过 45 组检查，含 JNI 语音样本，未跑升级段。
+
 ## 桌面语音诊断日志（2026-12-22）
 
 隔离 Linux 沙箱内 `cases.py confirm` 22 项、`failure` 11 项通过。日志记下 8 次启动、模型加载、每句耗时和一次麦克风失败，权限 0600，只有事件名和数字。Fcitx5 日志记下核心被杀的退出状态。另用独立小程序确认崩溃只记源码位置，不记含文字的 panic 消息；`RIME_FLOW_LOG` 为空时不写文件。Windows 路径未实测。
