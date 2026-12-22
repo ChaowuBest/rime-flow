@@ -2,6 +2,7 @@
 use crate::bpe::Encoder;
 use crate::terms;
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -120,7 +121,7 @@ impl Words {
             .iter()
             .map(|src| std::fs::metadata(&src.path).and_then(|m| m.modified()).ok())
             .collect();
-        if changed != self.read_at {
+        if changed != self.read_at || self.list.is_empty() {
             let mut list = Vec::new();
             for (src, stamp) in self.sources.iter().zip(changed.iter().copied()) {
                 if stamp.is_none() {
@@ -138,6 +139,9 @@ impl Words {
                 );
                 list.append(&mut words);
             }
+            // The user's spelling of a word wins over the common one.
+            let own: HashSet<String> = list.iter().map(|w| w.to_lowercase()).collect();
+            list.extend(terms::common().filter(|w| !own.contains(&w.to_lowercase())));
             list.sort_unstable();
             list.dedup();
             self.list = list;

@@ -9,6 +9,16 @@ use crate::bpe::is_han;
 const MAX_BYTES: usize = 1 << 20;
 const MAX_LINES: usize = 2000;
 
+/// Development and game words that every user gets, see the notes in the file.
+const COMMON: &str = include_str!("../../../data/voice_terms.txt");
+
+pub fn common() -> impl Iterator<Item = String> {
+    let lines = COMMON.lines().map(str::trim);
+    lines
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(String::from)
+}
+
 pub fn words(tsv: &[u8]) -> Vec<String> {
     let Ok(text) = std::str::from_utf8(tsv) else {
         return Vec::new();
@@ -126,6 +136,17 @@ mod tests {
         assert_eq!(hotword_text("C++").as_deref(), Some("C++"));
         assert_eq!(hotword_text("C#"), None);
         assert_eq!(hotword_text("path/to").as_deref(), Some("path to"));
+    }
+
+    #[test]
+    fn common_words_are_usable_and_unique() {
+        let all: Vec<String> = common().collect();
+        assert!(all.len() > 100);
+        let mut seen = std::collections::HashSet::new();
+        for word in &all {
+            assert!(usable(word), "{word}");
+            assert!(seen.insert(word.to_lowercase()), "{word} is listed twice");
+        }
     }
 
     #[test]
