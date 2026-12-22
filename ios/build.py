@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -358,7 +359,9 @@ def newest_iphone(listing):
         return [int(n) for n in runtime.split('iOS-')[1].split('-')]
 
     devices = json.loads(listing)['devices']
-    for runtime in sorted((r for r in devices if '.iOS-' in r), key=number, reverse=True):
+    # Some devices bring a runtime of their own, such as iOS-iPhone19-...; only plain versions compare.
+    plain = [r for r in devices if re.search(r'\.iOS-\d+(-\d+)*$', r)]
+    for runtime in sorted(plain, key=number, reverse=True):
         for device in devices[runtime]:
             if device['name'].startswith('iPhone'):
                 return device['udid']

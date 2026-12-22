@@ -130,6 +130,7 @@ class AppTest(unittest.TestCase):
         listing = {'devices': {
             f'{prefix}iOS-9-3': [{'name': 'iPhone 6', 'udid': 'old'}],
             f'{prefix}iOS-27-1': [{'name': 'iPad Air', 'udid': 'pad'}, {'name': 'iPhone 17', 'udid': 'new'}],
+            f'{prefix}iOS-iPhone19-27-2': [{'name': 'iPhone Duo', 'udid': 'own runtime'}],
             f'{prefix}watchOS-27-0': [{'name': 'Watch', 'udid': 'watch'}]}}
         self.assertEqual(build.newest_iphone(json.dumps(listing)), 'new')
         with self.assertRaises(SystemExit):
