@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/android-apk.yml'
+      - 'tools/check.sh'
+      - 'tests/test_android_apk.py'
       - 'android/fcitx5/**'
       - 'data/**'
       - 'lua/**'
@@ -17,7 +19,7 @@ on:
       - 'Cargo.*'
       - 'build.rs'
   pull_request:
-    paths: ['.github/workflows/android-apk.yml', 'android/fcitx5/**', 'lua/**', 'src/**', 'voice/android/**', 'voice/core/**', 'data/tech_names.txt', 'Cargo.*']
+    paths: ['.github/workflows/android-apk.yml', 'tools/check.sh', 'tests/test_android_apk.py', 'android/fcitx5/**', 'data/**', 'lua/**', 'src/**', 'tools/bootstrap.py', 'tools/build_*.py', 'voice/android/**', 'voice/core/**', 'Cargo.*', 'build.rs']
   workflow_call:
   workflow_dispatch:
 
@@ -29,7 +31,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android-arm64:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: x86_64
+            target: x86_64-linux-android
+    env:
+      BUILD_ABI: ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -50,11 +62,11 @@ jobs:
             ndk;28.0.13004108
             cmake;3.31.6
 
-      - run: sudo apt-get update && sudo apt-get install -y extra-cmake-modules gettext
+      - run: sudo apt-get update && sudo apt-get install -y extra-cmake-modules gettext acl
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
 
       - uses: actions/cache@v4
         with:
@@ -64,22 +76,57 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             .work/f5a-build/data
-            .work/f5a-build/librime/*/arm64-v8a
-          key: flow-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'android/fcitx5/source.lock', 'android/fcitx5/flow.patch', 'android/fcitx5/build-librime.sh', 'android/fcitx5/librime/*.patch', 'tools/bootstrap.py') }}
+            .work/f5a-build/librime/*/${{ matrix.abi }}
+          key: flow-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('Cargo.lock', 'voice/android/Cargo.lock', 'android/fcitx5/source.lock', 'android/fcitx5/flow.patch', 'android/fcitx5/build-librime.sh', 'android/fcitx5/librime/*.patch', 'tools/bootstrap.py') }}
 
       - name: Build APK
         env:
-          SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
-          SIGN_KEY_PWD: ${{ secrets.KEY_STORE_PASSWORD }}
-          SIGN_KEY_ALIAS: ${{ secrets.ALIAS }}
+          SIGN_KEY_BASE64: ${{ matrix.abi == 'arm64-v8a' && github.event_name != 'pull_request' && secrets.SIGNING_KEY || '' }}
+          SIGN_KEY_PWD: ${{ matrix.abi == 'arm64-v8a' && github.event_name != 'pull_request' && secrets.KEY_STORE_PASSWORD || '' }}
+          SIGN_KEY_ALIAS: ${{ matrix.abi == 'arm64-v8a' && github.event_name != 'pull_request' && secrets.ALIAS || '' }}
           GRADLE_ARGS: --no-daemon
         run: |
-          if [[ -z $SIGN_KEY_BASE64 && $GITHUB_REF == refs/tags/* ]]; then
+          if [[ $BUILD_ABI == arm64-v8a && -z $SIGN_KEY_BASE64 && $GITHUB_REF == refs/tags/* ]]; then
             echo 'Release signing secrets are required for tagged builds.' >&2; exit 1
+          fi
+          if [[ -z $SIGN_KEY_BASE64 ]]; then
+            # The emulator and PR builds never need the release key.
+            export SIGN_KEY_FILE="$RUNNER_TEMP/ci.jks" SIGN_KEY_PWD=android SIGN_KEY_ALIAS=ci
+            keytool -genkeypair -keystore "$SIGN_KEY_FILE" -alias ci -keyalg RSA \
+              -storepass android -keypass android -dname CN=CI -validity 1
+          else
+            echo 'REQUIRE_OFFICIAL_SIGNER=1' >> "$GITHUB_ENV"
           fi
           android/fcitx5/build.sh
 
+      - name: Prepare disposable Android 15 emulator
+        if: matrix.abi == 'x86_64'
+        run: |
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+
+      - name: Verify signed package and exercise the native emulator build
+        timeout-minutes: 10
+        run: |
+          apk="rime-flow-android-${BUILD_ABI%%-*}.apk"
+          (cd .work/android-out && sha256sum -c "$apk.sha256")
+          tools/check.sh android ".work/android-out/$apk" "$BUILD_ABI"
+
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: android-test-evidence-${{ matrix.abi }}
+          include-hidden-files: true
+          path: |
+            .work/android-check/*/*.log
+            .work/android-check/*/*.png
+            .work/android-check/*/*.txt
+            .work/android-check/*/apk.sha256
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'arm64-v8a'
         with:
           name: rime-flow-android-arm64
           path: .work/android-out/rime-flow-android-arm64.apk*

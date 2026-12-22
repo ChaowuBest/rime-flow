@@ -998,7 +998,7 @@ index c331341..90e293a 100644
      setOf(
          Behavior.Press(KeyAction.SymAction(KeySym(FcitxKeyMapping.FcitxKey_space))),
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
-index 9bfc478..e8ca9d2 100644
+index 9bfc478..c702593 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/KeyView.kt
 @@ -10,7 +10,6 @@ import android.content.res.ColorStateList
@@ -1009,7 +1009,39 @@ index 9bfc478..e8ca9d2 100644
  import android.graphics.drawable.ColorDrawable
  import android.graphics.drawable.Drawable
  import android.graphics.drawable.InsetDrawable
-@@ -285,13 +284,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -76,6 +75,13 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
+         vMargin = if (def.margin) dp(vMarginPref.getValue()) else 0
+     }
+ 
++    // Accent text assumes a colored keycap. Without it, use the same ink as the letters.
++    // Return still draws its own accent oval in onSizeChanged.
++    private val hasKeycap = (bordered && def.border != Border.Off) || def.border == Border.On
++    protected val foregroundVariant: Variant
++        get() = if (def.variant == Variant.Accent && !hasKeycap && def.viewId != R.id.button_return)
++            Variant.Normal else def.variant
++
+     private val cachedLocation = intArrayOf(0, 0)
+     private val cachedBounds = Rect()
+     private var boundsValid = false
+@@ -118,7 +124,7 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
+             id = def.viewId
+         }
+         // key border
+-        if ((bordered && def.border != Border.Off) || def.border == Border.On) {
++        if (hasKeycap) {
+             val bkgColor = when (def.variant) {
+                 Variant.Normal, Variant.AltForeground -> theme.keyBackgroundColor
+                 Variant.Alternative -> theme.altKeyBackgroundColor
+@@ -261,7 +267,7 @@ open class TextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Text)
+         // keep original typeface, apply textStyle only
+         setTypeface(typeface, def.textStyle)
+         setTextColor(
+-            when (def.variant) {
++            when (foregroundVariant) {
+                 Variant.Normal -> theme.keyTextColor
+                 Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                 Variant.Accent -> theme.accentKeyTextColor
+@@ -285,13 +291,12 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
          isClickable = false
          isFocusable = false
          // TODO hardcoded alt text size
@@ -1019,13 +1051,14 @@ index 9bfc478..e8ca9d2 100644
          text = def.altText
          textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
          setTextColor(
-             when (def.variant) {
+-            when (def.variant) {
 -                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
++            when (foregroundVariant) {
 +                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.candidateCommentColor
                  Variant.Accent -> theme.accentKeyTextColor
              }
          )
-@@ -324,6 +322,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -324,6 +329,26 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
          }
      }
  
@@ -1052,7 +1085,7 @@ index 9bfc478..e8ca9d2 100644
      private fun applyBottomAltTextPosition() {
          mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
              // reset
-@@ -362,6 +380,10 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+@@ -362,6 +387,10 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
                  Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
                  else -> applyBottomAltTextPosition()
              }
@@ -1063,6 +1096,24 @@ index 9bfc478..e8ca9d2 100644
              PunctuationPosition.TopRight -> applyTopRightAltTextPosition()
              PunctuationPosition.None -> applyNoAltTextPosition()
          }
+@@ -378,7 +407,7 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
+ @SuppressLint("ViewConstructor")
+ class ImageKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.Image) :
+     KeyView(ctx, theme, def) {
+-    val img = imageView { configure(theme, def.src, def.variant) }
++    val img = imageView { configure(theme, def.src, foregroundVariant) }
+ 
+     init {
+         appearanceView.apply {
+@@ -406,7 +435,7 @@ private fun ImageView.configure(theme: Theme, @DrawableRes src: Int, variant: Va
+ class ImageTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.ImageText) :
+     TextKeyView(ctx, theme, def) {
+     val img = imageView {
+-        configure(theme, def.src, def.variant)
++        configure(theme, def.src, foregroundVariant)
+     }
+ 
+     init {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt
 index adea1fc..e598875 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/SpaceLongPressBehavior.kt

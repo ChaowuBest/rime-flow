@@ -103,6 +103,24 @@ git -C .work/f5a-src add -N app/src/main/java app/src/main/res
 git -C .work/f5a-src diff --ignore-submodules --binary > android/fcitx5/flow.patch
 ```
 
+## 验证已构建的 APK
+
+[功能取舍与测试责任](features.md)列出设置、手势和工具栏的目标范围。常规 `tools/check.sh` 不需要手机或 SDK。只检查包内依赖时可运行 `python3 -B android/fcitx5/check_apk.py <apk> --abi arm64-v8a`。它检查输入引擎、语音运行库、词表、脚本、模型的完整性及原生库架构，不证明能在 Android 里输入。
+
+在有 KVM 的 Linux 上，用构建所用的 JDK、`ANDROID_HOME` 和 Android SDK 命令行工具验证**已签名**的 APK：
+
+```bash
+sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
+tools/check.sh android .work/android-out/rime-flow-android-arm64.apk arm64-v8a
+tools/check.sh android .work/android-out/rime-flow-android-x86_64.apk x86_64
+```
+
+x86_64 检查创建独立的无头模拟器，默认用 5582 端口（可设 `FLOW_EMULATOR_PORT`），不选用已连接的手机。测试用独立编辑器接收真实键盘输入，按控件文字、标识和实时边界操作。依次测试默认竖屏、从设置关闭边框、缩小后的横屏、横屏切深色、切换到系统键盘并覆盖安装后重新选中行云。每次验证混输候选与空格上屏、点选候选、中英切换、26 个字母、退格、上滑、数字、符号、黄脸、颜文字、最近使用和返回键盘。覆盖安装同一个包不代表已验证从旧版升级。模拟器离线，不测试下载和语音识别。
+
+Android Actions 并行检查同一提交的两个包。arm64 包核对签名、架构和资源后上传；原生 x86_64 包用于模拟器输入，不作为发布包。两项都通过才允许 Release。PR 和模拟器用临时签名，标签上的 arm64 包必须使用正式证书。截图、检查结果和包摘要保存在 `.work/android-check/`，Actions 单独保留 7 天，不附到 Release。
+
+截图检查“分词”“符”“123”“中”和退格键区域的明暗对比，低于 3:1 时拦截，防止按键能点但字或图标几乎消失。区域内最亮和最暗像素的比值只能筛出明显问题，不代表通过无障碍审计。自选背景、其他主题和高级设置仍需分别验收。
+
 ## 个人数据
 
 用户目录是 `/sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime`。同名文件优先于内置文件，

@@ -32,6 +32,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: packages
+          pattern: rime-flow-*
           merge-multiple: true
       - name: Verify the packages
         run: |
@@ -45,4 +46,5 @@ jobs:
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md" packages/*
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md" \
+            packages/rime-flow-android-arm64.apk{,.sha256} packages/rime-flow-windows-x64.zip{,.sha256}

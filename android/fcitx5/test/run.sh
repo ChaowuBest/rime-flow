@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Disposable Android 15 Google APIs AVD. Never install on a default or attached device.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+apk=$(realpath "${1:?expected a signed Rime Flow APK}")
+sdk=${ANDROID_HOME:?set ANDROID_HOME}
+bt=$sdk/build-tools/36.1.0
+platform=$sdk/platforms/android-36/android.jar
+export PATH="$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$sdk/emulator:$PATH"
+mkdir -p .work/android-check
+out=$(mktemp -d "$PWD/.work/android-check/run.XXXXXXXX")
+echo "Android check: $out"
+sha256sum "$apk" | tee "$out/apk.sha256"
+"$bt/apksigner" verify --print-certs "$apk" > "$out/signature.txt"
+if [[ ${REQUIRE_OFFICIAL_SIGNER:-0} == 1 ]]; then
+    # The update identity of the published app. A valid debug signature is not a release.
+    grep -Fxq 'Signer #1 certificate SHA-256 digest: e8bd5f2dc39d5fb5dabbae4ef48eb8f16d4e71a9357cdfe06b3cb0db30fc254f' "$out/signature.txt" ||
+        { echo 'Wrong release signing certificate' >&2; exit 1; }
+fi
+abi=${2:?expected arm64-v8a or x86_64}
+python3 -B "$here/../check_apk.py" "$apk" --abi "$abi"
+# Android's x86 native bridge crashes in the arm64 ONNX runtime at library load.
+if [[ $abi == arm64-v8a ]]; then
+    echo 'ARM package verified; UI runs separately on the native x86_64 build.'
+    exit 0
+fi
+
+# Build the isolated consumer using only SDK tools. The APK under test stays unchanged.
+work=$(mktemp -d "$out/temp.XXXXXXXX")
+export ANDROID_AVD_HOME=$work/avd
+name=flow-${work##*.}
+port=${FLOW_EMULATOR_PORT:-5582}
+serial=emulator-$port
+emu_pid=
+cleanup() {
+    if [[ -n $emu_pid ]]; then
+        kill "$emu_pid" 2>/dev/null || true
+        wait "$emu_pid" || true
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir -p "$ANDROID_AVD_HOME" "$work/classes"
+javac -encoding UTF-8 --release 11 -classpath "$platform" -d "$work/classes" "$here/KeyboardCheck.java"
+"$bt/d8" --lib "$platform" --min-api 30 --output "$work" "$work"/classes/net/rimeflow/check/*.class
+"$bt/aapt2" link -I "$platform" --manifest "$here/AndroidManifest.xml" -o "$work/editor.apk"
+jar uf "$work/editor.apk" -C "$work" classes.dex
+keytool -genkeypair -keystore "$work/editor.jks" -storepass android -keypass android -alias editor \
+    -keyalg RSA -validity 1 -dname CN=Editor >/dev/null
+"$bt/apksigner" sign --ks "$work/editor.jks" --ks-pass pass:android "$work/editor.apk"
+
+if adb devices | grep -q "^${serial}[[:space:]]"; then
+    echo "$serial is already in use" >&2; exit 1
+fi
+avdmanager create avd -n "$name" -k 'system-images;android-35;google_apis;x86_64' -d pixel_6 <<<no > "$out/avd.log"
+emulator -avd "$name" -port "$port" -no-window -no-audio -no-snapshot -no-boot-anim \
+    -gpu swiftshader_indirect -no-metrics > "$out/emulator.log" 2>&1 &
+emu_pid=$!
+device() { adb -s "$serial" "$@"; }
+timeout 180 adb -s "$serial" wait-for-device
+[[ $(device emu avd name | head -1 | tr -d '\r') == "$name" ]] || { echo 'Unexpected emulator' >&2; exit 1; }
+timeout 180 adb -s "$serial" shell 'until getprop sys.boot_completed | grep -q ^1; do sleep 1; done'
+device shell input keyevent KEYCODE_WAKEUP
+device shell wm dismiss-keyguard
+device shell cmd connectivity airplane-mode enable
+device shell svc wifi disable
+device shell svc data disable
+# Wait for the framework to actually detach its default network before installing the IME.
+timeout 30 adb -s "$serial" shell 'until dumpsys connectivity | grep "Active default network: none" >/dev/null; do sleep 1; done'
+device shell settings put secure show_ime_with_hard_keyboard 1
+device shell settings put global animator_duration_scale 0
+device shell settings put global transition_animation_scale 0
+device shell settings put global window_animation_scale 0
+device install "$apk"
+device install "$work/editor.apk"
+ime=io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.input.FcitxInputMethodService
+original=$(device shell settings get secure default_input_method)
+device shell ime enable "$ime"
+device shell ime set "$ime"
+[[ $(device shell settings get secure default_input_method) == "$ime" ]]
+# The service and key views are available during first-run dictionary deployment.
+# librime writes this marker only after building the workspace (WorkspaceUpdate::Run).
+device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
+user_config=/sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/data/rime/user.yaml
+if ! timeout 120 adb -s "$serial" shell "until grep -q last_build_time $user_config 2>/dev/null; do sleep 1; done"; then
+    device logcat -d -b crash > "$out/crash.log"
+    echo 'Rime did not finish deploying the bundled workspace' >&2
+    exit 1
+fi
+
+exercise() {
+    local mode=$1
+    device shell wm size | tee "$out/$mode-size.txt"
+    local screenshot=/sdcard/Android/data/net.rimeflow.check/files/keyboard.png
+    device shell rm -f "$screenshot"
+    if ! timeout 90 adb -s "$serial" shell am instrument -w -e mode "$mode" net.rimeflow.check/.KeyboardCheck | tee "$out/$mode.log" ||
+            ! grep -Fxq 'INSTRUMENTATION_RESULT: result=FLOW_OK' "$out/$mode.log" ||
+            ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$out/$mode.log"; then
+        if device shell test -s "$screenshot"; then device pull "$screenshot" "$out/$mode.png"; fi
+        device exec-out screencap -p > "$out/$mode-failure.png"
+        device logcat -d -b crash > "$out/crash.log"
+        device shell dumpsys input_method > "$out/ime.log"
+        device logcat -d -s ActivityManager AndroidRuntime InputMethodManagerService Fcitx > "$out/system.log"
+        return 1
+    fi
+    device pull "$screenshot" "$out/$mode.png"
+}
+exercise portrait
+device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
+exercise border-off
+read -r width height < <(device shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
+device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
+exercise landscape
+device shell cmd uimode night yes
+exercise landscape-dark
+device shell cmd uimode night no
+# Changing the setting alone does not detach the service until an editor takes focus.
+device shell wm size reset
+device shell ime set "$original"
+device shell am start -W -n "net.rimeflow.check/.KeyboardCheck\\\$Editor"
+timeout 30 adb -s "$serial" shell "until dumpsys input_method | grep -F 'mCurId=$original ' >/dev/null; do sleep 1; done"
+device install -r "$apk"
+# Reopen the app before the editor, just as on first install, so Fcitx can reconnect.
+device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
+device shell input keyevent KEYCODE_HOME
+device shell ime set "$ime"
+[[ $(device shell settings get secure default_input_method) == "$ime" ]]
+exercise reinstalled
+sha256sum -c "$out/apk.sha256"
