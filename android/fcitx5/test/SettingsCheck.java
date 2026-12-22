@@ -32,6 +32,7 @@ final class SettingsCheck {
                 check.summary(24, 49);
                 check.home();
                 check.switches();
+                check.voiceLog();
                 break;
             default: throw new AssertionError(mode);
         }
@@ -119,6 +120,23 @@ final class SettingsCheck {
             click("Advanced");
             verifySwitches(enabled, enabled);
         }
+        home();
+    }
+
+    /** The log opens and names the build. No speech has been used yet, so nothing else is known. */
+    private void voiceLog() throws Exception {
+        AccessibilityNodeInfo more = await("overflow menu", node -> node.isClickable()
+                && node.getContentDescription() != null
+                && "More options".contentEquals(node.getContentDescription()));
+        if (!more.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new AssertionError("Cannot open menu");
+        ui.waitForIdle(250, 5000);
+        click("About");
+        click("Voice diagnostic log");
+        await("log header", node -> node.getText() != null
+                && node.getText().toString().startsWith("version=")
+                && node.getText().toString().contains(" sdk=" + android.os.Build.VERSION.SDK_INT + " "));
+        click("Cancel");
+        text("Project page"); // the dialog has gone, or it would take the next Back
         home();
     }
 

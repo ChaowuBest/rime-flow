@@ -7,10 +7,13 @@ use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use rime_flow_voice::{clean, names, Asr, Options, Session as CoreSession};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
 static ASR: OnceLock<Asr> = OnceLock::new();
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+/// For the local diagnostic log: see [`clean::shrunk`].
+static SHRUNK: AtomicBool = AtomicBool::new(false);
 
 struct Session {
     core: CoreSession<'static>,
@@ -154,6 +157,7 @@ pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_fin
         return std::ptr::null_mut();
     };
     let recognized = session.core.finish().unwrap_or_default();
+    SHRUNK.store(clean::shrunk(&session.partial, &recognized), Relaxed);
     let text = names::write(
         &clean::candidate(&recognized),
         &ASR.get().map(|a| a.terms()).unwrap_or_default(),
@@ -170,4 +174,12 @@ pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_can
     _id: jlong,
 ) {
     *SESSION.lock().unwrap() = None;
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_lastShrunk(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    SHRUNK.load(Relaxed).into()
 }

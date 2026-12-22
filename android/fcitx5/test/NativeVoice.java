@@ -16,6 +16,7 @@ public final class NativeVoice {
     private static native boolean afterRelease(long id, short[] samples);
     private static native String finish(long id);
     private static native void cancel(long id);
+    private static native boolean lastShrunk();
 
     public static void main(String[] args) throws Exception {
         System.load(args[0] + "/libonnxruntime.so");
@@ -36,6 +37,10 @@ public final class NativeVoice {
         verify(read(args[4]), null);
     }
 
+    private static long letters(String text) {
+        return text == null ? 0 : text.codePoints().filter(Character::isLetterOrDigit).count();
+    }
+
     private static ShortBuffer read(String path) throws Exception {
         return ByteBuffer.wrap(Files.readAllBytes(Paths.get(path)))
                 .order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
@@ -45,10 +50,12 @@ public final class NativeVoice {
         short[] frame = new short[320];
         for (int early : new int[]{0, 300}) {
             pcm.rewind();
+            String preview = "";
             if (!start(2)) throw new AssertionError("Cannot start after cancellation");
             while (pcm.remaining() >= frame.length + 16 * early) {
                 pcm.get(frame);
-                accept(2, frame);
+                String text = accept(2, frame);
+                if (text != null) preview = text;
             }
             if (!release(2)) throw new AssertionError("Release failed");
             boolean done = false;
@@ -60,6 +67,9 @@ public final class NativeVoice {
             }
             if (!done) throw new AssertionError("Tail did not finish");
             String result = finish(2);
+            // Cleaning removes no words from these fixtures, so the flag can be checked from here.
+            boolean lost = letters(result) < letters(preview);
+            if (lastShrunk() != lost) throw new AssertionError("Wrong shrunk flag: " + preview + " -> " + result);
             String words = result == null ? "" : result.toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
             if (expected == null) {
                 if (!words.startsWith("helloworldthisis")) throw new AssertionError("Lost reference prefix: " + result);
@@ -69,7 +79,7 @@ public final class NativeVoice {
             if (!expected.equals(words) || result.indexOf(30) >= 0 || finish(2) != null) {
                 throw new AssertionError("Unexpected single transcript at -" + early + "ms: " + result);
             }
-            System.out.println("JNI -" + early + "ms: " + result);
+            System.out.println("JNI -" + early + "ms: " + result + (lost ? " [shrunk]" : ""));
         }
     }
 }

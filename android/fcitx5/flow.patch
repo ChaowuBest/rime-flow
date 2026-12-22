@@ -3463,10 +3463,10 @@ index 0000000..dd2c147
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt
 new file mode 100644
-index 0000000..feb420b
+index 0000000..ddc7219
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/NativeVoice.kt
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,34 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -3497,13 +3497,16 @@ index 0000000..feb420b
 +    external fun finish(id: Long): String?
 +
 +    external fun cancel(id: Long)
++
++    /** Whether the last [finish] returned less than the preview had shown. */
++    external fun lastShrunk(): Boolean
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
 new file mode 100644
-index 0000000..b0da079
+index 0000000..c6c9868
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
-@@ -0,0 +1,465 @@
+@@ -0,0 +1,498 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -3567,7 +3570,13 @@ index 0000000..b0da079
 +    val bar: View get() = status
 +
 +    private class Session(val hold: Boolean) {
++        @Volatile var releasedAt = 0L
 +        @Volatile var released = false
++            set(value) {
++                if (value && !field) releasedAt = SystemClock.elapsedRealtime()
++                field = value
++            }
++        @Volatile var frames = 0
 +        var listening = false
 +        var job: Job? = null
 +    }
@@ -3579,6 +3588,7 @@ index 0000000..b0da079
 +        val audio = Dispatchers.IO.limitedParallelism(1)
 +        const val RATE = 16_000
 +        const val FRAME = RATE / 50
++        @Volatile var engineReady = false
 +    }
 +
 +    private var warming: Job? = null
@@ -3652,12 +3662,27 @@ index 0000000..b0da079
 +    private fun prepareEngine(): String? = try {
 +        val files = service.getExternalFilesDir(null)
 +        if (!VoiceModel.enabled || VoiceModel.state.value != VoiceModel.State.Ready) "语音模型还没有下载完"
-+        else NativeVoice.engineInit(
-+            VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 2.0f
-+        )?.let { "语音模型无法加载" }
++        else {
++            val begin = SystemClock.elapsedRealtime()
++            val failure = NativeVoice.engineInit(
++                VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 2.0f
++            )
++            if (failure != null) {
++                VoiceLog.note(service, VoiceLog.Event.ModelFailed)
++            } else if (!engineReady) {
++                engineReady = true
++                VoiceLog.note(
++                    service, VoiceLog.Event.Ready,
++                    VoiceLog.Field.LoadMs to SystemClock.elapsedRealtime() - begin
++                )
++            }
++            failure?.let { "语音模型无法加载" }
++        }
 +    } catch (e: LinkageError) {
++        VoiceLog.note(service, VoiceLog.Event.LibraryFailed)
 +        "语音组件不可用"
 +    } catch (e: Exception) {
++        VoiceLog.note(service, VoiceLog.Event.ModelFailed)
 +        "无法加载语音模型"
 +    }
 +
@@ -3724,10 +3749,19 @@ index 0000000..b0da079
 +                    }
 +                    ensureActive()
 +                    check(NativeVoice.start(1L))
++                    VoiceLog.note(service, VoiceLog.Event.Start)
 +                    try {
 +                        record(session)
 +                        ensureActive()
-+                        NativeVoice.finish(1L).orEmpty()
++                        val text = NativeVoice.finish(1L).orEmpty()
++                        VoiceLog.note(
++                            service, VoiceLog.Event.Final,
++                            VoiceLog.Field.AudioMs to session.frames * 20L,
++                            VoiceLog.Field.WaitMs to SystemClock.elapsedRealtime() - session.releasedAt,
++                            VoiceLog.Field.Empty to if (text.isBlank()) 1L else 0L,
++                            VoiceLog.Field.Shrunk to if (NativeVoice.lastShrunk()) 1L else 0L
++                        )
++                        text
 +                    } finally {
 +                        NativeVoice.cancel(1L)
 +                    }
@@ -3745,6 +3779,7 @@ index 0000000..b0da079
 +            } catch (e: CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
++                VoiceLog.note(service, VoiceLog.Event.RecordFailed)
 +                error = "录音失败，请检查麦克风"
 +            } finally {
 +                if (active === session) {
@@ -3787,6 +3822,7 @@ index 0000000..b0da079
 +                    check(count > 0)
 +                    filled += count
 +                }
++                session.frames++
 +                val releasedBefore = session.released
 +                val partial = if (!releasedBefore) NativeVoice.accept(1L, buffer) else null
 +                if (partial != null && !session.released) {
@@ -3969,12 +4005,94 @@ index 0000000..b0da079
 +        state.text = ""
 +    }
 +}
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceLog.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceLog.kt
+new file mode 100644
+index 0000000..241fa70
+--- /dev/null
++++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceLog.kt
+@@ -0,0 +1,76 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Rime Flow contributors
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++package org.fcitx.fcitx5.android.input.voice
++
++import android.app.ActivityManager
++import android.content.Context
++import android.os.Build
++import org.fcitx.fcitx5.android.utils.Const
++import java.io.File
++import java.io.IOException
++import java.util.concurrent.Executors
++
++/**
++ * A small local log that users can read and copy into a bug report. Nothing is ever sent.
++ *
++ * Only fixed names and numbers fit in, so recognized text, paths and system error messages
++ * cannot end up here. Kept out of backups, and at most two files of [MAX_BYTES].
++ */
++object VoiceLog {
++    enum class Event { Ready, LibraryFailed, ModelFailed, DownloadFailed, Start, Final, RecordFailed }
++    enum class Field { LoadMs, AudioMs, WaitMs, Empty, Shrunk }
++
++    private const val MAX_BYTES = 32 * 1024L
++    private val writer = Executors.newSingleThreadExecutor()
++
++    private fun file(context: Context) = File(context.noBackupFilesDir, "voice.log")
++    private fun older(context: Context) = File(context.noBackupFilesDir, "voice.log.1")
++
++    fun note(context: Context, event: Event, vararg numbers: Pair<Field, Long>) {
++        val line = buildString {
++            append(System.currentTimeMillis() / 1000).append(' ').append(event.name)
++            numbers.forEach { (field, value) -> append(' ').append(field.name).append('=').append(value) }
++            append('\n')
++        }
++        val app = context.applicationContext
++        writer.execute {
++            try {
++                val file = file(app)
++                if (file.length() >= MAX_BYTES) file.renameTo(older(app))
++                file.appendText(line)
++            } catch (_: IOException) {
++                // speech goes on without a log
++            }
++        }
++    }
++
++    /** Waits for pending lines. */
++    fun read(context: Context): String = writer.submit<String> {
++        buildString {
++            append("version=").append(Const.versionName)
++            append(" sdk=").append(Build.VERSION.SDK_INT)
++            append(" abi=").append(Build.SUPPORTED_ABIS.firstOrNull())
++            append(" device=").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++                // Why earlier processes ended. The descriptions are left out: they may hold anything.
++                context.getSystemService(ActivityManager::class.java)
++                    .getHistoricalProcessExitReasons(null, 0, 8)
++                    .asReversed()
++                    .forEach { append(it.timestamp / 1000).append(" Exit reason=").append(it.reason)
++                        .append(" status=").append(it.status).append('\n') }
++            }
++            for (file in listOf(older(context), file(context))) {
++                try {
++                    if (file.exists()) append(file.readText())
++                } catch (_: IOException) {
++                }
++            }
++        }
++    }.get()
++
++    fun clear(context: Context) {
++        writer.submit { file(context).delete(); older(context).delete() }.get()
++    }
++}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
 new file mode 100644
-index 0000000..9794d2a
+index 0000000..536b98a
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
-@@ -0,0 +1,383 @@
+@@ -0,0 +1,384 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -4151,6 +4269,7 @@ index 0000000..9794d2a
 +    private fun fail(context: Context, message: String) {
 +        val wasRunning = _state.value is State.Downloading
 +        failedAt = SystemClock.elapsedRealtime()
++        VoiceLog.note(context, VoiceLog.Event.DownloadFailed)
 +        _state.value = State.Failed(message)
 +        if (wasRunning) notify(context, message, null)
 +    }
@@ -4432,15 +4551,18 @@ index 0000000..fcd7e1c
 +    }
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
-index 67e56b0..7592205 100644
+index 67e56b0..03810d6 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt
-@@ -21,6 +21,12 @@ class AboutFragment : PaddingPreferenceFragment() {
+@@ -21,6 +21,15 @@ class AboutFragment : PaddingPreferenceFragment() {
  
      override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
          preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
 +            addPreference(R.string.flow_about, R.string.flow_about_summary) {
 +                showFlowNotice(requireActivity())
++            }
++            addPreference(R.string.flow_voice_log, R.string.flow_voice_log_summary) {
++                showVoiceLog(requireActivity())
 +            }
 +            addPreference(R.string.flow_project_page, Const.flowRepo) {
 +                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
@@ -4448,7 +4570,7 @@ index 67e56b0..7592205 100644
              addPreference(R.string.privacy_policy) {
                  startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
              }
-@@ -30,7 +36,7 @@ class AboutFragment : PaddingPreferenceFragment() {
+@@ -30,7 +39,7 @@ class AboutFragment : PaddingPreferenceFragment() {
              ) {
                  navigateWithAnim(SettingsRoute.License)
              }
@@ -4527,10 +4649,10 @@ index 3f9716a..2e57b02 100644
  
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
 new file mode 100644
-index 0000000..41e8fc1
+index 0000000..aeb374d
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/FlowNotice.kt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,43 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -4538,10 +4660,13 @@ index 0000000..41e8fc1
 +package org.fcitx.fcitx5.android.ui.main
 +
 +import android.app.Activity
++import android.content.ClipData
++import android.content.ClipboardManager
 +import android.content.Intent
 +import android.net.Uri
 +import androidx.appcompat.app.AlertDialog
 +import org.fcitx.fcitx5.android.R
++import org.fcitx.fcitx5.android.input.voice.VoiceLog
 +import org.fcitx.fcitx5.android.utils.Const
 +
 +/** Says what this app is derived from, what it sends, and where its source is. */
@@ -4554,6 +4679,21 @@ index 0000000..41e8fc1
 +            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.flowRepo)))
 +        }
 +        .setOnDismissListener { if (!activity.isChangingConfigurations) onClosed() }
++        .show()
++}
++
++/** The user reads the log first, then decides whether to copy it into a report. */
++fun showVoiceLog(activity: Activity) {
++    val text = VoiceLog.read(activity)
++    AlertDialog.Builder(activity)
++        .setTitle(R.string.flow_voice_log)
++        .setMessage(text)
++        .setPositiveButton(android.R.string.copy) { _, _ ->
++            activity.getSystemService(ClipboardManager::class.java)
++                .setPrimaryClip(ClipData.newPlainText("voice.log", text))
++        }
++        .setNeutralButton(R.string.flow_voice_log_clear) { _, _ -> VoiceLog.clear(activity) }
++        .setNegativeButton(android.R.string.cancel, null)
 +        .show()
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
@@ -5628,7 +5768,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..7c17f43 100644
+index 40ef2c9..4c0dbef 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -5665,7 +5805,7 @@ index 40ef2c9..7c17f43 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
-@@ -321,4 +324,17 @@
+@@ -321,4 +324,20 @@
      <string name="keyboard_height_percent_base">键盘高度百分比</string>
      <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
      <string name="real_size">真实尺寸 (Display.getRealSize)</string>
@@ -5675,6 +5815,9 @@ index 40ef2c9..7c17f43 100644
 +    <string name="switch_keyboard_add_manually">请下拉控制中心，点编辑，把“切换输入法”拖进去</string>
 +    <string name="flow_about">关于行云输入法</string>
 +    <string name="flow_about_summary">基于 fcitx5-android 二次开发，非官方版本，遵循 GPL-3.0 许可证</string>
++    <string name="flow_voice_log">语音诊断日志</string>
++    <string name="flow_voice_log_summary">只存在本机，记录时间和耗时，不含说话内容</string>
++    <string name="flow_voice_log_clear">清空</string>
 +    <string name="flow_project_page">项目主页</string>
 +    <string name="flow_notice">行云输入法基于开源项目 fcitx5-android（小企鹅输入法安卓版）二次开发，不是其官方版本，遇到问题请不要反馈给原项目。\n\n感谢 fcitx5-android、Rime、万象拼音、sherpa-onnx、X-ASR 和所有开源贡献者。\n\n打字和语音识别都在手机上完成，输入内容不会上传。联网只用于下载语音模型（169 MB，移动网络下会先询问）。\n\n本应用遵循 GPL-3.0 许可证，源码、修改说明和反馈入口都在项目主页：\nhttps://github.com/Yongzhaooo/rime-flow</string>
 +    <string name="flow_option_ascii_punct">标点</string>
@@ -5684,7 +5827,7 @@ index 40ef2c9..7c17f43 100644
 +    <string name="flow_option_off">关</string>
  </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..3da4ee7 100644
+index fa9bc4e..0250d0e 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -5721,7 +5864,7 @@ index fa9bc4e..3da4ee7 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
-@@ -316,4 +319,17 @@
+@@ -316,4 +319,20 @@
      <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
      <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
      <string name="preferred_voice_input">首選語音輸入</string>
@@ -5731,6 +5874,9 @@ index fa9bc4e..3da4ee7 100644
 +    <string name="switch_keyboard_add_manually">請下拉控制中心，點編輯，把「切換輸入法」拖進去</string>
 +    <string name="flow_about">關於行雲輸入法</string>
 +    <string name="flow_about_summary">基於 fcitx5-android 二次開發，非官方版本，遵循 GPL-3.0 授權</string>
++    <string name="flow_voice_log">語音診斷日誌</string>
++    <string name="flow_voice_log_summary">只存在本機，記錄時間與耗時，不含說話內容</string>
++    <string name="flow_voice_log_clear">清空</string>
 +    <string name="flow_project_page">專案首頁</string>
 +    <string name="flow_notice">行雲輸入法基於開源專案 fcitx5-android（小企鵝輸入法安卓版）二次開發，不是其官方版本，遇到問題請不要回報給原專案。\n\n感謝 fcitx5-android、Rime、萬象拼音、sherpa-onnx、X-ASR 和所有開源貢獻者。\n\n打字和語音辨識都在手機上完成，輸入內容不會上傳。連網只用於下載語音模型（169 MB，行動網路下會先詢問）。\n\n本應用遵循 GPL-3.0 授權，原始碼、修改說明和回報入口都在專案首頁：\nhttps://github.com/Yongzhaooo/rime-flow</string>
 +    <string name="flow_option_ascii_punct">標點</string>
@@ -5752,7 +5898,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..e4b7aca 100644
+index fe1fd3a..23b9c41 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -5789,7 +5935,7 @@ index fe1fd3a..e4b7aca 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
-@@ -321,4 +324,17 @@
+@@ -321,4 +324,20 @@
      <string name="keyboard_height_percent_base">Keyboard height percent base</string>
      <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
      <string name="real_size">Real size (Display.getRealSize)</string>
@@ -5799,6 +5945,9 @@ index fe1fd3a..e4b7aca 100644
 +    <string name="switch_keyboard_add_manually">Pull down quick settings, tap edit, and drag “Switch keyboard” in</string>
 +    <string name="flow_about">About Rime Flow</string>
 +    <string name="flow_about_summary">A modified, unofficial build of fcitx5-android, licensed under GPL-3.0</string>
++    <string name="flow_voice_log">Voice diagnostic log</string>
++    <string name="flow_voice_log_summary">Stays on this device. Contains times and durations, never what you said</string>
++    <string name="flow_voice_log_clear">Clear</string>
 +    <string name="flow_project_page">Project page</string>
 +    <string name="flow_notice">Rime Flow (行云输入法) is a modified version of the open source project fcitx5-android. It is not an official build, so please do not report its problems there.\n\nThanks to fcitx5-android, Rime, Wanxiang, sherpa-onnx, X-ASR and every open source contributor.\n\nTyping and speech recognition run on this device and your input is never uploaded. The network is used only to download the speech model (169 MB; you are asked first on mobile data).\n\nLicensed under GPL-3.0. Source code, the list of changes and feedback:\nhttps://github.com/Yongzhaooo/rime-flow</string>
 +    <string name="flow_option_ascii_punct">Punctuation</string>

@@ -151,6 +151,13 @@ fn standalone_a(chars: &[char], start: usize, end: usize) -> bool {
     separated || (sentence_start && after.is_some_and(|c| !c.is_whitespace()))
 }
 
+/// Whether the raw result has fewer letters than the last preview: the final decoding step gave
+/// up words that had already been shown. Reported in the diagnostic logs as `shrunk`.
+pub fn shrunk(preview: &str, recognized: &str) -> bool {
+    let count = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
+    count(recognized) < count(preview)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +234,12 @@ mod tests {
     #[test]
     fn does_not_remove_repeated_content_words() {
         assert_eq!(text("这个这个真的好"), "这个这个真的好");
+    }
+
+    #[test]
+    fn notices_words_lost_after_the_preview() {
+        assert!(shrunk("Hello world, this is a", "Hello world, this is."));
+        assert!(!shrunk("Hello world", "Hello world, this is a test."));
+        assert!(!shrunk("你好，", "你好"));
     }
 }

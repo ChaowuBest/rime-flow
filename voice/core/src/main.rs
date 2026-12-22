@@ -115,7 +115,6 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
             say("editable", session.id, if editable { "1" } else { "0" });
         }
         say("final", session.id, &text);
-        let count = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
         let wait = session.flags.released_at.get().map(Instant::elapsed);
         diag::note(
             "final",
@@ -124,7 +123,7 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
                 ("wait_ms", wait.unwrap_or_default().as_millis() as u64),
                 ("empty", text.is_empty().into()),
                 // The last step dropped words the preview had already shown.
-                ("shrunk", (count(&recognized) < count(&shown)).into()),
+                ("shrunk", clean::shrunk(&shown, &recognized).into()),
             ],
         );
         // Not worth holding the sentence back for.
