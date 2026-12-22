@@ -5,13 +5,11 @@
 use jni::objects::{JClass, JShortArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
-use rime_flow_voice::{clean, names};
-use rime_flow_voice::{Asr, Lexicon, Options, Piece, Session as CoreSession};
+use rime_flow_voice::{clean, names, Asr, Options, Session as CoreSession};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 static ASR: OnceLock<Asr> = OnceLock::new();
-static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 struct Session {
@@ -48,21 +46,17 @@ pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_eng
             .map(|s| s.into_raw())
             .unwrap_or(std::ptr::null_mut());
     };
-    let rime = get_string(&mut env, &rime_dir).map(PathBuf::from);
     if ASR.get().is_some() {
         return std::ptr::null_mut();
     }
     let options = Options {
         threads: threads.max(1),
-        rime: rime.clone(),
+        rime: get_string(&mut env, &rime_dir).map(PathBuf::from),
         hotword_score,
     };
     match Asr::load(&PathBuf::from(&model), &options) {
         Ok(asr) => {
             let _ = ASR.set(asr);
-            if let Some(rime) = rime {
-                let _ = LEXICON.set(Lexicon::load(&rime));
-            }
             std::ptr::null_mut()
         }
         Err(error) => {
@@ -164,13 +158,7 @@ pub extern "system" fn Java_org_fcitx_fcitx5_android_input_voice_NativeVoice_fin
         &clean::candidate(&recognized),
         &ASR.get().map(|a| a.terms()).unwrap_or_default(),
     );
-    let pieces = match LEXICON.get() {
-        Some(lexicon) => lexicon.pieces(&text, &ASR.get().map(|a| a.terms()).unwrap_or_default()),
-        None => Vec::new(),
-    };
-    let encoded: Vec<String> = pieces.iter().map(Piece::to_field).collect();
-    let payload = format!("{text}\u{1e}{}", encoded.join("\u{1e}"));
-    env.new_string(payload)
+    env.new_string(text)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
 }

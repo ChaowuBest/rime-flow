@@ -47,6 +47,8 @@ public final class KeyboardCheck extends Instrumentation {
     private UiAutomation ui;
     private Editor editor;
     private String actual;
+    private int selectionStart, selectionEnd;
+    private static final String FLOW = "io.github.yongzhaooo.rimeflow";
     private String mode;
     private final List<String> passed = new ArrayList<>();
 
@@ -64,9 +66,19 @@ public final class KeyboardCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             ui.setServiceInfo(info);
+            if (mode.equals("voice-on") || mode.equals("voice-off")) {
+                boolean enable = mode.equals("voice-on");
+                voiceSwitch(!enable);
+                clickSetting("离线语音");
+                voiceSwitch(enable);
+                result.putString("result", "FLOW_OK");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if (mode.equals("border-off")) disableBorder();
             editor = (Editor) startActivitySync(new Intent(getTargetContext(), Editor.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            awaitEditorFocus();
             exercise();
             result.putString("checks", String.join(", ", passed));
             result.putString("result", "FLOW_OK");
@@ -81,44 +93,140 @@ public final class KeyboardCheck extends Instrumentation {
         }
     }
 
-    // Drive the actual preference screen on the clean, English-language AVD.
-    private void disableBorder() {
-        for (String label : new String[]{"OK", "I don't need it", "Theme", "Configure", "Enable key border"}) {
-            long deadline = SystemClock.uptimeMillis() + 10000;
-            boolean tapped = false;
-            while (!tapped && SystemClock.uptimeMillis() < deadline) {
-                AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-                if (root != null && "io.github.yongzhaooo.rimeflow".equals(String.valueOf(root.getPackageName()))) {
-                    for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
-                        if (!node.isVisibleToUser() || !label.equalsIgnoreCase(String.valueOf(node.getText()))) continue;
-                        while (node != null && !node.isClickable()) node = node.getParent();
-                        if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            tapped = true;
-                            break;
-                        }
-                    }
-                }
-                if (!tapped) SystemClock.sleep(80);
+    private AccessibilityNodeInfo visible(AccessibilityNodeInfo root, String... labels) {
+        for (String label : labels) {
+            for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(label)) {
+                if (node.isVisibleToUser() && (label.equalsIgnoreCase(String.valueOf(node.getText()))
+                        || label.equalsIgnoreCase(String.valueOf(node.getContentDescription())))) return node;
             }
-            if (!tapped) throw new AssertionError("Missing setting: " + label);
         }
-        // After the notification prompt is declined, the next resume offers a system tile.
-        // Leave Settings so it can't steal focus when the editor closes or the screen rotates.
-        ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME);
+        return null;
+    }
+
+    private void dismissTile(AccessibilityNodeInfo root) {
+        if (root == null || !"com.android.systemui".equals(String.valueOf(root.getPackageName()))) return;
+        if (visible(root, "Add tile", "添加磁贴", "添加图块", "添加快捷设置块", "添加功能块") == null) return;
+        AccessibilityNodeInfo decline = visible(root, "Do not add tile", "Don't add tile", "Don’t add tile",
+                "不添加磁贴", "不添加图块", "不添加快捷设置块", "不添加功能块",
+                "Don't add", "Don’t add", "不添加", "暂不添加", "Cancel", "取消");
+        if (decline != null) decline.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    }
+
+    private void awaitEditorFocus() {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        do {
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null && getTargetContext().getPackageName().equals(String.valueOf(root.getPackageName()))) return;
+            dismissTile(root);
+            SystemClock.sleep(80);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Editor did not regain focus");
+    }
+
+    private AccessibilityNodeInfo setting(String... labels) {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        do {
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null && FLOW.contentEquals(root.getPackageName())) {
+                AccessibilityNodeInfo node = visible(root, labels);
+                if (node != null) return node;
+            } else {
+                dismissTile(root);
+            }
+            SystemClock.sleep(80);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Missing setting: " + String.join(" / ", labels));
+    }
+
+    private void clickSetting(String... labels) {
+        AccessibilityNodeInfo node = setting(labels);
+        while (node != null && !node.isClickable()) node = node.getParent();
+        if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            throw new AssertionError("Cannot click " + labels[0]);
+        }
+    }
+
+    private AccessibilityNodeInfo checkable(AccessibilityNodeInfo node) {
+        if (node == null || node.isCheckable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = checkable(node.getChild(i));
+            if (child != null) return child;
+        }
+        return null;
+    }
+
+    private void voiceSwitch(boolean enabled) {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        do {
+            AccessibilityNodeInfo row = setting("离线语音");
+            while (row != null && !row.isClickable()) row = row.getParent();
+            AccessibilityNodeInfo toggle = checkable(row);
+            if (toggle != null && toggle.isVisibleToUser() && toggle.isChecked() == enabled) return;
+            SystemClock.sleep(80);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Expected offline voice enabled=" + enabled);
+    }
+
+    private void settingsPage(String[] page, String[][] items, String... forbidden) throws TimeoutException {
+        clickSetting(page);
+        for (String[] labels : items) setting(labels);
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root == null || visible(root, forbidden) != null) throw new AssertionError("Unexpected option in " + page[0]);
+        if (!ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)) {
+            throw new AssertionError("Cannot leave " + page[0]);
+        }
+        voiceSwitch(false);
+    }
+
+    private void disableBorder() throws TimeoutException {
+        clickSetting("OK", "确定");
+        setting("离线语音");
+        setting("启用");
+        clickSetting("暂不启用");
+        clickSetting("I don't need it", "我不需要");
+        voiceSwitch(false);
+        if (visible(ui.getRootInActiveWindow(), "Global Options", "全局选项", "Plugins", "插件") != null) {
+            throw new AssertionError("Unfiltered settings on home screen");
+        }
+        settingsPage(new String[]{"Virtual Keyboard", "虚拟键盘"}, new String[][]{
+                {"Haptic feedback on keypress", "按键时振动"}, {"Keyboard height", "键盘高度"}},
+                "Show voice input button", "显示语音输入按钮");
+        settingsPage(new String[]{"Advanced", "高级"}, new String[][]{
+                {"Popup on key press", "按键时弹出显示字符"},
+                {"Swipe on space key to move cursor", "划动空格键以移动光标"}},
+                "Ignore system cursor position", "忽略系统光标位置");
+        settingsPage(new String[]{"Clipboard", "剪贴板"}, new String[][]{
+                {"Clipboard listening", "记录剪贴板历史"}, {"Show clipboard suggestions", "显示剪贴板提示"}},
+                "Clipboard history limit", "剪贴板历史记录上限");
+        passed.add("offline voice declined and settings filtered");
+        clickSetting("Theme", "主题");
+        setting("New theme", "新增主题");
+        clickSetting("Configure", "配置");
+        setting("Enable key border", "启用按键边框");
+        if (visible(ui.getRootInActiveWindow(), "Enable stroke for key border", "启用按键边框描边") != null) {
+            throw new AssertionError("Unexpected border stroke option");
+        }
+        clickSetting("Enable key border", "启用按键边框");
+        ui.waitForIdle(250, 5000);
+        if (!ui.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)) {
+            throw new AssertionError("Home action rejected");
+        }
         long until = SystemClock.uptimeMillis() + 5000;
         do {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-            if (root != null && String.valueOf(root.getPackageName()).endsWith("launcher")) return;
+            if (root != null && !FLOW.contentEquals(root.getPackageName())
+                    && !"com.android.systemui".contentEquals(root.getPackageName())) return;
+            dismissTile(root);
             SystemClock.sleep(80);
         } while (SystemClock.uptimeMillis() < until);
-        throw new AssertionError("Home did not take focus after changing the theme");
+        throw new AssertionError("Settings did not release focus");
     }
 
     private AccessibilityNodeInfo keyboard() {
         for (AccessibilityWindowInfo window : ui.getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
             AccessibilityNodeInfo root = window.getRoot();
-            if (root != null && "io.github.yongzhaooo.rimeflow".contentEquals(root.getPackageName())) {
+            if (root != null && FLOW.contentEquals(root.getPackageName())) {
                 return root;
             }
         }
@@ -133,7 +241,7 @@ public final class KeyboardCheck extends Instrumentation {
             AccessibilityNodeInfo root = keyboard();
             if (root != null) {
                 List<AccessibilityNodeInfo> nodes = label.startsWith("#")
-                        ? root.findAccessibilityNodeInfosByViewId("io.github.yongzhaooo.rimeflow:id/" + label.substring(1))
+                        ? root.findAccessibilityNodeInfosByViewId(FLOW + ":id/" + label.substring(1))
                         : root.findAccessibilityNodeInfosByText(label);
                 for (AccessibilityNodeInfo node : nodes) {
                     if (!node.isVisibleToUser()) continue;
@@ -158,7 +266,10 @@ public final class KeyboardCheck extends Instrumentation {
     }
 
     private void tap(String label) {
-        Rect r = key(label);
+        tap(key(label));
+    }
+
+    private void tap(Rect r) {
         long start = SystemClock.uptimeMillis();
         event(start, MotionEvent.ACTION_DOWN, r.centerX(), r.centerY());
         event(start, MotionEvent.ACTION_UP, r.centerX(), r.centerY());
@@ -167,14 +278,19 @@ public final class KeyboardCheck extends Instrumentation {
     private void expect(String step, String text) {
         long deadline = SystemClock.uptimeMillis() + 5000;
         do {
-            runOnMainSync(() -> actual = editor.field.getText().toString());
-            if (text.equals(actual)) {
+            runOnMainSync(() -> {
+                actual = editor.field.getText().toString();
+                selectionStart = editor.field.getSelectionStart();
+                selectionEnd = editor.field.getSelectionEnd();
+            });
+            if (text.equals(actual) && selectionStart == text.length() && selectionEnd == text.length()) {
                 passed.add(step);
                 return;
             }
             SystemClock.sleep(50);
         } while (SystemClock.uptimeMillis() < deadline);
-        throw new AssertionError(step + ": expected <" + text + "> got <" + actual + ">");
+        throw new AssertionError(step + ": expected <" + text + "> got <" + actual
+                + "> selection=" + selectionStart + ".." + selectionEnd);
     }
 
     private void snapshot(String name) throws IOException {
@@ -227,18 +343,60 @@ public final class KeyboardCheck extends Instrumentation {
         return values[values.length / 2];
     }
 
-    private void selectRecent(String face) throws TimeoutException {
-        // Recently used rows precede the face category. Scroll its list to the start,
-        // then require the chosen face above the first normal row, not just anywhere.
-        String neighbor = new String(Character.toChars(0x1f603));
-        key(neighbor);
-        AccessibilityNodeInfo list = keyboard().findAccessibilityNodeInfosByText(neighbor).get(0);
-        while (list != null && !list.isScrollable()) list = list.getParent();
-        if (list == null) throw new AssertionError("No scrollable face list");
-        list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
+    private void letters() throws TimeoutException {
+        tap("ABC");
+        key("分词");
         ui.waitForIdle(250, 5000);
-        if (key(face).centerY() >= key(neighbor).centerY()) throw new AssertionError("Face missing from recents");
-        tap(face);
+        key("分词");
+    }
+
+    private void openFaces(String neighbor) throws TimeoutException {
+        tap("Emoji");
+        key(neighbor);
+        ui.waitForIdle(250, 5000);
+        key(neighbor);
+    }
+
+    private Rect bounds(AccessibilityNodeInfo node) {
+        Rect rect = new Rect();
+        node.getBoundsInScreen(rect);
+        return rect;
+    }
+
+    private void selectFace(String face, String neighbor, boolean recent) throws TimeoutException {
+        // Use the same tab a user taps. Smooth scrolling can consume the next touch even
+        // when accessibility already reports the final row coordinates on a tablet.
+        if (recent) {
+            tap("最近使用");
+            ui.waitForIdle(350, 5000);
+        }
+        Rect row = key(neighbor);
+        AccessibilityNodeInfo root = keyboard();
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(face)) {
+            if (!node.isVisibleToUser() || !face.equals(String.valueOf(node.getText()))) continue;
+            Rect box = bounds(node);
+            if (box.isEmpty() || box.height() < row.height()) continue;
+            // The same face may appear twice. Never let a tap on the ordinary row pass for recent.
+            if (recent ? box.bottom <= row.top : box.top <= row.centerY() && row.centerY() < box.bottom) {
+                tap(box);
+                return;
+            }
+        }
+        throw new AssertionError("Missing " + (recent ? "recent" : "ordinary") + " face row");
+    }
+
+    private void noEmoji(String pinyin, String word, int emoji, String prefix) throws TimeoutException {
+        for (char c : pinyin.toCharArray()) tap(String.valueOf(c));
+        key(word);
+        ui.waitForIdle(250, 5000);
+        AccessibilityNodeInfo root = keyboard();
+        if (root == null || visible(root, word) == null) throw new AssertionError("Missing candidate " + word);
+        String forbidden = new String(Character.toChars(emoji));
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(forbidden)) {
+            if (node.isVisibleToUser()) throw new AssertionError(word + " suggests " + forbidden);
+        }
+        tap(word);
+        expect(pinyin + " without emoji", prefix + word);
     }
 
     private void exercise() throws IOException, TimeoutException {
@@ -252,6 +410,22 @@ public final class KeyboardCheck extends Instrumentation {
         // Wait for the newly bound IME's initial window, subtype and layout changes.
         ui.waitForIdle(500, 10000);
         snapshot("keyboard");
+        if (mode.equals("portrait") || mode.equals("border-off") || mode.equals("disabled")) {
+            AccessibilityNodeInfo mic = visible(keyboard(), "Voice input", "语音输入");
+            if (mic == null) throw new AssertionError("Missing microphone");
+            tap(bounds(mic));
+            ui.waitForIdle(250, 5000);
+            awaitEditorFocus();
+            expect("disabled microphone leaves editor untouched", "");
+            Rect space = key("#button_space");
+            long down = SystemClock.uptimeMillis();
+            event(down, MotionEvent.ACTION_DOWN, space.centerX(), space.centerY());
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 100L);
+            event(down, MotionEvent.ACTION_UP, space.centerX(), space.centerY());
+            ui.waitForIdle(250, 5000);
+            awaitEditorFocus();
+            expect("disabled hold stays in editor", "");
+        }
         String mixed = "帮我 check 一下";
         for (char c : "BANGWOCHECKYIXIA".toCharArray()) tap(String.valueOf(c));
         key(mixed);
@@ -277,27 +451,27 @@ public final class KeyboardCheck extends Instrumentation {
         key("ABC");
         tap("5");
         expect("number pad", mixed + "15");
-        tap("ABC");
+        letters();
         tap("符");
         key("ABC");
         tap("@");
         String prefix = mixed + "15@";
         expect("symbol", prefix);
-        tap("ABC");
-        tap("Emoji");
+        letters();
         String face = new String(Character.toChars(0x1f600));
-        tap(face);
+        String neighbor = new String(Character.toChars(0x1f603));
+        openFaces(neighbor);
+        selectFace(face, neighbor, false);
         expect("face", prefix + face);
         tap(":-)");
         tap(":D");
         prefix += face + ":D";
         expect("emoticon", prefix);
-        tap("ABC");
-        tap("Emoji");
-        selectRecent(face);
+        letters();
+        openFaces(neighbor);
+        selectFace(face, neighbor, true);
         expect("recent", prefix + face);
-        tap("ABC");
-        key("分词");
+        letters();
         tap("#button_backspace");
         expect("back to typing", prefix);
         tap("N");
@@ -308,8 +482,11 @@ public final class KeyboardCheck extends Instrumentation {
         key("英");
         String alphabet = "abcdefghijklmnopqrstuvwxyz";
         for (char c : alphabet.toCharArray()) tap(String.valueOf(c));
-        expect("26 keys", prefix + "你" + alphabet);
+        prefix += "你" + alphabet;
+        expect("26 keys", prefix);
         tap("英");
         key("分词");
+        noEmoji("XIAOKU", "笑哭", 0x1f602, prefix);
+        noEmoji("DIANZAN", "点赞", 0x1f44d, prefix + "笑哭");
     }
 }

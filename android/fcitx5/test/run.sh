@@ -67,6 +67,10 @@ device shell svc wifi disable
 device shell svc data disable
 # Wait for the framework to actually detach its default network before installing the IME.
 timeout 30 adb -s "$serial" shell 'until dumpsys connectivity | grep "Active default network: none" >/dev/null; do sleep 1; done'
+# The positive control below uses an attached Wi-Fi network but refuses HTTP(S) locally.
+# No model or credentials are needed. Never apply this to an attached USB device.
+device shell settings put global http_proxy 127.0.0.1:9
+device logcat -c
 device shell settings put secure show_ime_with_hard_keyboard 1
 device shell settings put global animator_duration_scale 0
 device shell settings put global transition_animation_scale 0
@@ -103,11 +107,23 @@ exercise() {
         device logcat -d -s ActivityManager AndroidRuntime InputMethodManagerService Fcitx > "$out/system.log"
         return 1
     fi
-    device pull "$screenshot" "$out/$mode.png"
+    if [[ $mode != voice-* ]]; then device pull "$screenshot" "$out/$mode.png"; fi
+}
+voice_requests() {
+    device logcat -d -v raw -s FlowVoiceModel:I | sed -n -e '/^probe$/p' -e '/^fetch$/p' > "$out/$1.requests.log"
+}
+assert_no_voice() {
+    voice_requests "$1"
+    [[ ! -s $out/$1.requests.log ]] || { echo "Unexpected voice transfer: $1" >&2; exit 1; }
+    if ! device shell test ! -d /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model; then
+        echo "Voice model storage initialized without consent: $1" >&2; exit 1
+    fi
 }
 exercise portrait
+assert_no_voice undecided
 device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
 exercise border-off
+assert_no_voice declined
 read -r width height < <(device shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\)$/\1 \2/p')
 device shell wm size "$((height * 9 / 10))x$((width * 9 / 10))"
 exercise landscape
@@ -126,4 +142,25 @@ device shell input keyevent KEYCODE_HOME
 device shell ime set "$ime"
 [[ $(device shell settings get secure default_input_method) == "$ime" ]]
 exercise reinstalled
+assert_no_voice reinstalled
+# Keep cellular disabled so the default network cannot race Wi-Fi and select the metered path.
+device shell settings put global heads_up_notifications_enabled 0
+device shell svc wifi enable
+timeout 45 adb -s "$serial" shell 'until dumpsys connectivity | grep -E "Active default network: [0-9]+" >/dev/null; do sleep 1; done'
+device shell am start -W -n io.github.yongzhaooo.rimeflow/org.fcitx.fcitx5.android.ui.main.MainActivity
+assert_no_voice connected
+exercise voice-on
+device shell test -d /sdcard/Android/data/io.github.yongzhaooo.rimeflow/files/voice-model
+if ! timeout 10 adb -s "$serial" logcat -v raw -s FlowVoiceModel:I -m 1 -e '^probe$' > "$out/probe.log"; then
+    device exec-out screencap -p > "$out/voice-on-failure.png"
+    echo 'Missing positive voice probe' >&2; exit 1
+fi
+voice_requests enabled
+grep -Fxq probe "$out/enabled.requests.log"
+exercise voice-off
+voice_requests stopped
+device shell input keyevent KEYCODE_HOME
+exercise disabled
+voice_requests disabled
+cmp "$out/stopped.requests.log" "$out/disabled.requests.log"
 sha256sum -c "$out/apk.sha256"

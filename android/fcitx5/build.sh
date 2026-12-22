@@ -83,7 +83,10 @@ cp -r "$CACHE/data/wanxiang-src/." "$DATA/"
 # Nine-key schemas are not offered on this keyboard.
 rm -f "$DATA"/*_t9*.yaml "$DATA/custom_phrase.txt"
 cp "$CACHE"/words/{english.tsv,pinyin.tsv,sentence.model} "$ROOT/data/segment.params" "$DATA/mixed-input/"
-cp "$ROOT"/lua/mixed_{split,hooks,recent,rank,emoji,revise_menu}.lua "$DATA/lua/"
+# Keep the manual picker, not automatic emoji suggestions. Remove the named Wanxiang
+# filter from the bundled copy, so even an old saved `emoji` switch can't re-enable it.
+sed -i '/^[[:space:]]*- simplifier@emoji[[:space:]]/d' "$DATA/wanxiang.schema.yaml"
+cp "$ROOT"/lua/mixed_{split,hooks,recent,rank,revise_menu}.lua "$DATA/lua/"
 # named one by one: a missing file must stop the build, not fall back to Wanxiang's own copy
 cp "$ROOT/data/mixed_birds.dict.yaml" \
   "$HERE"/rime/{default.custom,wanxiang.custom,custom_phrase.dict}.yaml "$DATA/"

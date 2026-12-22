@@ -1,6 +1,6 @@
 # 行云语音
 
-[Android 行云键盘](../android/README.md)长按空格说话，松开整句直接上屏；也可以点麦克风，停顿后自动结束。手机端没有逐词确认步骤。
+[Android 行云键盘](../android/README.md)首次打开时可选择是否启用离线语音，也能稍后从设置开启。启用并下载模型后，长按空格说话，松开整句直接上屏；也可以点麦克风，停顿后自动结束。手机端没有逐词确认步骤。
 
 以下操作和延迟数据针对 **Linux Fcitx5 实验版**。按住右 Alt 说话，松开出候选，确认才上屏。功能和延迟测试在隔离环境完成，真实麦克风的效果还在试用。
 
@@ -81,7 +81,7 @@ python -B -X utf8 voice/windows/install.py install --toolchain stable-x86_64-pc-
 
 取舍顺序是速度、准确率、内存。短句从松键到候选的 P95 要在 100 ms 以内，现在是 81 ms。常驻内存约 460 MiB，400 到 500 MiB 都可以接受，不为省内存牺牲准确率。
 
-语音的独立开关还没做，计划见[路线图](../ROADMAP.md#r9-voice--桌面实验与-android-正式前端)。
+桌面语音的独立开关还没做，计划见[路线图](../ROADMAP.md#r9-voice--桌面实验与-android-正式前端)。
 
 ## 保存录音
 
@@ -115,7 +115,7 @@ let text = session.finish()?;
 - `core/`：共享的 Rust 识别库与桌面进程。库负责流式会话、词表、清洗和选词；进程负责录音与 stdin/stdout 协议。第一次使用时启动，之后常驻，连同万象词典约占 460 MiB 内存。协议见 `core/src/main.rs` 开头。
 - `fcitx5/`：按键、候选、确认、取消。
 - `windows/`：Windows 托盘前端，按键逻辑在 `src/session.rs`，与 `fcitx5/` 一一对应，可在任何系统上单元测试。
-- `android/`：Android JNI 桥。Trime 在输入法进程内录音，调用 `core/` 的识别、词表和清洗逻辑，不启动 Linux 语音进程。
+- `android/`：Android JNI 桥。行云键盘在输入法进程内录音，调用 `core/` 的识别、词表和清洗逻辑，只返回整句，不生成桌面端的逐词候选。
 - `tests/`：在独立的 Fcitx5、虚拟麦克风和会话总线里运行，不接触正在使用的输入法。
 
 ```bash

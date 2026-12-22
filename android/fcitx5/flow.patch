@@ -38,7 +38,7 @@ index 53f1eb8..66c507d 100644
      installPrebuiltAssets = true
  }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index fcc089b..8854f16 100644
+index fcc089b..a2d77f2 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -13,6 +13,14 @@
@@ -56,7 +56,45 @@ index fcc089b..8854f16 100644
  
      <!-- remove intent queries merged from library manifest (namely Android-Image-Cropper) -->
      <queries tools:node="removeAll" />
-@@ -121,6 +129,31 @@
+@@ -77,37 +85,6 @@
+             <intent-filter>
+                 <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+             </intent-filter>
+-            <intent-filter>
+-                <action android:name="android.intent.action.VIEW" />
+-
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <category android:name="android.intent.category.BROWSABLE" />
+-
+-                <data android:scheme="file" />
+-                <data android:scheme="content" />
+-                <data android:mimeType="*/*" />
+-                <data android:host="*" />
+-                <!--
+-                  there has to be so many segments:
+-                  https://stackoverflow.com/questions/3400072/pathpattern-to-match-file-extension/8599921#8599921
+-                -->
+-                <data android:pathPattern=".*\\.dict" />
+-                <data android:pathPattern=".*\\..*\\.dict" />
+-                <data android:pathPattern=".*\\..*\\..*\\.dict" />
+-                <data android:pathPattern=".*\\..*\\..*\\..*\\.dict" />
+-                <data android:pathPattern=".*\\.scel" />
+-                <data android:pathPattern=".*\\..*\\.scel" />
+-                <data android:pathPattern=".*\\..*\\..*\\.scel" />
+-                <data android:pathPattern=".*\\..*\\..*\\..*\\.scel" />
+-                <data android:pathPattern=".*\\.txt" />
+-                <data android:pathPattern=".*\\..*\\.txt" />
+-                <data android:pathPattern=".*\\..*\\..*\\.txt" />
+-                <data android:pathPattern=".*\\..*\\..*\\..*\\.txt" />
+-                <!-- pathSuffix works on API 31+ -->
+-                <data android:pathSuffix=".dict" />
+-                <data android:pathSuffix=".scel" />
+-                <data android:pathSuffix=".txt" />
+-            </intent-filter>
+         </activity>
+ 
+         <activity
+@@ -121,6 +98,31 @@
              android:theme="@style/Theme.DialogTheme"
              android:windowSoftInputMode="stateAlwaysVisible|adjustPan" />
  
@@ -114,21 +152,19 @@ index 96454f1..225ff2c 100644
  add_custom_target(copy-fcitx5-modules
          COMMAND ${CMAKE_COMMAND} -E copy_if_different
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
-index 3a2aa0b..e1583f2 100644
+index 3a2aa0b..da94d01 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/core/Fcitx.kt
-@@ -423,6 +423,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+@@ -423,6 +423,8 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
      private val dispatcher = FcitxDispatcher(object : FcitxDispatcher.FcitxController {
          override fun nativeStartup() {
              DataManager.sync()
 +            // the mixed-input plugin keeps its learning records here but cannot create directories
 +            context.getExternalFilesDir("data/rime/mixed-input")
-+            // created here because the app cannot read a directory that adb created
-+            context.getExternalFilesDir("voice-model")
              val locale = Locales.fcitxLocale
              val dataDir = DataManager.dataDir.absolutePath
              val plugins = DataManager.getLoadedPlugins()
-@@ -505,6 +509,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
+@@ -505,6 +507,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
              // this method runs in same thread with `startupFcitx`
              // block it will also block fcitx
              onFirstRun()
@@ -137,19 +173,21 @@ index 3a2aa0b..e1583f2 100644
          }
      }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-index bed1cbf..2b7f224 100644
+index bed1cbf..0d8ea22 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/AppPrefs.kt
-@@ -36,6 +36,8 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -36,6 +36,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val pid = int("pid", 0)
          val editorInfoInspector = bool("editor_info_inspector", false)
          val needNotifications = bool("need_notifications", true)
 +        val offerSwitchTile = bool("offer_switch_tile", true)
 +        val showFlowNotice = bool("show_flow_notice", true)
++        val offlineVoice = bool("offline_voice", false)
++        val hasVoiceChoice get() = this@AppPrefs.sharedPreferences.contains(offlineVoice.key)
      }
  
      inner class Advanced : ManagedPreferenceCategory(R.string.advanced, sharedPreferences) {
-@@ -54,7 +56,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -54,7 +58,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keyboardHeightPercentBase = enumList(
              R.string.keyboard_height_percent_base,
              "keyboard_height_percent_base",
@@ -158,7 +196,7 @@ index bed1cbf..2b7f224 100644
          )
      }
  
-@@ -63,7 +65,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -63,7 +67,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
              enumList(
                  R.string.button_haptic_feedback,
                  "haptic_on_keypress",
@@ -167,7 +205,7 @@ index bed1cbf..2b7f224 100644
              )
          val hapticOnKeyUp = switch(
              R.string.button_up_haptic_feedback,
-@@ -137,7 +139,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -137,7 +141,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val focusChangeResetKeyboard =
              switch(R.string.reset_keyboard_on_focus_change, "reset_keyboard_on_focus_change", true)
          val expandToolbarByDefault =
@@ -176,7 +214,7 @@ index bed1cbf..2b7f224 100644
          val inlineSuggestions = switch(R.string.inline_suggestions, "inline_suggestions", true)
          val toolbarNumRowOnPassword =
              switch(R.string.toolbar_num_row_on_password, "toolbar_num_row_on_password", true)
-@@ -145,7 +147,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -145,7 +149,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val keepLettersUppercase = switch(
              R.string.keep_keyboard_letters_uppercase,
              "keep_keyboard_letters_uppercase",
@@ -185,7 +223,7 @@ index bed1cbf..2b7f224 100644
          )
  
          val showVoiceInputButton =
-@@ -159,7 +161,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -159,7 +163,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val swipeSymbolDirection = enumList(
              R.string.swipe_symbol_behavior,
              "swipe_symbol_behavior",
@@ -194,7 +232,7 @@ index bed1cbf..2b7f224 100644
          )
          val longPressDelay = int(
              R.string.keyboard_long_press_delay,
-@@ -173,7 +175,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -173,7 +177,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
          val spaceKeyLongPressBehavior = enumList(
              R.string.space_long_press_behavior,
              "space_long_press_behavior",
@@ -203,7 +241,7 @@ index bed1cbf..2b7f224 100644
          )
          val spaceSwipeMoveCursor =
              switch(R.string.space_swipe_move_cursor, "space_swipe_move_cursor", true)
-@@ -193,7 +195,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -193,7 +197,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_height,
                  R.string.portrait,
                  "keyboard_height_percent",
@@ -212,7 +250,7 @@ index bed1cbf..2b7f224 100644
                  R.string.landscape,
                  "keyboard_height_percent_landscape",
                  49,
-@@ -213,7 +215,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+@@ -213,7 +217,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                  R.string.keyboard_side_padding,
                  R.string.portrait,
                  "keyboard_side_padding",
@@ -221,21 +259,144 @@ index bed1cbf..2b7f224 100644
                  R.string.landscape,
                  "keyboard_side_padding_landscape",
                  0,
+@@ -392,6 +396,16 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
+     val symbols = Symbols().register()
+     val advanced = Advanced().register()
+ 
++    init {
++        // These retired controls can hide the language key, replace the voice gesture or
++        // disagree with the printed key labels. Do not reset unrelated user preferences.
++        val retired = listOf(keyboard.showLangSwitchKey, keyboard.spaceKeyLongPressBehavior,
++            keyboard.swipeSymbolDirection, keyboard.showVoiceInputButton)
++        if (retired.any { sharedPreferences.contains(it.key) }) {
++            sharedPreferences.edit { retired.forEach { remove(it.key) } }
++        }
++    }
++
+     @Keep
+     private val onSharedPreferenceChangeListener =
+         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/ManagedPreferenceFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/ManagedPreferenceFragment.kt
+index 7d1de00..2dcea4e 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/ManagedPreferenceFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/prefs/ManagedPreferenceFragment.kt
+@@ -13,8 +13,10 @@ import androidx.preference.PreferenceScreen
+ import kotlinx.coroutines.launch
+ import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+ 
+-abstract class ManagedPreferenceFragment(private val preferenceProvider: ManagedPreferenceProvider) :
+-    PaddingPreferenceFragment() {
++abstract class ManagedPreferenceFragment(
++    private val preferenceProvider: ManagedPreferenceProvider,
++    private vararg val visibleKeys: String
++) : PaddingPreferenceFragment() {
+ 
+     private val evaluator = ManagedPreferenceVisibilityEvaluator(preferenceProvider) {
+         lifecycleScope.launch {
+@@ -31,7 +33,14 @@ abstract class ManagedPreferenceFragment(private val preferenceProvider: Managed
+         evaluator.evaluateVisibility()
+         preferenceScreen =
+             preferenceManager.createPreferenceScreen(preferenceManager.context).also { screen ->
+-                preferenceProvider.createUi(screen)
++                if (visibleKeys.isEmpty()) {
++                    preferenceProvider.createUi(screen)
++                } else {
++                    for (key in visibleKeys) {
++                        val option = preferenceProvider.managedPreferencesUi.single { it.key == key }
++                        screen.addPreference(option.createUi(screen.context).apply { isEnabled = option.isEnabled() })
++                    }
++                }
+                 onPreferenceUiCreated(screen)
+             }
+     }
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt
+index d7f2791..1f85ddc 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt
+@@ -12,11 +12,10 @@ import android.graphics.drawable.Drawable
+ import android.os.Parcelable
+ import kotlinx.parcelize.Parcelize
+ import kotlinx.serialization.Serializable
+-import org.fcitx.fcitx5.android.utils.DarkenColorFilter
++import org.fcitx.fcitx5.android.utils.keyboardBackgroundFilter
+ import org.fcitx.fcitx5.android.utils.RectSerializer
+ import org.fcitx.fcitx5.android.utils.alpha
+ import org.fcitx.fcitx5.android.utils.appContext
+-import java.io.File
+ 
+ @Serializable
+ sealed class Theme : Parcelable {
+@@ -99,18 +98,16 @@ sealed class Theme : Parcelable {
+             val cropRect: @Serializable(RectSerializer::class) Rect?,
+             val cropRotation: Int = 0
+         ) : Parcelable {
+-            fun toDrawable(): Drawable? {
+-                val cropped = File(croppedFilePath)
+-                if (!cropped.exists()) return null
+-                val bitmap = BitmapFactory.decodeStream(cropped.inputStream()) ?: return null
++            fun toDrawable(darkTheme: Boolean): Drawable? {
++                val bitmap = BitmapFactory.decodeFile(croppedFilePath) ?: return null
+                 return BitmapDrawable(appContext.resources, bitmap).apply {
+-                    colorFilter = DarkenColorFilter(100 - brightness)
++                    colorFilter = keyboardBackgroundFilter(brightness, darkTheme)
+                 }
+             }
+         }
+ 
+         override fun backgroundDrawable(keyBorder: Boolean): Drawable {
+-            return backgroundImage?.toDrawable() ?: super.backgroundDrawable(keyBorder)
++            return backgroundImage?.toDrawable(isDark) ?: ColorDrawable(backgroundColor)
+         }
+ 
+     }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
-index 93ba4d4..26d401a 100644
+index 93ba4d4..9771c95 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeManager.kt
-@@ -24,6 +24,8 @@ object ThemeManager {
+@@ -24,27 +24,18 @@ object ThemeManager {
      }
  
      val BuiltinThemes = listOf(
+-        ThemePreset.MaterialLight,
+-        ThemePreset.MaterialDark,
+-        ThemePreset.PixelLight,
+-        ThemePreset.PixelDark,
+-        ThemePreset.NordLight,
+-        ThemePreset.NordDark,
+-        ThemePreset.DeepBlue,
+-        ThemePreset.Monokai,
+-        ThemePreset.AMOLEDBlack,
 +        ThemePreset.FlowLight,
 +        ThemePreset.FlowDark,
-         ThemePreset.MaterialLight,
-         ThemePreset.MaterialDark,
-         ThemePreset.PixelLight,
+     )
+ 
+-    val DefaultTheme = ThemePreset.PixelDark
+-
+-    private var monetThemes = listOf(ThemeMonet.getLight(), ThemeMonet.getDark())
++    val DefaultTheme = ThemePreset.FlowLight
+ 
+     private val customThemes: MutableList<Theme.Custom> = ThemeFilesManager.listThemes()
+ 
+     fun getTheme(name: String) =
+         customThemes.find { it.name == name } ?: BuiltinThemes.find { it.name == name }
+ 
+-    fun getAllThemes() = customThemes + monetThemes + BuiltinThemes
++    fun getAllThemes() = customThemes + BuiltinThemes
+ 
+     fun refreshThemes() {
+         customThemes.clear()
+@@ -139,9 +130,6 @@ object ThemeManager {
+ 
+     fun onSystemPlatteChange(newConfig: Configuration) {
+         isDarkMode = newConfig.isDarkMode()
+-        monetThemes = listOf(ThemeMonet.getLight(), ThemeMonet.getDark())
+-        // `ManagedThemePreference` finds a theme with same name in `getAllThemes()`
+-        // thus `evaluateActiveTheme()` should be called after updating `monetThemes`
+         activeTheme = evaluateActiveTheme()
+     }
+ 
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
-index d3b4948..e3373cc 100644
+index d3b4948..7f5b7fc 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePrefs.kt
 @@ -9,7 +9,6 @@ import android.content.SharedPreferences
@@ -299,7 +460,7 @@ index d3b4948..e3373cc 100644
          enableUiOn = {
              followSystemDayNightTheme.getValue()
          })
-@@ -151,7 +151,7 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
+@@ -151,11 +151,20 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
      val darkModeTheme = themePreference(
          R.string.dark_mode_theme,
          "dark_mode_theme",
@@ -308,6 +469,19 @@ index d3b4948..e3373cc 100644
          enableUiOn = {
              followSystemDayNightTheme.getValue()
          })
+ 
++    init {
++        // Obsolete geometry overrides must not conceal keys after the controls disappear.
++        val retired = listOf(keyBorderStroke, keyHorizontalMargin, keyVerticalMargin,
++            keyHorizontalMarginLandscape, keyVerticalMarginLandscape, keyRadius, punctuationPosition)
++        if (retired.any { sharedPreferences.contains(it.key) }) {
++            sharedPreferences.edit { retired.forEach { remove(it.key) } }
++        }
++    }
++
+     val dayNightModePrefNames = setOf(
+         followSystemDayNightTheme.key,
+         lightModeTheme.key,
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt b/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt
 index 239e22c..5d26c3d 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemePreset.kt
@@ -773,12 +947,19 @@ index 84a2144..96ce064 100644
                      }
                  }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
-index 3847b97..beb00b3 100644
+index 3847b97..15dae2c 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/keyboard/CommonKeyActionListener.kt
-@@ -9,6 +9,10 @@ import androidx.core.content.ContextCompat
+@@ -7,8 +7,17 @@ package org.fcitx.fcitx5.android.input.keyboard
+ 
+ import androidx.core.content.ContextCompat
  import androidx.lifecycle.lifecycleScope
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.job
  import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
  import org.fcitx.fcitx5.android.core.FcitxAPI
 +import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 +import org.fcitx.fcitx5.android.core.KeyState
@@ -787,7 +968,7 @@ index 3847b97..beb00b3 100644
  import org.fcitx.fcitx5.android.daemon.launchOnReady
  import org.fcitx.fcitx5.android.data.prefs.AppPrefs
  import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
-@@ -17,7 +21,6 @@ import org.fcitx.fcitx5.android.input.dependency.context
+@@ -17,7 +26,6 @@ import org.fcitx.fcitx5.android.input.dependency.context
  import org.fcitx.fcitx5.android.input.dependency.fcitx
  import org.fcitx.fcitx5.android.input.dependency.inputMethodService
  import org.fcitx.fcitx5.android.input.dialog.AddMoreInputMethodsPrompt
@@ -795,7 +976,7 @@ index 3847b97..beb00b3 100644
  import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Reset
  import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Selection
  import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener.BackspaceSwipeState.Stopped
-@@ -29,12 +32,17 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.MoveSelectionAction
+@@ -29,12 +37,17 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction.MoveSelectionAction
  import org.fcitx.fcitx5.android.input.keyboard.KeyAction.PickerSwitchAction
  import org.fcitx.fcitx5.android.input.keyboard.KeyAction.QuickPhraseAction
  import org.fcitx.fcitx5.android.input.keyboard.KeyAction.ShowInputMethodPickerAction
@@ -813,7 +994,7 @@ index 3847b97..beb00b3 100644
  import org.mechdancer.dependency.Dependent
  import org.mechdancer.dependency.UniqueComponent
  import org.mechdancer.dependency.manager.ManagedHandler
-@@ -54,6 +62,7 @@ class CommonKeyActionListener :
+@@ -54,6 +67,7 @@ class CommonKeyActionListener :
      private val preeditState: PreeditEmptyStateComponent by manager.must()
      private val horizontalCandidate: HorizontalCandidateComponent by manager.must()
      private val windowManager: InputWindowManager by manager.must()
@@ -821,7 +1002,7 @@ index 3847b97..beb00b3 100644
  
      private var lastPickerType by AppPrefs.getInstance().internal.lastPickerType
  
-@@ -79,13 +88,8 @@ class CommonKeyActionListener :
+@@ -79,14 +93,25 @@ class CommonKeyActionListener :
          reset()
      }
  
@@ -829,15 +1010,30 @@ index 3847b97..beb00b3 100644
 -        fcitx.launchOnReady {
 -            service.lifecycleScope.launch {
 -                service.showDialog(InputMethodPickerDialog.build(it, service, context))
--            }
++    // Keep the originating voice session alive through both queues, including the final IME write.
++    internal suspend fun commitVoice(text: String, isCurrent: () -> Boolean) {
++        val session = currentCoroutineContext().job
++        val delivered = CompletableDeferred<Unit>()
++        service.postFcitxJob {
++            val valid = withContext(Dispatchers.Main.immediate) { session.isActive && isCurrent() }
++            if (!valid) return@postFcitxJob
++            commitAndReset()
++            withContext(Dispatchers.Main.immediate) {
++                if (session.isActive && isCurrent()) service.commitText(text)
+             }
 -        }
--    }
++        }.invokeOnCompletion { delivered.complete(Unit) }
++        // Joining this lazy job directly would start it ahead of earlier queued keys.
++        delivered.await()
+     }
+ 
 +    // Rime is the only engine here, so the choice is between keyboard apps
 +    private fun showInputMethodPicker() = InputMethodUtil.showPicker()
- 
++
      val listener by lazy {
          KeyActionListener { action, _ ->
-@@ -170,9 +174,20 @@ class CommonKeyActionListener :
+             when (action) {
+@@ -170,9 +195,20 @@ class CommonKeyActionListener :
                          windowManager.attachWindow(key)
                      }
                  }
@@ -1665,7 +1861,7 @@ index 2966da4..4fccd95 100644
              null
          } else {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
-index 957634b..1c4add5 100644
+index 957634b..48d86b0 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/picker/PickerTabsUi.kt
 @@ -6,6 +6,9 @@ package org.fcitx.fcitx5.android.input.picker
@@ -1700,7 +1896,7 @@ index 957634b..1c4add5 100644
  import splitties.views.gravityCenter
  import splitties.views.imageDrawable
  
-@@ -93,10 +91,28 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+@@ -93,27 +91,40 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
  
      private var onTabClick: (TabUi.(Int) -> Unit)? = null
  
@@ -1731,7 +1927,11 @@ index 957634b..1c4add5 100644
          selected = -1
          tabs = Array(categories.size) {
              val category = categories[it]
-@@ -107,13 +123,7 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+             TabUi().apply {
+                 position = it
++                if (category == PickerData.RecentlyUsedCategory) root.contentDescription = "最近使用"
+                 if (category.icon != 0) setIcon(category.icon)
+                 else setLabel(category.label)
                  setActive(false)
              }
          }
@@ -1746,7 +1946,7 @@ index 957634b..1c4add5 100644
      }
  
      fun activateTab(index: Int) {
-@@ -121,8 +131,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
+@@ -121,8 +132,13 @@ class PickerTabsUi(override val ctx: Context, val theme: Theme) : Ui {
          if (selected >= 0) {
              tabs[selected].setActive(false)
          }
@@ -1927,10 +2127,10 @@ index ac8fb7e..30aed19 100644
      //
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
 new file mode 100644
-index 0000000..1cc14db
+index 0000000..02da6f9
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/RimeOptions.kt
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,47 @@
 +/*
 + * SPDX-License-Identifier: GPL-3.0-or-later
 + * SPDX-FileCopyrightText: Copyright 2026 Rime Flow Contributors
@@ -1941,53 +2141,33 @@ index 0000000..1cc14db
 +import org.fcitx.fcitx5.android.R
 +import org.fcitx.fcitx5.android.core.Action
 +
-+/**
-+ * Plain names for the switches of the Wanxiang schema, which only bring their terse states
-+ * ("提示关 → 提示开"), and the choice of the few that are worth a place on the first screen.
-+ */
++/** Only expose switches whose effect we can explain on the keyboard. */
 +object RimeOptions {
 +
 +    private val titles = mapOf(
-+        "ascii_mode" to R.string.flow_option_ascii_mode,
-+        "ascii_punct" to R.string.flow_option_ascii_punct,
-+        "full_shape" to R.string.flow_option_full_shape,
-+        "emoji" to R.string.flow_option_emoji,
-+        "english_chinese" to R.string.flow_option_english_chinese,
-+        "user_predict_off" to R.string.flow_option_user_predict_off,
-+        "raw_input" to R.string.flow_option_raw_input,
 +        "s2s" to R.string.flow_option_s2s,
-+        "abbrev" to R.string.flow_option_abbrev,
-+        "comment_off" to R.string.flow_option_comment_off,
-+        "super_tips" to R.string.flow_option_super_tips,
-+        "charset_filter" to R.string.flow_option_charset_filter,
-+        "char_priority" to R.string.flow_option_char_priority,
-+        "english" to R.string.flow_option_english,
++        "ascii_punct" to R.string.flow_option_ascii_punct,
 +        "mixed_input_off" to R.string.flow_option_mixed_input_off,
 +    )
 +
-+    private val common = listOf("s2s", "ascii_punct", "mixed_input_off")
-+
 +    private val states = mapOf(
 +        "中标" to "中文", "英标" to "英文",
-+        "通繁" to "繁体", "港繁" to "香港繁体", "臺繁" to "台湾繁体",
-+        "大字集" to "显示", "小字集" to "隐藏",
-+        "词组先" to "词组优先", "单字先" to "单字优先",
-+        "原编码" to "不带声调"
++        "通繁" to "繁体", "港繁" to "香港繁体", "臺繁" to "台湾繁体"
 +    )
 +
-+    /** "fcitx-rime-wanxiang-emoji" or "fcitx-rime-wanxiang-select-s2s" */
++    /** e.g. "fcitx-rime-wanxiang-select-s2s" */
 +    private fun optionOf(action: Action): String? =
 +        action.name.takeIf { it.startsWith("fcitx-rime-") }?.substringAfterLast('-')
 +
 +    fun common(actions: Array<Action>): List<Action> =
-+        common.mapNotNull { option -> actions.find { optionOf(it) == option } }
++        titles.keys.mapNotNull { option -> actions.find { optionOf(it) == option } }
 +
 +    fun entry(context: Context, action: Action): StatusAreaEntry.Fcitx {
 +        val title = titles[optionOf(action)]?.let(context::getString)
 +            ?: return StatusAreaEntry.fromAction(action)
 +        val state = action.shortText.substringBefore(" → ")
-+        val on = state.endsWith('开') || state == "英译中"
-+        val off = state.endsWith('关') || state == "关闭预测"
++        val on = state.endsWith('开')
++        val off = state.endsWith('关')
 +        val value = when {
 +            on -> context.getString(R.string.flow_option_on)
 +            off -> context.getString(R.string.flow_option_off)
@@ -1999,10 +2179,10 @@ index 0000000..1cc14db
 +    }
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
-index 464cde9..cbff6e2 100644
+index 464cde9..e764a18 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaEntry.kt
-@@ -12,7 +12,9 @@ sealed class StatusAreaEntry(
+@@ -12,20 +12,25 @@ sealed class StatusAreaEntry(
      val label: String,
      @DrawableRes
      val icon: Int,
@@ -2013,13 +2193,11 @@ index 464cde9..cbff6e2 100644
  ) {
      class Android(label: String, icon: Int, val type: Type) :
          StatusAreaEntry(label, icon, false) {
-@@ -20,12 +22,18 @@ sealed class StatusAreaEntry(
-             InputMethod,
-             ReloadConfig,
+         enum class Type {
+-            InputMethod,
+-            ReloadConfig,
              Keyboard,
--            ThemeList
-+            ThemeList,
-+            AllOptions
+             ThemeList
          }
      }
  
@@ -2049,18 +2227,35 @@ index 2c0bd71..36711e3 100644
          }
          bkgDrawable.paint.color =
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
-index 5e0c372..7f0f758 100644
+index 5e0c372..362ab4f 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/status/StatusAreaWindow.kt
-@@ -26,6 +26,7 @@ import org.fcitx.fcitx5.android.input.dependency.fcitx
+@@ -7,14 +7,12 @@ package org.fcitx.fcitx5.android.input.status
+ import android.os.Build
+ import android.view.View
+ import android.widget.PopupMenu
+-import android.widget.Toast
+ import androidx.core.text.buildSpannedString
+ import androidx.core.text.color
+ import androidx.lifecycle.lifecycleScope
+ import kotlinx.coroutines.launch
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.core.Action
+-import org.fcitx.fcitx5.android.core.SubtypeManager
+ import org.fcitx.fcitx5.android.daemon.FcitxConnection
+ import org.fcitx.fcitx5.android.daemon.launchOnReady
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+@@ -26,9 +24,7 @@ import org.fcitx.fcitx5.android.input.dependency.fcitx
  import org.fcitx.fcitx5.android.input.dependency.inputMethodService
  import org.fcitx.fcitx5.android.input.dependency.theme
  import org.fcitx.fcitx5.android.input.editorinfo.EditorInfoWindow
-+import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.AllOptions
- import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.InputMethod
+-import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.InputMethod
  import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.Keyboard
- import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ReloadConfig
-@@ -55,13 +56,31 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+-import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ReloadConfig
+ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ThemeList
+ import org.fcitx.fcitx5.android.input.wm.InputWindow
+ import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+@@ -55,23 +51,13 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
  
      private val editorInfoInspector by AppPrefs.getInstance().internal.editorInfoInspector
  
@@ -2072,59 +2267,41 @@ index 5e0c372..7f0f758 100644
                  R.drawable.ic_baseline_palette_24,
                  ThemeList
              ),
-+            StatusAreaEntry.Android(
-+                context.getString(R.string.virtual_keyboard),
-+                R.drawable.ic_baseline_keyboard_24,
-+                Keyboard
-+            )
-+        )
-+    }
-+
-+    private val allOptionsEntry by lazy {
-+        StatusAreaEntry.Android(
-+            context.getString(R.string.flow_all_options),
-+            R.drawable.ic_baseline_more_horiz_24,
-+            AllOptions
-+        )
-+    }
-+
-+    private val expertEntries by lazy {
-+        arrayOf(
-             StatusAreaEntry.Android(
-                 context.getString(R.string.input_method_options),
-                 R.drawable.ic_baseline_language_24,
-@@ -71,15 +90,14 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
-                 context.getString(R.string.reload_config),
-                 R.drawable.ic_baseline_sync_24,
-                 ReloadConfig
+-            StatusAreaEntry.Android(
+-                context.getString(R.string.input_method_options),
+-                R.drawable.ic_baseline_language_24,
+-                InputMethod
 -            ),
 -            StatusAreaEntry.Android(
--                context.getString(R.string.virtual_keyboard),
--                R.drawable.ic_baseline_keyboard_24,
--                Keyboard
-             )
-         )
-     }
- 
-+    /** whether the rarely used options are shown, too; starts over with each visit */
-+    private var showAll = false
-+    private var actions: Array<Action> = emptyArray()
-+
-     private fun activateAction(action: Action) {
-         fcitx.launchOnReady {
-             it.activateAction(action.id)
-@@ -152,6 +170,10 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
-                         }
+-                context.getString(R.string.reload_config),
+-                R.drawable.ic_baseline_sync_24,
+-                ReloadConfig
+-            ),
+             StatusAreaEntry.Android(
+                 context.getString(R.string.virtual_keyboard),
+                 R.drawable.ic_baseline_keyboard_24,
+@@ -136,20 +122,6 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+                         popup.show()
+                     }
+                     is StatusAreaEntry.Android -> when (entry.type) {
+-                        InputMethod -> fcitx.runImmediately { inputMethodEntryCached }.let {
+-                            AppUtil.launchMainToInputMethodConfig(
+-                                context, it.uniqueName, it.displayName
+-                            )
+-                        }
+-                        ReloadConfig -> fcitx.launchOnReady { f ->
+-                            f.reloadConfig()
+-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+-                                SubtypeManager.syncWith(f.enabledIme())
+-                            }
+-                            service.lifecycleScope.launch {
+-                                Toast.makeText(service, R.string.done, Toast.LENGTH_SHORT).show()
+-                            }
+-                        }
                          Keyboard -> AppUtil.launchMainToKeyboard(context)
                          ThemeList -> AppUtil.launchMainToThemeList(context)
-+                        AllOptions -> {
-+                            showAll = true
-+                            updateEntries()
-+                        }
                      }
-                 }
-             }
-@@ -173,10 +195,18 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
+@@ -173,10 +145,9 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
      }
  
      override fun onStatusAreaUpdate(actions: Array<Action>) {
@@ -2132,29 +2309,12 @@ index 5e0c372..7f0f758 100644
 -            *staticEntries,
 -            *Array(actions.size) { StatusAreaEntry.fromAction(actions[it]) }
 -        )
-+        this.actions = actions
-+        updateEntries()
-+    }
-+
-+    private fun updateEntries() {
-+        val common = RimeOptions.common(actions)
-+        // other input methods bring only a few actions of their own; do not hide those
-+        val rest = if (common.isEmpty() || showAll) actions.filter { it !in common } else emptyList()
 +        val entries = commonEntries.toMutableList<StatusAreaEntry>()
-+        (common + rest).mapTo(entries) { RimeOptions.entry(context, it) }
-+        if (showAll) entries.addAll(expertEntries) else entries.add(allOptionsEntry)
++        RimeOptions.common(actions).mapTo(entries) { RimeOptions.entry(context, it) }
 +        adapter.entries = entries.toTypedArray()
      }
  
      override fun onCreateView() = view
-@@ -207,6 +237,7 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
-     override fun onCreateBarExtension() = barExtension
- 
-     override fun onAttached() {
-+        showAll = false
-         fcitx.launchOnReady {
-             val data = it.statusArea()
-             service.lifecycleScope.launch {
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/switcher/SwitchKeyboardActivity.kt
 new file mode 100644
 index 0000000..275a6ec
@@ -2298,10 +2458,10 @@ index 0000000..feb420b
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
 new file mode 100644
-index 0000000..016d6a9
+index 0000000..b0da079
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceComponent.kt
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,465 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -2338,13 +2498,13 @@ index 0000000..016d6a9
 +import kotlinx.coroutines.withContext
 +import org.fcitx.fcitx5.android.core.CapabilityFlags
 +import org.fcitx.fcitx5.android.data.InputFeedbacks
++import org.fcitx.fcitx5.android.data.prefs.AppPrefs
++import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 +import org.fcitx.fcitx5.android.data.theme.Theme
 +import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 +import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 +import org.fcitx.fcitx5.android.input.dependency.theme
 +import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
-+import org.fcitx.fcitx5.android.input.keyboard.KeyAction
-+import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 +import org.fcitx.fcitx5.android.utils.toast
 +import org.mechdancer.dependency.Dependent
 +import org.mechdancer.dependency.UniqueComponent
@@ -2379,11 +2539,15 @@ index 0000000..016d6a9
 +        const val FRAME = RATE / 50
 +    }
 +
++    private var warming: Job? = null
++
 +    /** Loads the model ahead of the first use; does nothing when it is not installed. */
 +    fun preload() {
-+        service.lifecycleScope.launch(audio) {
++        if (!VoiceModel.enabled || warming?.isActive == true) return
++        warming = service.lifecycleScope.launch(audio) {
 +            VoiceModel.ensure(service)
-+            prepareEngine()
++            ensureActive()
++            if (VoiceModel.enabled && VoiceModel.state.value == VoiceModel.State.Ready) prepareEngine()
 +        }
 +    }
 +
@@ -2395,6 +2559,24 @@ index 0000000..016d6a9
 +
 +    /** Shows the download in the keyboard: once when it starts, and whenever voice is requested. */
 +    private fun watchModel(): Job = service.lifecycleScope.launch {
++        val preference = AppPrefs.getInstance().internal.offlineVoice
++        val listener = ManagedPreference.OnChangeListener<Boolean> { _, enabled ->
++            if (!enabled) {
++                warming?.cancel()
++                cancel()
++            }
++        }
++        preference.registerOnChangeListener(listener)
++        try {
++            observeDownloads()
++        } finally {
++            preference.unregisterOnChangeListener(listener)
++            warming?.cancel()
++            cancel()
++        }
++    }
++
++    private suspend fun observeDownloads() {
 +        var previous: VoiceModel.State? = null
 +        VoiceModel.state.collect { state ->
 +            val started = state is VoiceModel.State.Downloading &&
@@ -2420,13 +2602,14 @@ index 0000000..016d6a9
 +    }
 +
 +    private fun requestModel(allowMetered: Boolean = false) {
++        if (!VoiceModel.enabled) return
 +        VoiceModel.ensure(service, byUser = true, allowMetered = allowMetered)
 +        status.model(VoiceModel.state.value, briefly = false)
 +    }
 +
 +    private fun prepareEngine(): String? = try {
 +        val files = service.getExternalFilesDir(null)
-+        if (VoiceModel.state.value != VoiceModel.State.Ready) "语音模型还没有下载完"
++        if (!VoiceModel.enabled || VoiceModel.state.value != VoiceModel.State.Ready) "语音模型还没有下载完"
 +        else NativeVoice.engineInit(
 +            VoiceModel.directory(service).absolutePath, File(files, "data/rime").absolutePath, 2, 2.0f
 +        )?.let { "语音模型无法加载" }
@@ -2471,16 +2654,21 @@ index 0000000..016d6a9
 +            service.toast("密码框不允许语音输入")
 +            return
 +        }
++        if (!VoiceModel.enabled) {
++            service.toast("请先在行云设置中启用离线语音")
++            return
++        }
++        if (VoiceModel.state.value != VoiceModel.State.Ready) {
++            requestModel()
++            if (VoiceModel.state.value != VoiceModel.State.Ready) return
++        }
 +        if (ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
 +            service.toast("需要麦克风权限，授权后返回键盘再试")
 +            service.startActivity(Intent(service, VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 +            return
 +        }
-+        VoiceModel.ensure(service)
-+        if (VoiceModel.state.value != VoiceModel.State.Ready) {
-+            requestModel()
-+            return
-+        }
++        val connection = service.currentInputConnection ?: return
++        val editor = service.currentInputEditorInfo ?: return
 +        val session = Session(hold)
 +        active = session
 +        status.preparing()
@@ -2497,19 +2685,20 @@ index 0000000..016d6a9
 +                    try {
 +                        record(session)
 +                        ensureActive()
-+                        NativeVoice.finish(1L)?.substringBefore('\u001e').orEmpty()
++                        NativeVoice.finish(1L).orEmpty()
 +                    } finally {
 +                        NativeVoice.cancel(1L)
 +                    }
 +                }
-+                if (active !== session) return@launch
++                if (active !== session || !VoiceModel.enabled) return@launch
 +                when {
 +                    result == null -> {}
 +                    result.isBlank() -> error = "没有听清，请再试一次"
-+                    else -> commonKeyActionListener.listener.onKeyAction(
-+                        // ends any composition first, so the text lands after it
-+                        KeyAction.CommitAction(result), KeyActionListener.Source.Keyboard
-+                    )
++                    else -> commonKeyActionListener.commitVoice(result) {
++                        active === session && VoiceModel.enabled && service.currentInputStarted &&
++                            service.isInputViewShown && service.currentInputConnection === connection &&
++                            service.currentInputEditorInfo === editor && !VoicePrivacyPolicy.isPrivate(editor)
++                    }
 +                }
 +            } catch (e: CancellationException) {
 +                throw e
@@ -2533,6 +2722,7 @@ index 0000000..016d6a9
 +        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, channel, format, maxOf(minBytes, FRAME * 16))
 +        try {
 +            currentCoroutineContext().ensureActive()
++            if (!VoiceModel.enabled) throw CancellationException()
 +            recorder.startRecording()
 +            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
 +            service.lifecycleScope.launch {
@@ -2739,10 +2929,10 @@ index 0000000..016d6a9
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
 new file mode 100644
-index 0000000..f48b832
+index 0000000..9794d2a
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoiceModel.kt
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,383 @@
 +/*
 + * SPDX-FileCopyrightText: 2026 Rime Flow contributors
 + * SPDX-License-Identifier: GPL-3.0-or-later
@@ -2761,10 +2951,16 @@ index 0000000..f48b832
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.SupervisorJob
 +import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.job
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.withTimeoutOrNull
++import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 +import org.fcitx.fcitx5.android.utils.notificationManager
 +import timber.log.Timber
 +import java.io.File
@@ -2826,6 +3022,28 @@ index 0000000..f48b832
 +
 +    private var job: Job? = null
 +    private var failedAt = 0L
++    private val transfers = Mutex()
++    private val connections = mutableSetOf<HttpURLConnection>()
++    val enabled get() = AppPrefs.getInstance().internal.offlineVoice.getValue()
++
++    @Synchronized
++    fun setEnabled(context: Context, enabled: Boolean) {
++        AppPrefs.getInstance().internal.offlineVoice.setValue(enabled)
++        if (enabled) {
++            ensure(context, byUser = true)
++        } else {
++            job?.cancel()
++            connections.forEach { connection -> scope.launch { connection.disconnect() } }
++            _state.value = State.Idle
++            context.notificationManager.cancel(NOTIFICATION)
++        }
++    }
++
++    // Serialize publication with disabling, including after a quick off/on cycle.
++    private inline fun Job.publish(block: () -> Unit) = synchronized(this@VoiceModel) {
++        ensureActive()
++        block()
++    }
 +
 +    fun directory(context: Context) = File(context.getExternalFilesDir(null), "voice-model")
 +
@@ -2838,9 +3056,9 @@ index 0000000..f48b832
 +     */
 +    @Synchronized
 +    fun ensure(context: Context, byUser: Boolean = false, allowMetered: Boolean = false) {
-+        if (_state.value == State.Ready || job?.isActive == true) return
++        if (!enabled || _state.value == State.Ready || job?.isActive == true) return
 +        val app = context.applicationContext
-+        val dir = app.getExternalFilesDir("voice-model") ?: return
++        val dir = app.getExternalFilesDir("voice-model") ?: return fail(app, "无法访问语音模型目录")
 +        val todo = missing(dir)
 +        if (todo.isEmpty()) {
 +            _state.value = State.Ready
@@ -2864,16 +3082,24 @@ index 0000000..f48b832
 +        }
 +        _state.value = State.Downloading(percent(dir))
 +        job = scope.launch {
++            val owner = coroutineContext.job
 +            try {
-+                download(app, dir, network, allowMetered)
-+                _state.value = State.Ready
-+                notify(app, "语音模型已就绪，按住空格说话", null)
++                // A cancelled reader must close its partial file before another writer resumes it.
++                transfers.withLock { download(app, dir, network, allowMetered) }
++                owner.publish {
++                    _state.value = State.Ready
++                    notify(app, "语音模型已就绪，按住空格说话", null)
++                }
 +            } catch (e: MeteredException) {
-+                _state.value = State.Metered
-+                notify(app, "已切换到移动网络，语音模型下载已暂停", null)
++                owner.publish {
++                    _state.value = State.Metered
++                    notify(app, "已切换到移动网络，语音模型下载已暂停", null)
++                }
 +            } catch (e: Exception) {
-+                Timber.w(e, "Voice model download failed")
-+                fail(app, "语音模型下载失败，请检查网络")
++                owner.publish {
++                    Timber.w(e, "Voice model download failed")
++                    fail(app, "语音模型下载失败，请检查网络")
++                }
 +            }
 +        }
 +    }
@@ -2898,7 +3124,8 @@ index 0000000..f48b832
 +    private suspend fun download(
 +        context: Context, dir: File, network: ConnectivityManager, allowMetered: Boolean
 +    ) {
-+        notify(context, "正在下载语音模型", percent(dir))
++        val owner = currentCoroutineContext().job
++        owner.publish { notify(context, "正在下载语音模型", percent(dir)) }
 +        val ranked = rank()
 +        Timber.i("Voice model sources: ${ranked.map { URL(it).host }}")
 +        var shown = -1
@@ -2911,8 +3138,10 @@ index 0000000..f48b832
 +            val now = percent(dir)
 +            if (now != shown) {
 +                shown = now
-+                _state.value = State.Downloading(now)
-+                notify(context, "正在下载语音模型", now)
++                owner.publish {
++                    _state.value = State.Downloading(now)
++                    notify(context, "正在下载语音模型", now)
++                }
 +            }
 +        }
 +        for (item in missing(dir)) {
@@ -2921,6 +3150,7 @@ index 0000000..f48b832
 +            val done = listOf(true, false).any { strict ->
 +                ranked.any { source ->
 +                    try {
++                        owner.ensureActive()
 +                        fetch(source + item.name, item, dir, strict, progress)
 +                        true
 +                    } catch (e: MeteredException) {
@@ -2942,22 +3172,25 @@ index 0000000..f48b832
 +     */
 +    private suspend fun rank(): List<String> {
 +        val finished = Channel<String>(Channel.UNLIMITED)
-+        sources.forEach { source ->
-+            scope.launch { if (probe(source)) finished.send(source) }
++        val probes = CoroutineScope(currentCoroutineContext())
++        val pending = sources.map { source ->
++            probes.launch { if (probe(source)) finished.send(source) }
 +        }
 +        val ranked = mutableListOf<String>()
 +        withTimeoutOrNull(20_000) { ranked += finished.receive() }
 +        withTimeoutOrNull(1_500) { while (true) ranked += finished.receive() }
++        pending.forEach { it.cancel() }
 +        return ranked + (sources - ranked.toSet())
 +    }
 +
-+    private fun probe(source: String): Boolean = try {
++    private suspend fun probe(source: String): Boolean = try {
 +        val connection = open(source + items.last().name, 0, PROBE_BYTES - 1L)
 +        try {
 +            connection.inputStream.use { input ->
 +                val buffer = ByteArray(64 * 1024)
 +                var size = 0
 +                while (size < PROBE_BYTES) {
++                    currentCoroutineContext().ensureActive()
 +                    val count = input.read(buffer)
 +                    if (count < 0) break
 +                    size += count
@@ -2965,13 +3198,20 @@ index 0000000..f48b832
 +                size >= PROBE_BYTES
 +            }
 +        } finally {
-+            connection.disconnect()
++            close(connection)
 +        }
 +    } catch (e: IOException) {
 +        false
 +    }
 +
-+    private fun open(url: String, from: Long, to: Long? = null): HttpURLConnection {
++    private fun close(connection: HttpURLConnection) {
++        synchronized(this) { connections.remove(connection) }
++        connection.disconnect()
++    }
++
++    private suspend fun open(url: String, from: Long, to: Long? = null): HttpURLConnection {
++        val owner = currentCoroutineContext().job
++        owner.ensureActive()
 +        val connection = URL(url).openConnection() as HttpURLConnection
 +        connection.connectTimeout = 8_000
 +        connection.readTimeout = 15_000
@@ -2980,15 +3220,25 @@ index 0000000..f48b832
 +        if (from > 0 || to != null) {
 +            connection.setRequestProperty("Range", "bytes=$from-${to ?: ""}")
 +        }
-+        val code = connection.responseCode
-+        if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-+            connection.disconnect()
-+            throw IOException("HTTP $code")
++        owner.publish {
++            connections.add(connection)
++            android.util.Log.i("FlowVoiceModel", if (to == null) "fetch" else "probe")
 +        }
-+        return connection
++        try {
++            owner.ensureActive()
++            val code = connection.responseCode
++            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
++                throw IOException("HTTP $code")
++            }
++            return connection
++        } catch (e: Exception) {
++            close(connection)
++            throw e
++        }
 +    }
 +
-+    private fun fetch(url: String, item: Item, dir: File, strict: Boolean, progress: () -> Unit) {
++    private suspend fun fetch(url: String, item: Item, dir: File, strict: Boolean, progress: () -> Unit) {
++        val owner = currentCoroutineContext().job
 +        val part = File(dir, item.name + ".part")
 +        if (part.length() > item.size) part.delete()
 +        if (part.length() < item.size) {
@@ -2996,6 +3246,7 @@ index 0000000..f48b832
 +            try {
 +                val resumed = connection.responseCode == HttpURLConnection.HTTP_PARTIAL
 +                connection.inputStream.use { input ->
++                    owner.ensureActive()
 +                    FileOutputStream(part, resumed).use { output ->
 +                        val buffer = ByteArray(64 * 1024)
 +                        var size = if (resumed) part.length() else 0L
@@ -3004,6 +3255,7 @@ index 0000000..f48b832
 +                        while (true) {
 +                            val count = input.read(buffer)
 +                            if (count < 0) break
++                            owner.ensureActive()
 +                            size += count
 +                            if (size > item.size) throw IOException("file is too long")
 +                            output.write(buffer, 0, count)
@@ -3019,7 +3271,7 @@ index 0000000..f48b832
 +                    }
 +                }
 +            } finally {
-+                connection.disconnect()
++                close(connection)
 +            }
 +            if (part.length() != item.size) throw IOException("connection ended early")
 +        }
@@ -3029,6 +3281,7 @@ index 0000000..f48b832
 +            while (true) {
 +                val count = input.read(buffer)
 +                if (count < 0) break
++                owner.ensureActive()
 +                digest.update(buffer, 0, count)
 +            }
 +        }
@@ -3036,7 +3289,9 @@ index 0000000..f48b832
 +            part.delete()
 +            throw IOException("checksum mismatch")
 +        }
-+        if (!part.renameTo(File(dir, item.name))) throw IOException("cannot save ${item.name}")
++        owner.publish {
++            if (!part.renameTo(File(dir, item.name))) throw IOException("cannot save ${item.name}")
++        }
 +    }
 +
 +    private const val CHANNEL = "voice_model"
@@ -3063,7 +3318,7 @@ index 0000000..f48b832
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt
 new file mode 100644
-index 0000000..a577d5a
+index 0000000..41ed801
 --- /dev/null
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/input/voice/VoicePermissionActivity.kt
 @@ -0,0 +1,36 @@
@@ -3083,7 +3338,7 @@ index 0000000..a577d5a
 +class VoicePermissionActivity : Activity() {
 +    override fun onCreate(savedInstanceState: Bundle?) {
 +        super.onCreate(savedInstanceState)
-+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
++        if (VoiceModel.enabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
 +            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST)
 +        } else {
 +            finish()
@@ -3192,14 +3447,15 @@ index 0000000..41e8fc1
 +        .show()
 +}
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
-index b7a8ee1..6ea8a6a 100644
+index b7a8ee1..effec3c 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainActivity.kt
-@@ -25,13 +25,16 @@ import org.fcitx.fcitx5.android.BuildConfig
+@@ -25,13 +25,17 @@ import org.fcitx.fcitx5.android.BuildConfig
  import org.fcitx.fcitx5.android.R
  import org.fcitx.fcitx5.android.data.prefs.AppPrefs
  import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
 +import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
++import org.fcitx.fcitx5.android.input.voice.VoiceModel
  import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
  import org.fcitx.fcitx5.android.ui.setup.SetupActivity
 +import org.fcitx.fcitx5.android.utils.InputMethodUtil
@@ -3212,15 +3468,7 @@ index b7a8ee1..6ea8a6a 100644
  
  class MainActivity : AppCompatActivity() {
  
-@@ -41,6 +44,7 @@ class MainActivity : AppCompatActivity() {
- 
-     override fun onCreate(savedInstanceState: Bundle?) {
-         super.onCreate(savedInstanceState)
-+        org.fcitx.fcitx5.android.input.voice.VoiceModel.ensure(this)
-         enableEdgeToEdge()
-         val binding = ActivityMainBinding.inflate(layoutInflater)
-         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-@@ -73,10 +77,22 @@ class MainActivity : AppCompatActivity() {
+@@ -73,13 +77,43 @@ class MainActivity : AppCompatActivity() {
                  viewModel.enableToolbarShadow()
              }
          }
@@ -3230,22 +3478,65 @@ index b7a8ee1..6ea8a6a 100644
 +            // the setup and permission questions follow once this is closed
 +            showFlowNotice(this) {
 +                showFlowNotice = false
-+                processIntent(intent)
-+                checkNotificationPermission()
-+                offerSwitchTile()
++                askForVoice()
 +            }
++        } else if (!AppPrefs.getInstance().internal.hasVoiceChoice) {
++            askForVoice()
 +        } else {
++            VoiceModel.ensure(this)
 +            processIntent(intent)
 +            checkNotificationPermission()
 +        }
      }
  
++    private fun askForVoice() {
++        fun choose(enabled: Boolean) {
++            VoiceModel.setEnabled(this, enabled)
++            processIntent(intent)
++            checkNotificationPermission()
++            offerSwitchTile()
++        }
++        AlertDialog.Builder(this)
++            .setTitle("离线语音")
++            .setMessage("启用后会下载约 ${VoiceModel.totalMegabytes} MB 的语音模型，录音在本机识别。暂不启用也能打字，以后可以在设置中开启。")
++            .setPositiveButton("启用") { _, _ -> choose(true) }
++            .setNegativeButton("暂不启用") { _, _ -> choose(false) }
++            .setOnCancelListener { finish() }
++            .show()
++    }
++
 +    private var showFlowNotice by AppPrefs.getInstance().internal.showFlowNotice
 +
      override fun onNewIntent(intent: Intent) {
          super.onNewIntent(intent)
-         processIntent(intent)
-@@ -155,6 +171,27 @@ class MainActivity : AppCompatActivity() {
+-        processIntent(intent)
++        setIntent(intent)
++        if (!showFlowNotice && AppPrefs.getInstance().internal.hasVoiceChoice) processIntent(intent)
+     }
+ 
+     override fun onSupportNavigateUp(): Boolean {
+@@ -98,19 +132,9 @@ class MainActivity : AppCompatActivity() {
+             Intent.ACTION_MAIN -> if (SetupActivity.shouldShowUp()) {
+                 startActivity<SetupActivity>()
+             }
+-            Intent.ACTION_VIEW -> intent.data?.let {
+-                AlertDialog.Builder(this)
+-                    .setTitle(R.string.pinyin_dict)
+-                    .setMessage(R.string.whether_import_dict)
+-                    .setNegativeButton(android.R.string.cancel) { _, _ -> }
+-                    .setPositiveButton(android.R.string.ok) { _, _ ->
+-                        navController.popBackStack(SettingsRoute.Index, false)
+-                        navController.navigateWithAnim(SettingsRoute.PinyinDict(it))
+-                    }
+-                    .show()
+-            }
+             Intent.ACTION_RUN -> {
+                 val route = intent.parcelable<SettingsRoute>(EXTRA_SETTINGS_ROUTE) ?: return
++                if (route != SettingsRoute.Theme && route != SettingsRoute.VirtualKeyboard) return
+                 navController.popBackStack(SettingsRoute.Index, false)
+                 navController.navigateWithAnim(route)
+             }
+@@ -155,6 +179,27 @@ class MainActivity : AppCompatActivity() {
          needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
      }
  
@@ -3257,7 +3548,7 @@ index b7a8ee1..6ea8a6a 100644
 +    }
 +
 +    private fun offerSwitchTile() {
-+        if (showFlowNotice) return
++        if (showFlowNotice || !AppPrefs.getInstance().internal.hasVoiceChoice) return
 +        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !offerSwitchTile) return
 +        // one question at a time: first the setup, then notifications
 +        val askingNotifications = needNotifications &&
@@ -3274,16 +3565,16 @@ index b7a8ee1..6ea8a6a 100644
          viewModel.fcitx.runIfReady {
              save()
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
-index f1273cb..c511e5d 100644
+index f1273cb..4e50d9f 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
 +++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/MainFragment.kt
-@@ -4,19 +4,23 @@
+@@ -4,26 +4,32 @@
   */
  package org.fcitx.fcitx5.android.ui.main
  
+-import android.content.Intent
+-import android.net.Uri
 +import android.app.StatusBarManager
- import android.content.Intent
- import android.net.Uri
 +import android.os.Build
  import android.os.Bundle
  import android.view.Menu
@@ -3295,13 +3586,19 @@ index f1273cb..c511e5d 100644
  import androidx.annotation.StringRes
  import androidx.core.view.MenuProvider
  import androidx.lifecycle.Lifecycle
- import androidx.preference.PreferenceCategory
+-import androidx.preference.PreferenceCategory
++import androidx.lifecycle.lifecycleScope
++import androidx.lifecycle.repeatOnLifecycle
++import androidx.preference.PreferenceGroup
++import androidx.preference.SwitchPreference
++import kotlinx.coroutines.launch
  import org.fcitx.fcitx5.android.R
 +import org.fcitx.fcitx5.android.input.switcher.SwitchKeyboardTile
++import org.fcitx.fcitx5.android.input.voice.VoiceModel
  import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
  import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
- import org.fcitx.fcitx5.android.utils.Const
-@@ -24,6 +28,7 @@ import org.fcitx.fcitx5.android.utils.addCategory
+-import org.fcitx.fcitx5.android.utils.Const
+-import org.fcitx.fcitx5.android.utils.addCategory
  import org.fcitx.fcitx5.android.utils.addPreference
  import org.fcitx.fcitx5.android.utils.item
  import org.fcitx.fcitx5.android.utils.navigateWithAnim
@@ -3309,10 +3606,24 @@ index f1273cb..c511e5d 100644
  
  class MainFragment : PaddingPreferenceFragment() {
  
-@@ -54,6 +59,23 @@ class MainFragment : PaddingPreferenceFragment() {
+@@ -40,12 +46,6 @@ class MainFragment : PaddingPreferenceFragment() {
+ 
+     private inner class AboutMenuProvider : MenuProvider {
+         override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+-            menu.item(R.string.faq) {
+-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.faqUrl)))
+-            }
+-            menu.item(R.string.developer) {
+-                navigateWithAnim(SettingsRoute.Developer)
+-            }
+             menu.item(R.string.about) {
+                 navigateWithAnim(SettingsRoute.About)
+             }
+@@ -54,7 +54,24 @@ class MainFragment : PaddingPreferenceFragment() {
          override fun onMenuItemSelected(menuItem: MenuItem): Boolean = false
      }
  
+-    private fun PreferenceCategory.addDestinationPreference(
 +    private fun addSwitchTile() {
 +        val context = requireContext()
 +        val manually = { context.toast(R.string.switch_keyboard_add_manually, Toast.LENGTH_LONG) }
@@ -3330,23 +3641,430 @@ index f1273cb..c511e5d 100644
 +        }
 +    }
 +
-     private fun PreferenceCategory.addDestinationPreference(
++    private fun PreferenceGroup.addDestinationPreference(
          @StringRes title: Int,
          @DrawableRes icon: Int,
-@@ -94,6 +116,13 @@ class MainFragment : PaddingPreferenceFragment() {
-                     R.drawable.ic_baseline_keyboard_24,
-                     SettingsRoute.VirtualKeyboard
-                 )
-+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-+                    addPreference(
-+                        R.string.switch_keyboard_add,
-+                        R.string.switch_keyboard_add_summary,
-+                        R.drawable.ic_switch_keyboard
-+                    ) { addSwitchTile() }
+         route: SettingsRoute
+@@ -65,61 +82,40 @@ class MainFragment : PaddingPreferenceFragment() {
+     }
+ 
+     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+-        preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
+-            addCategory("Fcitx") {
+-                addDestinationPreference(
+-                    R.string.global_options,
+-                    R.drawable.ic_baseline_tune_24,
+-                    SettingsRoute.GlobalConfig
+-                )
+-                addDestinationPreference(
+-                    R.string.input_methods,
+-                    R.drawable.ic_baseline_language_24,
+-                    SettingsRoute.InputMethodList
+-                )
+-                addDestinationPreference(
+-                    R.string.addons,
+-                    R.drawable.ic_baseline_extension_24,
+-                    SettingsRoute.AddonList
+-                )
++        val screen = preferenceManager.createPreferenceScreen(requireContext())
++        preferenceScreen = screen
++        val voice = SwitchPreference(requireContext()).apply {
++            title = "离线语音"
++            setIcon(R.drawable.ic_baseline_keyboard_voice_24)
++            isPersistent = false
++            isChecked = VoiceModel.enabled
++            setOnPreferenceChangeListener { _, value ->
++                VoiceModel.setEnabled(context, value as Boolean)
++                true
+             }
+-            addCategory("Android") {
+-                addDestinationPreference(
+-                    R.string.theme,
+-                    R.drawable.ic_baseline_palette_24,
+-                    SettingsRoute.Theme
+-                )
+-                addDestinationPreference(
+-                    R.string.virtual_keyboard,
+-                    R.drawable.ic_baseline_keyboard_24,
+-                    SettingsRoute.VirtualKeyboard
+-                )
+-                addDestinationPreference(
+-                    R.string.candidates_window,
+-                    R.drawable.ic_baseline_list_alt_24,
+-                    SettingsRoute.CandidatesWindow
+-                )
+-                addDestinationPreference(
+-                    R.string.clipboard,
+-                    R.drawable.ic_clipboard,
+-                    SettingsRoute.Clipboard
+-                )
+-                addDestinationPreference(
+-                    R.string.emoji_and_symbols,
+-                    R.drawable.ic_baseline_emoji_symbols_24,
+-                    SettingsRoute.Symbol
+-                )
+-                addDestinationPreference(
+-                    R.string.plugins,
+-                    R.drawable.ic_baseline_android_24,
+-                    SettingsRoute.Plugin
+-                )
+-                addDestinationPreference(
+-                    R.string.advanced,
+-                    R.drawable.ic_baseline_more_horiz_24,
+-                    SettingsRoute.Advanced
+-                )
++        }
++        screen.addPreference(voice)
++        lifecycleScope.launch {
++            repeatOnLifecycle(Lifecycle.State.STARTED) {
++                VoiceModel.state.collect { state ->
++                    voice.isChecked = VoiceModel.enabled
++                    voice.summary = when (state) {
++                        is VoiceModel.State.Downloading -> "正在下载语音模型 ${state.percent}%"
++                        is VoiceModel.State.Failed -> state.message
++                        VoiceModel.State.Metered -> "正在使用移动网络，点键盘麦克风确认下载"
++                        VoiceModel.State.Ready -> "按住空格或点键盘麦克风说话"
++                        VoiceModel.State.Idle -> "启用后下载约 ${VoiceModel.totalMegabytes} MB 的模型"
++                    }
 +                }
-                 addDestinationPreference(
-                     R.string.candidates_window,
-                     R.drawable.ic_baseline_list_alt_24,
+             }
+         }
++        screen.addDestinationPreference(R.string.theme, R.drawable.ic_baseline_palette_24, SettingsRoute.Theme)
++        screen.addDestinationPreference(R.string.virtual_keyboard, R.drawable.ic_baseline_keyboard_24, SettingsRoute.VirtualKeyboard)
++        screen.addDestinationPreference(R.string.clipboard, R.drawable.ic_clipboard, SettingsRoute.Clipboard)
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
++            screen.addPreference(R.string.switch_keyboard_add, R.string.switch_keyboard_add_summary,
++                R.drawable.ic_switch_keyboard) { addSwitchTile() }
++        }
++        screen.addDestinationPreference(R.string.advanced, R.drawable.ic_baseline_more_horiz_24, SettingsRoute.Advanced)
+     }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/SettingsRoute.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/SettingsRoute.kt
+index 0ca9fac..6b64a9c 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/SettingsRoute.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/SettingsRoute.kt
+@@ -25,7 +25,7 @@ import org.fcitx.fcitx5.android.ui.main.MainFragment
+ import org.fcitx.fcitx5.android.ui.main.PluginFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.addon.AddonConfigFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.addon.AddonListFragment
+-import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
++import org.fcitx.fcitx5.android.ui.main.settings.behavior.FlowAdvancedSettingsFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.behavior.CandidatesSettingsFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.behavior.ClipboardSettingsFragment
+ import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardSettingsFragment
+@@ -222,7 +222,7 @@ sealed class SettingsRoute : Parcelable {
+             fragment<PluginFragment, Plugin> {
+                 label = ctx.getString(R.string.plugins)
+             }
+-            fragment<AdvancedSettingsFragment, Advanced> {
++            fragment<FlowAdvancedSettingsFragment, Advanced> {
+                 label = ctx.getString(R.string.advanced)
+             }
+             fragment<DeveloperFragment, Developer> {
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt
+index fe540fb..85ab41f 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/ClipboardSettingsFragment.kt
+@@ -7,4 +7,6 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+ 
+-class ClipboardSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().clipboard)
++class ClipboardSettingsFragment : ManagedPreferenceFragment(
++    AppPrefs.getInstance().clipboard, "clipboard_enable", "clipboard_suggestion", "clipboard_mask_sensitive"
++)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
+index f8f2778..4ede53b 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/behavior/KeyboardSettingsFragment.kt
+@@ -7,4 +7,10 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
+ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+ 
+-class KeyboardSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstance().keyboard)
++class KeyboardSettingsFragment : ManagedPreferenceFragment(
++    AppPrefs.getInstance().keyboard, "haptic_on_keypress", "keyboard_height_percent"
++)
++
++class FlowAdvancedSettingsFragment : ManagedPreferenceFragment(
++    AppPrefs.getInstance().keyboard, "popup_on_key_press", "space_swipe_move_cursor"
++)
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/CustomThemeActivity.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/CustomThemeActivity.kt
+index c056b85..caffeef 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/CustomThemeActivity.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/CustomThemeActivity.kt
+@@ -43,7 +43,7 @@ import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
+ import org.fcitx.fcitx5.android.ui.main.CropImageActivity.CropContract
+ import org.fcitx.fcitx5.android.ui.main.CropImageActivity.CropOption
+ import org.fcitx.fcitx5.android.ui.main.CropImageActivity.CropResult
+-import org.fcitx.fcitx5.android.utils.DarkenColorFilter
++import org.fcitx.fcitx5.android.utils.keyboardBackgroundFilter
+ import org.fcitx.fcitx5.android.utils.item
+ import org.fcitx.fcitx5.android.utils.parcelable
+ import splitties.dimensions.dp
+@@ -248,6 +248,7 @@ class CustomThemeActivity : AppCompatActivity() {
+             background.cropRect,
+             background.cropRotation
+         )
++        filteredDrawable.colorFilter = keyboardBackgroundFilter(brightnessSeekBar.progress, theme.isDark)
+         previewUi.setTheme(theme, filteredDrawable)
+     }
+ 
+@@ -386,7 +387,7 @@ class CustomThemeActivity : AppCompatActivity() {
+     private fun BackgroundStates.updateState() {
+         val progress = brightnessSeekBar.progress
+         brightnessValue.text = "$progress%"
+-        filteredDrawable.colorFilter = DarkenColorFilter(100 - progress)
++        filteredDrawable.colorFilter = keyboardBackgroundFilter(progress, theme.isDark)
+         previewUi.setBackground(filteredDrawable)
+     }
+ 
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListAdapter.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListAdapter.kt
+index c8702b3..42d7b78 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListAdapter.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListAdapter.kt
+@@ -123,15 +123,6 @@ abstract class ThemeListAdapter : RecyclerView.Adapter<ThemeListAdapter.ViewHold
+                 root.setOnClickListener {
+                     onSelectTheme(theme)
+                 }
+-                root.setOnLongClickListener {
+-                    if (theme is Theme.Custom) {
+-                        onExportTheme(theme)
+-                        true
+-                    } else if (theme is Theme.Monet) {
+-                        onExportTheme(theme.toCustom())
+-                        true
+-                    } else false
+-                }
+                 editButton.setOnClickListener {
+                     if (theme is Theme.Custom) onEditTheme(theme)
+                 }
+@@ -150,8 +141,6 @@ abstract class ThemeListAdapter : RecyclerView.Adapter<ThemeListAdapter.ViewHold
+ 
+     abstract fun onEditTheme(theme: Theme.Custom)
+ 
+-    abstract fun onExportTheme(theme: Theme.Custom)
+-
+     companion object {
+         const val OFFSET = 1
+ 
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListFragment.kt
+index 8c89d59..de25d35 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeListFragment.kt
+@@ -9,40 +9,25 @@ import android.view.LayoutInflater
+ import android.view.View
+ import android.view.ViewGroup
+ import androidx.activity.result.ActivityResultLauncher
+-import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.annotation.Keep
+ import androidx.appcompat.app.AlertDialog
+ import androidx.fragment.app.Fragment
+ import androidx.lifecycle.lifecycleScope
+-import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+-import kotlinx.coroutines.withContext
+ import org.fcitx.fcitx5.android.R
+ import org.fcitx.fcitx5.android.data.theme.Theme
+-import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
+-import org.fcitx.fcitx5.android.ui.common.withLoadingDialog
+ import org.fcitx.fcitx5.android.utils.applyNavBarInsetsBottomPadding
+-import org.fcitx.fcitx5.android.utils.importErrorDialog
+-import org.fcitx.fcitx5.android.utils.queryFileName
+-import org.fcitx.fcitx5.android.utils.toast
+ import splitties.resources.styledDrawable
+-import java.util.UUID
+ 
+ class ThemeListFragment : Fragment() {
+ 
+     private lateinit var imageLauncher: ActivityResultLauncher<Theme.Custom?>
+ 
+-    private lateinit var importLauncher: ActivityResultLauncher<String>
+-
+-    private lateinit var exportLauncher: ActivityResultLauncher<String>
+-
+     private lateinit var themeListAdapter: ThemeListAdapter
+ 
+     private var followSystemDayNightTheme by ThemeManager.prefs.followSystemDayNightTheme
+ 
+-    private var beingExported: Theme.Custom? = null
+-
+     @Keep
+     private val onThemeChangeListener = ThemeManager.OnThemeChangeListener {
+         lifecycleScope.launch {
+@@ -60,9 +45,7 @@ class ThemeListFragment : Fragment() {
+                     val theme = result.theme
+                     themeListAdapter.prependTheme(theme)
+                     ThemeManager.saveTheme(theme)
+-                    if (!followSystemDayNightTheme) {
+-                        ThemeManager.setNormalModeTheme(theme)
+-                    }
++                    selectTheme(theme)
+                 }
+                 is CustomThemeActivity.BackgroundResult.Deleted -> {
+                     val name = result.name
+@@ -76,54 +59,6 @@ class ThemeListFragment : Fragment() {
+                 }
+             }
+         }
+-        importLauncher =
+-            registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+-                if (uri == null) return@registerForActivityResult
+-                val ctx = requireContext()
+-                val cr = ctx.contentResolver
+-                lifecycleScope.withLoadingDialog(ctx) {
+-                    val name = cr.queryFileName(uri) ?: return@withLoadingDialog
+-                    val ext = name.substringAfterLast('.')
+-                    if (ext != "zip") {
+-                        ctx.importErrorDialog(R.string.exception_theme_filename, ext)
+-                        return@withLoadingDialog
+-                    }
+-                    try {
+-                        val (newCreated, theme, migrated) = withContext(Dispatchers.IO) {
+-                            val inputStream = cr.openInputStream(uri)!!
+-                            ThemeFilesManager.importTheme(inputStream).getOrThrow()
+-                        }
+-                        ThemeManager.refreshThemes()
+-                        if (newCreated) {
+-                            themeListAdapter.prependTheme(theme)
+-                        } else {
+-                            themeListAdapter.replaceTheme(theme)
+-                        }
+-                        if (migrated) {
+-                            ctx.toast(R.string.theme_migrated)
+-                        }
+-                    } catch (e: Exception) {
+-                        ctx.importErrorDialog(e)
+-                    }
+-                }
+-            }
+-        exportLauncher =
+-            registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+-                if (uri == null) return@registerForActivityResult
+-                val ctx = requireContext()
+-                val exported = beingExported ?: return@registerForActivityResult
+-                beingExported = null
+-                lifecycleScope.withLoadingDialog(requireContext()) {
+-                    try {
+-                        withContext(Dispatchers.IO) {
+-                            val outputStream = ctx.contentResolver.openOutputStream(uri)!!
+-                            ThemeFilesManager.exportTheme(exported, outputStream).getOrThrow()
+-                        }
+-                    } catch (e: Exception) {
+-                        ctx.toast(e)
+-                    }
+-                }
+-            }
+     }
+ 
+     override fun onCreateView(
+@@ -132,10 +67,9 @@ class ThemeListFragment : Fragment() {
+         savedInstanceState: Bundle?
+     ): View {
+         themeListAdapter = object : ThemeListAdapter() {
+-            override fun onAddNewTheme() = addTheme()
++            override fun onAddNewTheme() = imageLauncher.launch(null)
+             override fun onSelectTheme(theme: Theme) = selectTheme(theme)
+             override fun onEditTheme(theme: Theme.Custom) = editTheme(theme)
+-            override fun onExportTheme(theme: Theme.Custom) = exportTheme(theme)
+         }
+         ThemeManager.refreshThemes()
+         themeListAdapter.setThemes(ThemeManager.getAllThemes())
+@@ -158,47 +92,6 @@ class ThemeListFragment : Fragment() {
+         themeListAdapter.setSelectedThemes(active, light, dark)
+     }
+ 
+-    private fun addTheme() {
+-        val ctx = requireContext()
+-        val actions = arrayOf(
+-            getString(R.string.choose_image),
+-            getString(R.string.import_from_file),
+-            getString(R.string.duplicate_builtin_theme)
+-        )
+-        AlertDialog.Builder(ctx)
+-            .setTitle(R.string.new_theme)
+-            .setNegativeButton(android.R.string.cancel, null)
+-            .setItems(actions) { _, i ->
+-                when (i) {
+-                    0 -> imageLauncher.launch(null)
+-                    1 -> importLauncher.launch("application/zip")
+-                    2 -> {
+-                        val view = ResponsiveThemeListView(ctx).apply {
+-                            // force AlertDialog's customPanel to grow
+-                            minimumHeight = Int.MAX_VALUE
+-                        }
+-                        val dialog = AlertDialog.Builder(ctx)
+-                            .setTitle(getString(R.string.duplicate_builtin_theme).removeSuffix("…"))
+-                            .setNegativeButton(android.R.string.cancel, null)
+-                            .setView(view)
+-                            .create()
+-                        view.adapter = object :
+-                            SimpleThemeListAdapter<Theme.Builtin>(ThemeManager.BuiltinThemes) {
+-                            override fun onClick(theme: Theme.Builtin) {
+-                                val newTheme =
+-                                    theme.deriveCustomNoBackground(UUID.randomUUID().toString())
+-                                themeListAdapter.prependTheme(newTheme)
+-                                ThemeManager.saveTheme(newTheme)
+-                                dialog.dismiss()
+-                            }
+-                        }
+-                        dialog.show()
+-                    }
+-                }
+-            }
+-            .show()
+-    }
+-
+     private fun selectTheme(theme: Theme) {
+         if (followSystemDayNightTheme) {
+             val ctx = requireContext()
+@@ -224,11 +117,6 @@ class ThemeListFragment : Fragment() {
+         imageLauncher.launch(theme)
+     }
+ 
+-    private fun exportTheme(theme: Theme.Custom) {
+-        beingExported = theme
+-        exportLauncher.launch(theme.name + ".zip")
+-    }
+-
+     override fun onDestroy() {
+         ThemeManager.removeOnChangedListener(onThemeChangeListener)
+         super.onDestroy()
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeSettingsFragment.kt b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeSettingsFragment.kt
+index 73858d4..c8552ba 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeSettingsFragment.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/ui/main/settings/theme/ThemeSettingsFragment.kt
+@@ -10,7 +10,9 @@ import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+ import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceFragment
+ import org.fcitx.fcitx5.android.data.theme.ThemeManager
+ 
+-class ThemeSettingsFragment : ManagedPreferenceFragment(ThemeManager.prefs) {
++class ThemeSettingsFragment : ManagedPreferenceFragment(
++    ThemeManager.prefs, "key_border", "follow_system_dark_mode", "light_mode_theme", "dark_mode_theme"
++) {
+ 
+     private val followSystemDayNightTheme = ThemeManager.prefs.followSystemDayNightTheme
+ 
+diff --git a/app/src/main/java/org/fcitx/fcitx5/android/utils/ColorFilter.kt b/app/src/main/java/org/fcitx/fcitx5/android/utils/ColorFilter.kt
+index 68b9e44..c17c45f 100644
+--- a/app/src/main/java/org/fcitx/fcitx5/android/utils/ColorFilter.kt
++++ b/app/src/main/java/org/fcitx/fcitx5/android/utils/ColorFilter.kt
+@@ -10,8 +10,9 @@ import android.graphics.ColorFilter
+ import android.graphics.PorterDuff
+ import android.graphics.PorterDuffColorFilter
+ 
+-@Suppress("FunctionName")
+-fun DarkenColorFilter(percent: Int): ColorFilter {
+-    val value = percent * 255 / 100
+-    return PorterDuffColorFilter(Color.argb(value, 0, 0, 0), PorterDuff.Mode.SRC_OVER)
++// Keep a contrast floor even for a white photo behind white labels or a black one behind black labels.
++fun keyboardBackgroundFilter(brightness: Int, darkTheme: Boolean): ColorFilter {
++    val shade = if (darkTheme) 0 else 255
++    val alpha = 255 - brightness.coerceIn(0, 100) * (if (darkTheme) 78 else 96) / 100
++    return PorterDuffColorFilter(Color.argb(alpha, shade, shade, shade), PorterDuff.Mode.SRC_OVER)
+ }
 diff --git a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt b/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
 index d596e17..38613ce 100644
 --- a/app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt
@@ -3761,7 +4479,7 @@ index 0e0ad61..b8bebab 100644
      <string name="input_methods">Методы ввода</string>
      <string name="add_input_method">Добавить метод ввода</string>
 diff --git a/app/src/main/res/values-zh-rCN/strings.xml b/app/src/main/res/values-zh-rCN/strings.xml
-index 40ef2c9..422de7b 100644
+index 40ef2c9..3ae8d8c 100644
 --- a/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/app/src/main/res/values-zh-rCN/strings.xml
 @@ -1,7 +1,7 @@
@@ -3790,7 +4508,7 @@ index 40ef2c9..422de7b 100644
      <string name="space_behavior_enumerate">轮换输入法</string>
      <string name="space_behavior_activate">在当前输入法和第一个输入法之间切换</string>
      <string name="space_behavior_picker">显示输入法选择对话框</string>
-@@ -321,4 +323,30 @@
+@@ -321,4 +323,17 @@
      <string name="keyboard_height_percent_base">键盘高度百分比</string>
      <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
      <string name="real_size">真实尺寸 (Display.getRealSize)</string>
@@ -3802,27 +4520,14 @@ index 40ef2c9..422de7b 100644
 +    <string name="flow_about_summary">基于 fcitx5-android 二次开发，非官方版本，遵循 GPL-3.0 许可证</string>
 +    <string name="flow_project_page">项目主页</string>
 +    <string name="flow_notice">行云输入法基于开源项目 fcitx5-android（小企鹅输入法安卓版）二次开发，不是其官方版本，遇到问题请不要反馈给原项目。\n\n感谢 fcitx5-android、Rime、万象拼音、sherpa-onnx、X-ASR 和所有开源贡献者。\n\n打字和语音识别都在手机上完成，输入内容不会上传。联网只用于下载语音模型（169 MB，移动网络下会先询问）。\n\n本应用遵循 GPL-3.0 许可证，源码、修改说明和反馈入口都在项目主页：\nhttps://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="flow_option_ascii_mode">中英模式</string>
 +    <string name="flow_option_ascii_punct">标点</string>
-+    <string name="flow_option_full_shape">字符宽度</string>
-+    <string name="flow_option_emoji">表情候选</string>
-+    <string name="flow_option_english_chinese">中英翻译</string>
-+    <string name="flow_option_user_predict_off">联想预测</string>
-+    <string name="flow_option_raw_input">拼音显示</string>
 +    <string name="flow_option_s2s">简体繁体</string>
-+    <string name="flow_option_abbrev">简码</string>
-+    <string name="flow_option_comment_off">候选注音</string>
-+    <string name="flow_option_super_tips">快捷提示</string>
-+    <string name="flow_option_charset_filter">生僻字</string>
-+    <string name="flow_option_char_priority">候选顺序</string>
-+    <string name="flow_option_english">英文候选</string>
 +    <string name="flow_option_mixed_input_off">中英混输</string>
-+    <string name="flow_all_options">全部功能</string>
 +    <string name="flow_option_on">开</string>
 +    <string name="flow_option_off">关</string>
  </resources>
 diff --git a/app/src/main/res/values-zh-rTW/strings.xml b/app/src/main/res/values-zh-rTW/strings.xml
-index fa9bc4e..fce5a85 100644
+index fa9bc4e..e18703c 100644
 --- a/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/app/src/main/res/values-zh-rTW/strings.xml
 @@ -1,7 +1,7 @@
@@ -3851,7 +4556,7 @@ index fa9bc4e..fce5a85 100644
      <string name="space_behavior_enumerate">輪換輸入法</string>
      <string name="space_behavior_activate">在目前輸入法與第一個輸入法之間切換</string>
      <string name="space_behavior_picker">顯示選擇輸入法對話框</string>
-@@ -316,4 +318,30 @@
+@@ -316,4 +318,17 @@
      <string name="emoji_skin_tone_type_6">🏿 深膚色 (Type-6)</string>
      <string name="hide_unsupported_emojis">隱藏不支援的表情</string>
      <string name="preferred_voice_input">首選語音輸入</string>
@@ -3863,22 +4568,9 @@ index fa9bc4e..fce5a85 100644
 +    <string name="flow_about_summary">基於 fcitx5-android 二次開發，非官方版本，遵循 GPL-3.0 授權</string>
 +    <string name="flow_project_page">專案首頁</string>
 +    <string name="flow_notice">行雲輸入法基於開源專案 fcitx5-android（小企鵝輸入法安卓版）二次開發，不是其官方版本，遇到問題請不要回報給原專案。\n\n感謝 fcitx5-android、Rime、萬象拼音、sherpa-onnx、X-ASR 和所有開源貢獻者。\n\n打字和語音辨識都在手機上完成，輸入內容不會上傳。連網只用於下載語音模型（169 MB，行動網路下會先詢問）。\n\n本應用遵循 GPL-3.0 授權，原始碼、修改說明和回報入口都在專案首頁：\nhttps://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="flow_option_ascii_mode">中英模式</string>
 +    <string name="flow_option_ascii_punct">標點</string>
-+    <string name="flow_option_full_shape">字元寬度</string>
-+    <string name="flow_option_emoji">表情候選</string>
-+    <string name="flow_option_english_chinese">中英翻譯</string>
-+    <string name="flow_option_user_predict_off">聯想預測</string>
-+    <string name="flow_option_raw_input">拼音顯示</string>
 +    <string name="flow_option_s2s">簡體繁體</string>
-+    <string name="flow_option_abbrev">簡碼</string>
-+    <string name="flow_option_comment_off">候選注音</string>
-+    <string name="flow_option_super_tips">快捷提示</string>
-+    <string name="flow_option_charset_filter">生僻字</string>
-+    <string name="flow_option_char_priority">候選順序</string>
-+    <string name="flow_option_english">英文候選</string>
 +    <string name="flow_option_mixed_input_off">中英混輸</string>
-+    <string name="flow_all_options">全部功能</string>
 +    <string name="flow_option_on">開</string>
 +    <string name="flow_option_off">關</string>
  </resources>
@@ -3895,7 +4587,7 @@ index e296d9f..919ee93 100644
      <item name="button_space" type="id"/>
      <item name="button_punctuation" type="id"/>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index fe1fd3a..2043942 100644
+index fe1fd3a..8f9920d 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -1,7 +1,7 @@
@@ -3924,7 +4616,7 @@ index fe1fd3a..2043942 100644
      <string name="space_behavior_enumerate">Enumerate input methods</string>
      <string name="space_behavior_activate">Toggle input method activate state</string>
      <string name="space_behavior_picker">Show input method picker dialog</string>
-@@ -321,4 +323,30 @@
+@@ -321,4 +323,17 @@
      <string name="keyboard_height_percent_base">Keyboard height percent base</string>
      <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
      <string name="real_size">Real size (Display.getRealSize)</string>
@@ -3936,22 +4628,9 @@ index fe1fd3a..2043942 100644
 +    <string name="flow_about_summary">A modified, unofficial build of fcitx5-android, licensed under GPL-3.0</string>
 +    <string name="flow_project_page">Project page</string>
 +    <string name="flow_notice">Rime Flow (行云输入法) is a modified version of the open source project fcitx5-android. It is not an official build, so please do not report its problems there.\n\nThanks to fcitx5-android, Rime, Wanxiang, sherpa-onnx, X-ASR and every open source contributor.\n\nTyping and speech recognition run on this device and your input is never uploaded. The network is used only to download the speech model (169 MB; you are asked first on mobile data).\n\nLicensed under GPL-3.0. Source code, the list of changes and feedback:\nhttps://github.com/Yongzhaooo/rime-flow</string>
-+    <string name="flow_option_ascii_mode">Language</string>
 +    <string name="flow_option_ascii_punct">Punctuation</string>
-+    <string name="flow_option_full_shape">Width</string>
-+    <string name="flow_option_emoji">Emoji candidates</string>
-+    <string name="flow_option_english_chinese">Translation</string>
-+    <string name="flow_option_user_predict_off">Prediction</string>
-+    <string name="flow_option_raw_input">Pinyin display</string>
 +    <string name="flow_option_s2s">Script</string>
-+    <string name="flow_option_abbrev">Short codes</string>
-+    <string name="flow_option_comment_off">Candidate pinyin</string>
-+    <string name="flow_option_super_tips">Tips</string>
-+    <string name="flow_option_charset_filter">Rare characters</string>
-+    <string name="flow_option_char_priority">Order</string>
-+    <string name="flow_option_english">English candidates</string>
 +    <string name="flow_option_mixed_input_off">Mixed input</string>
-+    <string name="flow_all_options">All options</string>
 +    <string name="flow_option_on">On</string>
 +    <string name="flow_option_off">Off</string>
  </resources>
