@@ -43,7 +43,7 @@ CSPELL_FILES = {
     'computing-acronyms.txt': 'd561a54ff81ebac98e2563f371ed6629768a57344e46907c18c8c06ce87d3d1e',
     'software-tools.txt': 'ca8c70256dc3774b954bd9e81209bb71e559d7fe814a1922fbd8d80178100231',
 }
-ENGLISH_SHA = '329c0e582c643080f0ba3ed96b6b8a5abf3c213c8696c592a8140d068199c441'
+ENGLISH_SHA = '922ac5ee8cd1bf2d978874ad4f60148ede8cdc716a3d6e08a05d850fdeedb954'
 PINYIN_SHA = 'a840a6ba0cf1d927ee60865fea62113d83c9ba229481a7286db5300394c274bf'
 
 
@@ -85,11 +85,12 @@ def check_dir(directory, names, hashes):
 
 def build(data_dir, out_name, expected, command, force=False):
     target = data_dir / out_name
-    if target.exists() and digest(target) == expected:
+    # Package builds pass --force to verify the current source lists, even on a warm cache.
+    if not force and target.exists():
+        if digest(target) != expected:
+            raise SystemExit(f'{target} exists with a different hash; pass --force to replace it')
         print(f'kept {target} ({expected[:12]}…)')
         return
-    if target.exists() and not force:
-        raise SystemExit(f'{target} exists with a different hash; pass --force to replace it')
     data_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=data_dir, prefix=f'.{out_name}.', suffix='.tmp',
                                      delete=False) as tmp_file:
