@@ -13,7 +13,7 @@ pub fn text(input: &str) -> String {
     let mut at = 0;
     while at < chars.len() {
         let filler = chars[at];
-        if !matches!(filler, '嗯' | '呃' | '啊') {
+        if !matches!(filler, '嗯' | '呃' | '啊' | '哎' | '诶') {
             at += 1;
             continue;
         }
@@ -23,12 +23,23 @@ pub fn text(input: &str) -> String {
         let repeated = end - at > 1;
         let remove = has_spoken_content(&chars)
             && match filler {
+                // Trailing off: `先这样，呃。`
+                '呃' if at > 0
+                    && SOFT_SEPARATOR.contains(&chars[at - 1])
+                    && chars.get(end).is_none_or(|c| SENTENCE_END.contains(c)) =>
+                {
+                    true
+                }
                 '嗯' | '呃' => clear_pause(&chars, at, end, repeated),
                 // A standalone or repeated "啊" is a filler. An attached `好啊` or an
                 // interjection before punctuation is retained because it can carry meaning.
                 '啊' => repeated || standalone_a(&chars, at, end),
+                '哎' | '诶' => idle_call(&chars, at, end),
                 _ => false,
             };
+        if !remove && drawn_out(&chars, at, end) {
+            removed[at..end].fill(true); // the comma after it still separates two clauses
+        }
         if remove {
             removed[at..end].fill(true);
             // A comma that only separates a removed filler should not become a leading or
@@ -36,7 +47,10 @@ pub fn text(input: &str) -> String {
             if filler != '啊' || repeated {
                 if chars.get(end).is_some_and(|c| SOFT_SEPARATOR.contains(c)) {
                     removed[end] = true;
-                } else if end == chars.len() && at > 0 && SOFT_SEPARATOR.contains(&chars[at - 1]) {
+                } else if chars.get(end).is_none_or(|c| SENTENCE_END.contains(c))
+                    && at > 0
+                    && SOFT_SEPARATOR.contains(&chars[at - 1])
+                {
                     removed[at - 1] = true;
                 }
             }
@@ -126,6 +140,38 @@ fn clear_pause(chars: &[char], start: usize, end: usize, repeated: bool) -> bool
                 || direct_pause)
 }
 
+/// A filler said in one breath with the words around it: `我呃觉得`, `就是嗯这个`, `这个东西啊，`.
+fn drawn_out(chars: &[char], start: usize, end: usize) -> bool {
+    let word = |c: &char| !c.is_whitespace() && !is_punctuation(*c);
+    let after = chars.get(end);
+    let clause = chars[..start].iter().rev().take_while(|c| word(c)).count();
+    let Some(before) = chars[..start].last().filter(|c| word(c)) else {
+        return false;
+    };
+    match chars[start] {
+        // 打呃 and 呃逆 are the hiccup.
+        '呃' => *before != '打' && after != Some(&'逆'),
+        '嗯' => after.is_some_and(|c| word(c) && *c != '哼'),
+        // `好啊，` and `是啊，` answer something. After a longer clause it only fills the pause.
+        '啊' => {
+            clause > 2
+                && !matches!(before, '好' | '是' | '对' | '行')
+                && after.is_some_and(|c| SOFT_SEPARATOR.contains(c))
+        }
+        _ => false,
+    }
+}
+
+/// `哎，` or `诶，` in front of a full clause. `哎呀` and a short exclamation stay.
+fn idle_call(chars: &[char], start: usize, end: usize) -> bool {
+    let starts = chars[..start]
+        .last()
+        .is_none_or(|c| c.is_whitespace() || is_punctuation(*c));
+    starts
+        && chars.get(end).is_some_and(|c| SOFT_SEPARATOR.contains(c))
+        && !short_clause_after(chars, end + 1)
+}
+
 /// A short clause right after "嗯，" (e.g. "我知道了") can be an answer rather than a pause.
 fn short_clause_after(chars: &[char], from: usize) -> bool {
     let mut count = 0;
@@ -202,6 +248,32 @@ mod tests {
         );
         assert_eq!(text("呃你觉得呢"), "你觉得呢");
         assert_eq!(text("嗯嗯 继续"), "继续");
+    }
+
+    #[test]
+    fn removes_fillers_said_in_one_breath() {
+        for (input, want) in [
+            ("我呃觉得可以", "我觉得可以"),
+            ("我觉得呃，可以", "我觉得，可以"),
+            ("先这样，呃。", "先这样。"),
+            ("就是嗯这个方案", "就是这个方案"),
+            ("这个东西啊，我觉得不错", "这个东西，我觉得不错"),
+            ("哎，你帮我看看这个问题", "你帮我看看这个问题"),
+        ] {
+            assert_eq!(text(input), want);
+        }
+        for input in [
+            "他打呃了",
+            "他一直呃逆",
+            "好啊，走吧",
+            "说的也是啊，走吧",
+            "多大的事啊！",
+            "你说啊？",
+            "哎呀，忘了带钥匙出门",
+            "哎，算了",
+        ] {
+            assert_eq!(text(input), input);
+        }
     }
 
     #[test]
