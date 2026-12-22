@@ -12,6 +12,7 @@
 mod asr;
 mod bpe;
 mod clean;
+mod diag;
 mod keep;
 mod mic;
 mod names;
@@ -29,6 +30,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 use tail::{Tail, FRAME};
 
 /// A key that never comes up must not record for ever.
@@ -45,6 +47,7 @@ fn say(kind: &str, id: u64, text: &str) {
 #[derive(Default)]
 struct Flags {
     released: AtomicBool,
+    released_at: OnceLock<Instant>,
     cancelled: AtomicBool,
 }
 
@@ -80,12 +83,14 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
     let mut utterance = asr.start();
     let mut shown = String::new();
     let mut heard = Vec::new();
+    let mut length = 0;
     while let Ok(mut samples) = session.audio.recv() {
         if cancelled() {
             return;
         }
         // Catch up in one step when audio piled up, for example while the model was loading.
         samples.extend(session.audio.try_iter().flatten());
+        length += samples.len();
         if keeper.is_some() {
             heard.extend_from_slice(&samples);
         }
@@ -110,6 +115,18 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
             say("editable", session.id, if editable { "1" } else { "0" });
         }
         say("final", session.id, &text);
+        let count = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).count();
+        let wait = session.flags.released_at.get().map(Instant::elapsed);
+        diag::note(
+            "final",
+            &[
+                ("audio_ms", length as u64 / 16),
+                ("wait_ms", wait.unwrap_or_default().as_millis() as u64),
+                ("empty", text.is_empty().into()),
+                // The last step dropped words the preview had already shown.
+                ("shrunk", (count(&recognized) < count(&shown)).into()),
+            ],
+        );
         // Not worth holding the sentence back for.
         if editable {
             let pieces = lexicon.pieces(&text, &terms);
@@ -120,6 +137,7 @@ fn recognize(asr: &Asr, session: &Session, keeper: Option<&Keeper>, lexicon: &Le
 }
 
 fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
+    diag::start();
     std::thread::spawn(mic::prepare);
     let (sessions, queue) = channel::<Session>();
     let storage = keeper.map(Arc::new);
@@ -133,11 +151,14 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
     }
     std::thread::spawn(move || {
         let none = Lexicon::default(); // until the dictionaries are in
+        let clock = Instant::now();
         let asr = Asr::load(&model, &options).unwrap_or_else(|reason| {
+            diag::note("model_failed", &[]);
             say("error", 0, &reason);
             std::process::exit(1)
         });
         say("ready", 0, "");
+        diag::note("ready", &[("load_ms", clock.elapsed().as_millis() as u64)]);
         queue.iter().for_each(|session| {
             recognize(
                 &asr,
@@ -154,6 +175,7 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
             for record in rx {
                 let id = record.id;
                 if keeper.save(record).is_err() {
+                    diag::note("save_failed", &[]);
                     say("save_error", id, "录音保存失败");
                 }
             }
@@ -186,6 +208,7 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
                 std::thread::spawn(move || {
                     if let Err(reason) = record(id, &flags, &samples) {
                         if !flags.cancelled.swap(true, Relaxed) {
+                            diag::note("microphone_failed", &[]);
                             say("error", id, &reason);
                         }
                     }
@@ -194,6 +217,7 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
             "stop" | "cancel" => {
                 if let Some((_, flags)) = current.as_ref().filter(|(now, _)| *now == id) {
                     let flag = if verb == "stop" {
+                        let _ = flags.released_at.set(Instant::now());
                         &flags.released
                     } else {
                         &flags.cancelled
@@ -205,6 +229,7 @@ fn serve(model: PathBuf, options: Options, keeper: Option<Keeper>) {
                 if let (Some(tx), Some(keeper)) = (&writer, storage.as_ref()) {
                     if let Some(record) = keeper.settle(id, verb, fields.next().unwrap_or("")) {
                         if tx.try_send(record).is_err() {
+                            diag::note("save_busy", &[]);
                             say("save_error", id, "录音保存失败");
                         }
                     }

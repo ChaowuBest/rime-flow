@@ -436,6 +436,7 @@ private:
         close(pair[1]);
         socket_.give(pair[0]);
         if (error != 0) {
+            FCITX_ERROR() << "voice core did not start, error " << error;
             core_ = -1;
             socket_.reset();
             return false;
@@ -465,7 +466,8 @@ private:
         }
         if (closed) {
             reader_->setEnabled(false); // freed by the next startCore(), not inside its own callback
-            killCore();
+            // Goes to the Fcitx log on this machine: a status number, nothing that was said.
+            FCITX_ERROR() << "voice core closed its output, wait status " << killCore();
             if (state_ == State::Recording || state_ == State::Recognizing) {
                 fail("语音核心已退出，再按一次会重新启动");
             }
@@ -488,12 +490,15 @@ private:
         killCore();
     }
 
-    void killCore() {
+    // The raw wait status: 9 when this ended it, otherwise how it had already ended by itself.
+    int killCore() {
+        int status = 0;
         if (core_ > 0) {
             kill(core_, SIGKILL);
-            while (waitpid(core_, nullptr, 0) < 0 && errno == EINTR) {}
+            while (waitpid(core_, &status, 0) < 0 && errno == EINTR) {}
             core_ = -1;
         }
+        return status;
     }
 
     Instance *instance_;
