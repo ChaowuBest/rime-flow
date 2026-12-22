@@ -64,12 +64,36 @@ pub fn text(input: &str) -> String {
 
 /// Use the cleaned text when it has content; otherwise keep the recognizer result intact.
 pub fn candidate(input: &str) -> String {
-    let cleaned = text(input);
+    let cleaned = numbers(&text(input));
     if cleaned.is_empty() && !input.is_empty() {
         input.to_owned()
     } else {
         cleaned
     }
+}
+
+/// Writes numbers read digit by digit as digits: 二幺六 is 216. `幺` is only said for a one in such
+/// numbers, and the recognizer often writes it `夭`. Without it a run stays as it is, because
+/// 二三十 or 一二三 may be ordinary words.
+fn numbers(input: &str) -> String {
+    let digit = |c: char| "零一二三四五六七八九".chars().position(|d| d == c);
+    let one = |c: char| matches!(c, '幺' | '夭');
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(first) = rest.chars().next() {
+        let spoken = |c: char| digit(c).is_some() || one(c);
+        let end = rest.find(|c| spoken(c) != spoken(first));
+        let (run, after) = rest.split_at(end.unwrap_or(rest.len()));
+        rest = after;
+        // 二幺六万 would be neither, so leave it alone.
+        let amount = after.starts_with(['十', '百', '千', '万', '亿', '点']);
+        if run.chars().any(one) && run.chars().nth(2).is_some() && !amount {
+            out.extend(run.chars().map(|c| digit(c).unwrap_or(1).to_string()));
+        } else {
+            out.push_str(run);
+        }
+    }
+    out
 }
 
 /// A pause filler must be separated from the following words. Punctuation immediately after it
@@ -234,6 +258,22 @@ mod tests {
     #[test]
     fn does_not_remove_repeated_content_words() {
         assert_eq!(text("这个这个真的好"), "这个这个真的好");
+    }
+
+    #[test]
+    fn writes_numbers_read_digit_by_digit() {
+        assert_eq!(candidate("房间是二夭六。"), "房间是216。");
+        assert_eq!(candidate("打幺二零，再打幺幺零"), "打120，再打110");
+        for input in [
+            "二三十个",
+            "一二三开始",
+            "老幺来了",
+            "夭折",
+            "二幺六万",
+            "五点六",
+        ] {
+            assert_eq!(candidate(input), input);
+        }
     }
 
     #[test]
